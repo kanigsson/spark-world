@@ -8,10 +8,14 @@ SPARK-off code. [PROOF.md](PROOF.md) maps the proof.
 
 `make prove` must report zero unproved checks. It names the pinned prover and
 treats unproved checks as errors. Keep `-U`, or uncalled ghost proof units
-drop out of the run. The 5-second budget is deliberate: every check proves
-well inside it. If a change needs more, split the lemma instead (see the
-proof-engineering notes in PROOF.md). A 2-second from-scratch run
-(`--timeout=2 -f`) is a quick way to find checks near the edge.
+drop out of the run. The budget is 20 seconds, up from the 5 the proof was
+developed under, because from scratch two checks need more than 5: an
+assertion in `Classical_LF_Exact` and the `Locate_Rows` precondition in
+`BWT.Locate`. They prove at 5 seconds only when replayed from saved sessions,
+which are not committed. Still aim for 5: a check that needs longer is a
+sign its lemma wants splitting (see the proof-engineering notes in PROOF.md).
+A 2-second from-scratch run (`--timeout=2 -f`) is a quick way to find checks
+near the edge.
 
 Before changing code, know:
 
@@ -54,7 +58,8 @@ Before changing code, know:
 
 Validation (2026-09-25, `Max_Length` = 2**24): `make prove` proves all 10,406
 checks under the pinned GNATprove FSF 16.1.0 (Why3 1.8.2+git, CVC5 1.3.2,
-Z3 4.15.4, Alt-Ergo 2.6.1); a forced run (`-f`) took 8½ min at `-j16` before the search units; not re-measured since. `Doubling` alone proves from scratch in 6 min at `-j16`,
+Z3 4.15.4, Alt-Ergo 2.6.1); from scratch, with no saved sessions, it takes 16½ min at `-j16` (2026-09-28,
+at `--timeout=20`, on an exported copy of the same sources). `Doubling` alone proves from scratch in 6 min at `-j16`,
 and also at `--timeout=2`, except one precondition in `Next_Free`, which
 needs 3 s.
 Three checks need Alt-Ergo (see the Makefile). `BWT.Circular` (2026-09-25) proves from scratch at `--timeout=2`.

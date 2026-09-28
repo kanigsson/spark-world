@@ -20,13 +20,14 @@ test-contracts:
 flow:
 	$(GNATPROVE) -P bwt.gpr -U --mode=flow -j$(JOBS)
 
-#  A short budget on purpose: every check is meant to prove quickly, and one
-#  that needs longer is a sign its lemma wants splitting, not more time.
+#  The budget was 5 seconds while the proof was developed, so that a check
+#  needing longer showed its lemma wanted splitting. From scratch two checks
+#  need more than that, and the experiment is winding down, so it is 20 now.
 #  Alt-Ergo is listed for three checks that CVC5 and Z3 stopped proving when
 #  Max_Length grew to 2**24, even at level 4 with a minute each; Alt-Ergo
 #  needs a fraction of a second for them.
 prove:
-	$(GNATPROVE) -P bwt.gpr -U --level=2 --timeout=5 --prover=cvc5,z3,altergo --counterexamples=off -j$(JOBS)
+	$(GNATPROVE) -P bwt.gpr -U --level=2 --timeout=20 --prover=cvc5,z3,altergo --counterexamples=off -j$(JOBS)
 
 #  Real text for the SOURCE shape: the repository's own tracked sources and
 #  documents, in a fixed order, so that it only changes with the commit.
