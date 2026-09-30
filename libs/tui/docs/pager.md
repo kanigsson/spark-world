@@ -53,6 +53,16 @@ Deferred to the host / a later layer (the orchestration + I/O boundary):
 - the **Engine** instance with a key-command map and host callbacks (Enter
   opens a commit, "selected line N", etc.).
 
+## Search
+
+`Find_Next` and `Find_Prev` look for the installed literal pattern and pin the
+matching line to the top of the pane, except on the last page, which cannot
+scroll that far: there the match stays below the top. `Last_Hit` names the
+matching line itself, for a host that marks it or puts a cursor on it, and a
+repeated search continues from that line rather than from the top, so the same
+match is not found twice. Both hold only while the match is still on screen;
+any other command, `Go_To_Line` and `Set_Pattern` forget it.
+
 ## v1 layout simplifications (documented, revisitable)
 
 - long lines are **truncated**, not wrapped (wrap is a future layout mode);

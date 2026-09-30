@@ -118,6 +118,45 @@ begin
       Check (PE.Top_Line (E) = Before, "miss leaves viewport unchanged");
    end;
 
+   ----------------------------------------------------------------- last page
+   --  "golf" and "hotel" both sit on the last page, which cannot scroll a
+   --  match to the top: the hit is reported as a line, and the next search
+   --  continues after it rather than finding it again.
+   PE.Handle (E, PE.To_Top, Content, Idx, Res);
+   Check (PE.Last_Hit (E) = 0, "no hit before any search");
+   PE.Set_Pattern (E, Tui.Text.To_Buffer ("o"));
+   PE.Handle (E, PE.Find_Next, Content, Idx, Res);
+   Check
+     (Res = PE.Search_Hit and then PE.Last_Hit (E) = 2,
+      "first 'o' is bravo, on line 2");
+   PE.Handle (E, PE.To_Bottom, Content, Idx, Res);
+   Check (PE.Last_Hit (E) = 0, "moving the viewport forgets the hit");
+   PE.Set_Pattern (E, Tui.Text.To_Buffer ("golf"));
+   PE.Handle (E, PE.Find_Prev, Content, Idx, Res);
+   Check (Res = PE.Search_Miss, "golf is on screen, not above the top");
+   PE.Handle (E, PE.To_Top, Content, Idx, Res);
+   PE.Handle (E, PE.Find_Next, Content, Idx, Res);
+   Check
+     (Res = PE.Search_Hit
+      and then PE.Top_Line (E) = 6
+      and then PE.Last_Hit (E) = 7,
+      "a match on the last page is below the top");
+   PE.Set_Pattern (E, Tui.Text.To_Buffer ("l"));
+   PE.Handle (E, PE.Find_Next, Content, Idx, Res);
+   Check
+     (Res = PE.Search_Hit and then PE.Last_Hit (E) = 7,
+      "golf matches 'l' from the top of the last page");
+   PE.Handle (E, PE.Find_Next, Content, Idx, Res);
+   Check
+     (Res = PE.Search_Hit and then PE.Last_Hit (E) = 8,
+      "the next search continues after the hit: hotel");
+   PE.Handle (E, PE.Find_Next, Content, Idx, Res);
+   Check (Res = PE.Search_Miss, "and stops at the end");
+   PE.Handle (E, PE.Find_Prev, Content, Idx, Res);
+   Check
+     (Res = PE.Search_Hit and then PE.Last_Hit (E) = 7,
+      "searching back continues before the hit");
+
    ----------------------------------------------------------------- resize reclamp
    PE.Handle (E, PE.To_Bottom, Content, Idx, Res);   --  top = 6
    PE.Resize (E, Rows => 6, Cols => 10, Total => 8); --  Max_Top now 8-6+1 = 3

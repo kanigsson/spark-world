@@ -38,6 +38,7 @@ is
      (E : in out Instance; Line : Line_Number; Total : Line_Total) is
    begin
       E.View.Top := Line_Number'Min (Line, V.Max_Top (Total, E.View.Height));
+      E.Hit := 0;
    end Go_To_Line;
 
    -----------------
@@ -51,6 +52,7 @@ is
          E.Pat (I) := Pattern (Pattern'First + (I - 1));
       end loop;
       E.Pat_Len := N;
+      E.Hit := 0;
    end Set_Pattern;
 
    ---------------
@@ -73,6 +75,13 @@ is
        and then (Cmd = Find_Next or else Cmd = Find_Prev)
    is
       Forward : constant Boolean := Cmd = Find_Next;
+      --  A match continues the search only while it is still on screen: a
+      --  line of some earlier document, or one scrolled away, does not.
+      Hit     : constant Line_Total :=
+        (if E.Hit >= E.View.Top
+           and then E.Hit <= V.Last_Visible (E.View, Total)
+         then E.Hit
+         else 0);
       From    : Line_Number;
       Found   : Boolean;
       L       : Line_Number;
@@ -83,20 +92,33 @@ is
          return;
       end if;
 
+      --  A search continues from the last match while the viewport has not
+      --  moved since, and from the top of the pane otherwise. The last page
+      --  cannot scroll a match to the top, so the top alone would find the
+      --  same match again.
       if Forward then
-         if E.View.Top >= Total then
-            Result := Search_Miss;
-            return;
-         end if;
-         --  Search below the current top. The Min guards From <= Total = the
-         --  line count even if the viewport were somehow past the end.
-         From := Line_Number'Min (E.View.Top + 1, Total);
+         declare
+            After : constant Line_Number := Line_Number'Max (E.View.Top, Hit);
+         begin
+            if After >= Total then
+               Result := Search_Miss;
+               return;
+            end if;
+            --  Search below. The Min guards From <= Total = the line count
+            --  even if the viewport were somehow past the end.
+            From := Line_Number'Min (After + 1, Total);
+         end;
       else
-         if E.View.Top = 1 then
-            Result := Search_Miss;
-            return;
-         end if;
-         From := Line_Number'Min (E.View.Top - 1, Total);
+         declare
+            Before : constant Line_Number :=
+              (if Hit > E.View.Top then Hit else E.View.Top);
+         begin
+            if Before = 1 then
+               Result := Search_Miss;
+               return;
+            end if;
+            From := Line_Number'Min (Before - 1, Total);
+         end;
       end if;
 
       declare
@@ -116,6 +138,7 @@ is
          --  Put the match on screen: pin it to the top where possible, but never
          --  scroll past the last page (Max_Top), which still leaves it visible.
          E.View.Top := Line_Number'Min (L, V.Max_Top (Total, E.View.Height));
+         E.Hit := L;
          Result := Search_Hit;
       else
          Result := Search_Miss;
@@ -136,6 +159,11 @@ is
       Total : constant Line_Total := Tui.Text.Line_Count (Index);
       Old   : constant V.Viewport := E.View;
    begin
+      --  Only a search keeps a match to continue from; anything else that
+      --  runs here moves the viewport or means to.
+      if Cmd not in Find_Next | Find_Prev then
+         E.Hit := 0;
+      end if;
       case Cmd is
          when Line_Up               =>
             V.Scroll_Up (E.View, 1);

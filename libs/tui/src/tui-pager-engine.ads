@@ -79,6 +79,12 @@ is
    with Global => null;
    function Last_Visible (E : Instance; Total : Line_Total) return Line_Total
    with Global => null;
+   --  The line the last search command found, while nothing has moved the
+   --  viewport since; 0 otherwise. A match near the end of a document is
+   --  not at the top of the pane, so a host that marks the match, or puts a
+   --  cursor on it, needs the line itself.
+   function Last_Hit (E : Instance) return Line_Total
+   with Global => null;
 
    ---------------------------------------------------------------------------
    --  Configuration / content geometry
@@ -162,6 +168,7 @@ private
       Tab     : Tab_Width := Default_Tab_Width;
       Pat     : Pattern_Bytes := (others => 0);
       Pat_Len : Pattern_Length := 0;
+      Hit     : Line_Total := 0;
    end record;
 
    function Has_Pattern (E : Instance) return Boolean
@@ -174,5 +181,7 @@ private
    is (E.View.Left);
    function Last_Visible (E : Instance; Total : Line_Total) return Line_Total
    is (Tui.Pager.View.Last_Visible (E.View, Total));
+   function Last_Hit (E : Instance) return Line_Total
+   is (E.Hit);
 
 end Tui.Pager.Engine;
