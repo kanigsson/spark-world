@@ -9,6 +9,7 @@ with Tui.Panes.Layout;
 with Tui.Panes.List;
 with Tui.Panes.Selection;
 with Tui.Term.Clipboard;
+with Ore.Images;
 with Git_View_Highlight;
 with Git_View_Syntax;
 with Git_View_Theme;
@@ -30,7 +31,6 @@ package body Git_View_Explorer
           Screen_Width,
           Mouse,
           Message,
-          Wanted_Hunk,
           Browsing))
 is
    package M renames Git_View_Model;
@@ -42,10 +42,11 @@ is
    package Gest renames Tui.Panes.Gesture;
    package Mark renames Tui.Panes.Highlight;
    package Clip renames Tui.Panes.Clip;
+   package List renames Tui.Panes.List;
    use type Gest.Gesture_Kind;
    use type M.Pane;
    use type M.Source_Side;
-   use type M.Source_Decoration;
+   use type M.Base_Mode;
    use type M.Snapshot_Kind;
    use type M.Text;
    use type Tui.Text.Doc_Ref;
@@ -53,25 +54,24 @@ is
    use type R.Mark_Ref;
    use type R.Landmark_Ref;
    use type R.Mark;
+   use type R.Row_Kind;
+   use type E.Effect;
    use Tui.Surface;
    use Tui.Input;
-   V           : M.View_State;
-   Stack       : M.Navigation;
-   Data        : R.Frame;
-   Loading     : Boolean := False;
+   V          : M.View_State;
+   Stack      : M.Navigation;
+   Data       : R.Frame;
+   Loading    : Boolean := False;
    --  True while the reader is moving over rows rather than opening them:
    --  the place browsing started from is already on the stack, so the moves
    --  that follow do not each record one of their own.
-   Browsing    : Boolean := False;
+   Browsing   : Boolean := False;
    type Prompt is
      (No_Prompt, File_Search, Repository_Search, Snapshot_Prompt, Base_Prompt);
-   Input_Mode  : Prompt := No_Prompt;
-   Editor      : Edit.Editor;
-   Rows        : Row_Count := 0;
-   Message     : M.Text;
-   --  A comparison-span identity retained while a side or presentation
-   --  change rebuilds the source rows around it.
-   Wanted_Hunk : Natural := 0;
+   Input_Mode : Prompt := No_Prompt;
+   Editor     : Edit.Editor;
+   Rows       : Row_Count := 0;
+   Message    : M.Text;
 
    ---------------------------------------------------------------------------
    --  The pane row
@@ -159,15 +159,21 @@ is
      (From   : Git_View_Source.Revision;
       Filter : Git_View_Source.Filters;
       Kind   : M.Snapshot_Kind;
-      Base   : Git_View_Source.Revision) is
+      Base   : Git_View_Source.Revision;
+      Path   : String) is
    begin
       V.History_Root := From;
       V.History_Filter := Filter;
       V.Snapshot := M.To_Text (Git_View_Source.Image (From));
       V.Kind := Kind;
       if Base.Len > 0 then
-         V.Base := M.To_Text (Git_View_Source.Image (Base));
-         V.Automatic_Base := False;
+         M.Mark_Base (V, M.To_Text (Git_View_Source.Image (Base)));
+      end if;
+      --  A file named at startup is what the reader came to look at: it is
+      --  open, and the history is its history.
+      if Path'Length > 0 then
+         M.Select_Scope (V, M.To_Text (Path));
+         M.Set_Focus (V, M.Source_Pane);
       end if;
       Reload;
    end Init;
@@ -175,7 +181,7 @@ is
    --  A pane's selection is what its right-hand neighbour follows, so it
    --  follows in turn whatever was chosen elsewhere: a snapshot picked at
    --  startup, from the revision prompt or with the worktree and index
-   --  keys, and a scope reached by a pin, by back and forward, or by the
+   --  keys, and a scope reached by back and forward, by a trace or by the
    --  file jumps. A row that already names it is left alone, and a value no
    --  row names -- a commit outside a filtered history, a file absent from
    --  the snapshot -- leaves the selection where it is.
@@ -238,76 +244,114 @@ is
          --  selected stay where they are, so the worktree and index rows
          --  remain at the head of the history while one of them is current.
          if Row <= Total then
-            Tui.Panes.List.Reveal (V.Views (P), Row, Total);
+            List.Reveal (V.Views (P), Row, Total);
          end if;
       end if;
    end Align_Selection;
 
-   --  The landmark array is indexed by comparison-span identity.  Retaining
-   --  that index, rather than a rendered row, keeps the same change selected
-   --  when base and target have different line counts or a context preset
-   --  inserts and removes rows.
-   procedure Remember_Hunk
-   with Global => (Input => (Data, V), Output => Wanted_Hunk)
-   is
-      Row : constant Tui.Text.Line_Number := V.Selected (M.Source_Pane);
+   --  The position is kept as a line of the file rather than as a row of
+   --  the pane, so it can be looked for again after a change of side, of
+   --  folding or of revision. The row under the cursor says which line
+   --  that is, and in which side's numbering.
+   procedure Sync_Cursor with Global => (Input => Data, In_Out => V) is
+      Info    : constant R.Row_Info :=
+        R.Line_Of (Data, V.Selected (M.Source_Pane));
+      On_Base : constant Boolean :=
+        Info.Kind = R.Base_Row
+        or else (Info.Kind = R.Fold_Row and then V.Side = M.Base);
    begin
-      Wanted_Hunk := 0;
-      if Data.Landmarks /= null then
-         for I in Data.Landmarks'Range loop
-            exit when Data.Landmarks (I) > Row;
-            Wanted_Hunk := I;
-         end loop;
-         if Wanted_Hunk = 0 and then Data.Landmarks'Length > 0 then
-            Wanted_Hunk := Data.Landmarks'First;
-         end if;
+      if Info.Kind /= R.Plain_Row and then Info.Line > 0 then
+         V.Cursor_Line := Info.Line;
+         V.Cursor_Origin :=
+           (if On_Base then Data.Resolved_Base else Data.Resolved_Snapshot);
       end if;
-   end Remember_Hunk;
+   end Sync_Cursor;
 
-   procedure Restore_Hunk
-   with Global => (Input => Data, In_Out => (V, Wanted_Hunk))
+   --  Put the cursor on Row, which becomes the Offset-th row of the pane
+   --  where the document allows: a position carried from elsewhere keeps
+   --  its place on screen, so stepping through revisions reads as the code
+   --  changing under a still cursor.
+   procedure Place_Cursor (Row : Tui.Text.Line_Number; Offset : Natural)
+   with Global => (Input => Data, In_Out => V)
    is
-      Row : Tui.Text.Line_Number;
    begin
-      if Wanted_Hunk > 0
-        and then Data.Landmarks /= null
-        and then Wanted_Hunk in Data.Landmarks'Range
-        and then Data.Source /= null
-      then
-         Row := Data.Landmarks (Wanted_Hunk);
-         V.Selected (M.Source_Pane) := Row;
+      if Data.Source = null then
+         return;
+      end if;
+      declare
+         Total : constant Tui.Text.Line_Total :=
+           Tui.Text.Line_Count (Data.Source.Idx);
+      begin
+         if Total = 0 then
+            return;
+         end if;
+         V.Selected (M.Source_Pane) := Tui.Text.Line_Number'Min (Row, Total);
          E.Go_To_Line
            (V.Views (M.Source_Pane),
-            Row,
-            Tui.Text.Line_Count (Data.Source.Idx));
-      end if;
-      Wanted_Hunk := 0;
-   end Restore_Hunk;
+            (if V.Selected (M.Source_Pane) > Offset
+             then V.Selected (M.Source_Pane) - Offset
+             else 1),
+            Total);
+      end;
+      Sync_Cursor;
+   end Place_Cursor;
 
    procedure Tick (Dirty : out Boolean) is
-      Ready : Boolean;
+      Ready  : Boolean;
+      --  Where the cursor sat on screen before the frame arrived.
+      Offset : Natural := Natural (Rows) / 3;
+      Fresh  : Boolean;
    begin
       R.Poll (Data, Ready);
       Dirty := Ready;
       if Ready then
          Loading := False;
+         Fresh := V.Cursor_Line = 0;
+         if Data.Traced then
+            --  A trace moved the frame to where the line came from; the
+            --  navigation state follows it there.
+            M.Select_Snapshot (V, Data.Traced_Snapshot);
+            V.Base_Choice := M.Parent_Base;
+            V.Base := M.To_Text ("");
+            if Data.Traced_Scope /= V.Scope then
+               M.Select_Scope (V, Data.Traced_Scope);
+            end if;
+            V.Reseed := False;
+            V.Side := M.Both;
+            V.Cursor_Origin := Data.Traced_Snapshot;
+            V.Cursor_Line := Data.Traced_Line;
+            Fresh := True;
+         end if;
          if V.Kind = M.Commit and then Data.Resolved_Snapshot.Last > 0 then
             V.Snapshot := Data.Resolved_Snapshot;
          end if;
-         if not V.Automatic_Base and then Data.Resolved_Base.Last > 0 then
+         if V.Base_Choice = M.Explicit_Base
+           and then Data.Resolved_Base.Last > 0
+         then
             V.Base := Data.Resolved_Base;
          end if;
-         if V.Scope.Last = 0 then
+         if Data.Scope /= V.Scope then
+            --  The comparison chose the path: no position came with it.
             V.Scope := Data.Scope;
+            Fresh := True;
          end if;
-         Align_Selection
-           (M.History_Pane,
-            (case V.Kind is
-               when M.Worktree => M.Worktree_Row,
-               when M.Staging  => M.Index_Row,
-               when M.Commit   => M.Image (V.Snapshot)));
+         V.Reseed := False;
+         Align_Selection (M.History_Pane, M.Image (Data.Timeline_Row));
          Align_Selection (M.Tree_Pane, M.Image (V.Scope));
-         Restore_Hunk;
+         if not Fresh
+           and then V.Selected (M.Source_Pane)
+                    >= E.Top_Line (V.Views (M.Source_Pane))
+         then
+            Offset :=
+              V.Selected (M.Source_Pane)
+              - E.Top_Line (V.Views (M.Source_Pane));
+         end if;
+         if Data.Cursor_Row > 0 then
+            Place_Cursor (Data.Cursor_Row, Offset);
+         end if;
+         if Data.Opened_Fold > 0 then
+            M.Expand (V, Data.Opened_Fold);
+         end if;
          Message := Data.Notice;
       end if;
    end Tick;
@@ -354,6 +398,44 @@ is
       return T;
    end Input_Text;
 
+   --  A line range being drawn or already followed, as the rows of the
+   --  frame on screen name it: only in the version it was drawn in.
+   function In_Range_Shown (Info : R.Row_Info) return Boolean
+   is (Info.Kind = R.Target_Row
+       and then ((V.Anchor_Line > 0
+                  and then V.Cursor_Origin = Data.Resolved_Snapshot
+                  and then Info.Line
+                           >= Natural'Min (V.Anchor_Line, V.Cursor_Line)
+                  and then Info.Line
+                           <= Natural'Max (V.Anchor_Line, V.Cursor_Line))
+                 or else (M.Has_Range (V)
+                          and then V.Range_Origin = Data.Resolved_Snapshot
+                          and then Info.Line >= V.Range_First
+                          and then Info.Line <= V.Range_Last)))
+   with Global => (Input => (V, Data));
+
+   function Side_Label return String
+   is (case V.Side is
+         when M.Both   => "UNIFIED",
+         when M.Target => "TARGET",
+         when M.Base   => "BASE")
+   with Global => (Input => V);
+
+   function History_Label return String
+   is (if M.Has_Range (V)
+       then
+         M.Timeline (V)
+         & ":"
+         & Ore.Images.Decimal (V.Range_First)
+         & "-"
+         & Ore.Images.Decimal (V.Range_Last)
+       elsif M.Timeline (V)'Length > 0
+       then M.Timeline (V)
+       else "all")
+   with
+     Global => (Input => V),
+     Post   => History_Label'Result'Length <= M.Max_Text + 64;
+
    procedure Paint_Pane
      (S       : in out Surface;
       P       : M.Pane;
@@ -395,8 +477,8 @@ is
          else Git_View_Syntax.Plain);
    begin
       E.Resize (View, Natural (Rows), Natural (Width), Total);
-      if Total > 0 and then P /= M.Source_Pane then
-         Tui.Panes.List.Clamp (View, Total, Row_Selected);
+      if Total > 0 then
+         List.Clamp (View, Total, Row_Selected);
       end if;
       if not Stale then
          V.Views (P) := View;
@@ -404,33 +486,17 @@ is
       end if;
       E.Render (View, Part, Content, Index);
 
-      --  The current row of a list pane, which is one row and no more.
-      --
-      --  The row is computed from the selection rather than looked for while
-      --  walking the pane: a screen row and a document line determine each
-      --  other, so a search over the rows can only ever find the one this
-      --  arithmetic names, and the single call is what makes "exactly one row
-      --  is marked" a property of this code rather than of a loop's shape.
-      --  A selection outside the visible slice -- the pane has no document
-      --  yet, so nothing clamped it -- marks nothing.
-      if P /= M.Source_Pane then
-         if Row_Selected >= E.Top_Line (View)
-           and then Row_Selected - E.Top_Line (View) < Natural (Rows)
-         then
-            Mark.Row (Part, Row_Index (Row_Selected - E.Top_Line (View) + 1));
-            pragma
-              Assert
-                (Mark.Only_Row_Marked
-                   (Part, Row_Index (Row_Selected - E.Top_Line (View) + 1)));
-         else
-            pragma Assert (No_Inverse (Part));
-         end if;
-      else
+      if P = M.Source_Pane then
          for Row in Row_Index range 1 .. Rows loop
             declare
                Line : constant Natural :=
                  E.Top_Line (View) + Natural (Row) - 1;
                Kind : R.Mark := R.Normal;
+               Info : constant R.Row_Info :=
+                 (if Line in Tui.Text.Line_Number
+                  then R.Line_Of (Data, Line)
+                  else (Kind => R.Plain_Row, Line => 0));
+               Span : constant Boolean := In_Range_Shown (Info);
             begin
                if Data.Marks /= null and then Line in Data.Marks'Range then
                   Kind := Data.Marks (Line);
@@ -439,42 +505,40 @@ is
                   declare
                      Cell_Value : Cell := Get (Part, Row, C);
                   begin
-                     if Kind = R.Ghost then
-                        Cell_Value.Background :=
-                          Git_View_Theme.Removed_Background;
-                        Cell_Value.Attributes.Italic := True;
-                     elsif Kind = R.Addition
-                       and then (V.Decoration /= M.Plain
-                                 or else V.Side = M.Both)
-                     then
-                        Cell_Value.Background :=
-                          Git_View_Theme.Added_Background;
-                        Cell_Value.Attributes.Bold :=
-                          V.Decoration = M.Emphasized;
-                     elsif Kind = R.Removal
-                       and then (V.Decoration /= M.Plain
-                                 or else V.Side = M.Both)
-                     then
-                        Cell_Value.Background :=
-                          Git_View_Theme.Removed_Background;
-                        Cell_Value.Attributes.Bold :=
-                          V.Decoration = M.Emphasized;
-                     elsif Kind = R.Hunk_Header then
-                        Cell_Value.Foreground := Git_View_Theme.Hunk_Color;
-                     elsif V.Decoration = M.Emphasized then
-                        Cell_Value.Foreground := Git_View_Theme.Comment_Color;
-                     end if;
+                     case Kind is
+                        when R.Ghost                =>
+                           Cell_Value.Background :=
+                             Git_View_Theme.Removed_Background;
+                           Cell_Value.Attributes.Italic := True;
+
+                        when R.Addition             =>
+                           Cell_Value.Background :=
+                             Git_View_Theme.Added_Background;
+
+                        when R.Removal              =>
+                           Cell_Value.Background :=
+                             Git_View_Theme.Removed_Background;
+
+                        when R.Hunk_Header | R.Fold =>
+                           Cell_Value.Foreground := Git_View_Theme.Hunk_Color;
+
+                        when R.Normal               =>
+                           null;
+                     end case;
+                     Cell_Value.Attributes.Underline := Span;
                      Set (Part, Row, C, Cell_Value);
                   end;
                end loop;
-               if Line <= Total and then Kind /= R.Hunk_Header then
+               if Line <= Total
+                 and then Kind /= R.Hunk_Header
+                 and then Kind /= R.Fold
+               then
                   declare
                      Text_Line : constant Tui.Text.Buffer :=
                        Tui.Text.Line (Index, Content, Line);
                      Offset    : constant Tui.Text.Byte_Count :=
                        Git_View_Syntax.Content_Offset
-                         (Text_Line,
-                          V.Decoration /= M.Plain or else V.Side = M.Both);
+                         (Text_Line, Info.Kind /= R.Plain_Row);
                   begin
                      Git_View_Highlight.Source_Line
                        (Part, Row, Text_Line, Lang, Offset, E.Left_Col (View));
@@ -482,6 +546,26 @@ is
                end if;
             end;
          end loop;
+      end if;
+
+      --  The current row of a pane, which is one row and no more. In the
+      --  source it is the cursor, the position the other panes are asked
+      --  about.
+      --
+      --  The row is computed from the selection rather than looked for while
+      --  walking the pane: a screen row and a document line determine each
+      --  other, so a search over the rows can only ever find the one this
+      --  arithmetic names, and the single call is what makes "exactly one row
+      --  is marked" a property of this code rather than of a loop's shape.
+      --  A selection outside the visible slice -- the pane has no document
+      --  yet, so nothing clamped it -- marks nothing.
+      if Row_Selected >= E.Top_Line (View)
+        and then Row_Selected - E.Top_Line (View) < Natural (Rows)
+      then
+         if P /= M.Source_Pane then
+            pragma Assert (No_Inverse (Part));
+         end if;
+         Mark.Row (Part, Row_Index (Row_Selected - E.Top_Line (View) + 1));
       end if;
 
       --  A retained mouse selection sits on top of the pane's own colours,
@@ -502,14 +586,21 @@ is
         (Title,
          1,
          (case P is
-            when M.History_Pane => "HISTORY",
+            when M.History_Pane => "HISTORY / " & History_Label,
             when M.Tree_Pane    =>
-              "TREE / " & M.Tree_Visibility'Image (V.Visibility),
+              "TREE / "
+              & (if V.Base_Choice = M.No_Base
+                 then "ALL_FILES"
+                 else M.Tree_Visibility'Image (V.Visibility))
+              & (if V.Directory.Last > 0
+                 then " / " & M.Image (V.Directory)
+                 else ""),
             when M.Source_Pane  =>
               "SOURCE / "
-              & M.Source_Side'Image (V.Side)
-              & " / "
-              & M.Source_Preset'Image (M.Preset (V))),
+              & Side_Label
+              & (if V.Base_Choice = M.No_Base then " / NO BASE" else "")
+              & (if V.Unfolded then " / UNFOLDED" else "")
+              & (if V.Blame then " / BLAME" else "")),
          V.Focus = P);
       Copy (Title, S, 1, At_Col);
       Copy (Part, S, 2, At_Col);
@@ -596,13 +687,19 @@ is
             "snapshot: "
             & Snapshot.Data (1 .. Natural'Min (12, Snapshot.Last))
             & "  base: "
-            & Base.Data (1 .. Natural'Min (12, Base.Last))
+            & (case V.Base_Choice is
+                 when M.No_Base       => "none",
+                 when M.Explicit_Base =>
+                   Base.Data (1 .. Natural'Min (12, Base.Last)) & " (marked)",
+                 when M.Parent_Base   =>
+                   Base.Data (1 .. Natural'Min (12, Base.Last)))
             & "  scope: "
             & M.Scope_Label (M.Image (V.Scope))
+            & (if V.Cursor_Line > 0 and then M.Is_File (M.Image (V.Scope))
+               then "  line: " & Ore.Images.Decimal (V.Cursor_Line)
+               else "")
             & "  source: "
-            & M.Source_Side'Image (V.Side)
-            & "/"
-            & M.Source_Preset'Image (M.Preset (V))
+            & Side_Label
             & (if Loading and then R.Loaded (Data) then "  [loading]" else ""),
             True);
       end;
@@ -618,19 +715,21 @@ is
          Put
            (S,
             S.Rows,
-            "Tab panes  a tree  d view  v side  f history  p pin  [/] hunks  {/} files  / search  S repo-search  c snapshot  b base  w worktree  i index  BS back  Alt-Right forward");
+            "Tab panes  [/] older/newer  (/) hunks  {/} files  v blink  u unified  e/E folds  B blame  t/T trace  V range  m mark base  x no base  a tree  / search  S repo-search  c snapshot  b base  w/i worktree/index  BS back  Alt-Right forward");
       end if;
-      if V.Pin.Last > 0
-        or else V.Path_Filter.Last > 0
-        or else V.Repository_Search.Last > 0
-      then
+      if V.Anchor_Line > 0 then
          Put
            (S,
             S.Rows - 2,
-            "pin: "
-            & M.Scope_Label (M.Image (V.Pin))
-            & "  history filter: "
-            & M.Image (V.Path_Filter)
+            "selecting lines from "
+            & Ore.Images.Decimal (V.Anchor_Line)
+            & ": move, then V to follow their history, Esc to cancel");
+      elsif V.Directory.Last > 0 or else V.Repository_Search.Last > 0 then
+         Put
+           (S,
+            S.Rows - 2,
+            "history of: "
+            & History_Label
             & "  search: "
             & M.Image (V.Repository_Search));
       elsif V.History_Filter.Path.Len > 0 then
@@ -676,25 +775,62 @@ is
                   Data.Source.Bytes,
                   Data.Source.Idx,
                   Result);
+               --  A search hit is where the reader asked to go: the cursor
+               --  goes with it, to the matching line, which the last page
+               --  of a file does not scroll to the top.
+               if Result = E.Search_Hit
+                 and then E.Last_Hit (V.Views (M.Source_Pane)) >= 1
+               then
+                  V.Selected (M.Source_Pane) :=
+                    E.Last_Hit (V.Views (M.Source_Pane));
+               elsif Tui.Text.Line_Count (Data.Source.Idx) > 0 then
+                  List.Clamp
+                    (V.Views (M.Source_Pane),
+                     Tui.Text.Line_Count (Data.Source.Idx),
+                     V.Selected (M.Source_Pane));
+               end if;
+               Sync_Cursor;
             end if;
       end case;
-      if V.Focus = M.Source_Pane then
-         V.Selected (M.Source_Pane) := E.Top_Line (V.Views (M.Source_Pane));
-      end if;
    end Drive;
+
+   --  Move the cursor of the source pane, as a list pane moves its
+   --  selection: the viewport follows only when the cursor would leave it.
+   procedure Move_Cursor (How : List.Sel_Move)
+   with Global => (Input => Data, In_Out => V)
+   is
+      Changed : Boolean;
+   begin
+      if Data.Source = null or else Tui.Text.Line_Count (Data.Source.Idx) = 0
+      then
+         return;
+      end if;
+      if V.Selected (M.Source_Pane) > Tui.Text.Line_Count (Data.Source.Idx)
+      then
+         V.Selected (M.Source_Pane) := Tui.Text.Line_Count (Data.Source.Idx);
+      end if;
+      List.Move
+        (V.Views (M.Source_Pane),
+         How,
+         Data.Source.Bytes,
+         Data.Source.Idx,
+         V.Selected (M.Source_Pane),
+         Changed);
+      Sync_Cursor;
+   end Move_Cursor;
 
    --  The panes to the right of the one being moved through follow the row
    --  under the selection: a commit or a file is seen by arriving on it,
    --  and opening it with Enter is what keeps it.
-   procedure Preview
+   procedure Preview (P : M.Pane)
    with
      Global =>
        (Input  => Data,
         In_Out => (V, Stack, Loading, Message, Browsing, R.State))
    is
-      Row : constant Tui.Text.Line_Number := V.Selected (V.Focus);
+      Row : constant Tui.Text.Line_Number := V.Selected (P);
    begin
-      if V.Focus = M.History_Pane
+      if P = M.History_Pane
         and then Data.Commits /= null
         and then Row in Data.Commits'Range
       then
@@ -711,14 +847,14 @@ is
                Reload;
             end if;
          end;
-      elsif V.Focus = M.Tree_Pane
+      elsif P = M.Tree_Pane
         and then Data.Paths /= null
         and then Row in Data.Paths'Range
       then
          declare
             Target : constant String := R.Path (Data, Row);
          begin
-            --  A directory names a history filter rather than a file: it is
+            --  A directory names a history scope rather than a file: it is
             --  opened deliberately, not by being passed over.
             if Target'Length in 1 .. M.Max_Text
               and then Target (Target'Last) /= '/'
@@ -752,7 +888,7 @@ is
             end if;
 
          when M.Source_Pane  =>
-            Drive ((if Down then E.Line_Down else E.Line_Up));
+            Move_Cursor ((if Down then List.Sel_Down else List.Sel_Up));
             return;
       end case;
       if Down then
@@ -771,8 +907,62 @@ is
       then
          Drive (E.Line_Down);
       end if;
-      Preview;
+      Preview (V.Focus);
    end Move_Selection;
+
+   --  One step along the history, older or newer, from whichever pane has
+   --  the keyboard. The path and the position stay: when the history is
+   --  that of the open file, this is walking the file through time with
+   --  the cursor on the same line of code.
+   procedure Step (Older : Boolean)
+   with
+     Global =>
+       (Input  => Data,
+        In_Out => (V, Stack, Loading, Message, Browsing, R.State))
+   is
+      Total : Tui.Text.Line_Total := 0;
+      Row   : Tui.Text.Line_Number := V.Selected (M.History_Pane);
+   begin
+      if Data.History = null then
+         return;
+      end if;
+      Total := Tui.Text.Line_Count (Data.History.Idx);
+      if Older and then Row < Total then
+         Row := Row + 1;
+      elsif not Older and then Row > 1 then
+         Row := Row - 1;
+      else
+         Message :=
+           M.To_Text
+             ((if Older then "no older revision" else "no newer revision"));
+         return;
+      end if;
+      V.Selected (M.History_Pane) := Row;
+      if Row <= Total then
+         List.Reveal (V.Views (M.History_Pane), Row, Total);
+      end if;
+      Sync_Cursor;
+      Preview (M.History_Pane);
+   end Step;
+
+   --  Give a pane the keyboard; when that changes what the history
+   --  follows, the history is walked again.
+   procedure Enter_Pane (P : M.Pane)
+   with Global => (Input => Data, In_Out => (V, Loading, Message, R.State))
+   is
+      Had_Range : constant Boolean := M.Has_Range (V);
+      Before    : constant M.Text := M.To_Text (M.Timeline (V));
+   begin
+      if P = M.Source_Pane then
+         Sync_Cursor;
+      end if;
+      M.Set_Focus (V, P);
+      if M.Has_Range (V) /= Had_Range
+        or else M.To_Text (M.Timeline (V)) /= Before
+      then
+         Reload;
+      end if;
+   end Enter_Pane;
 
    procedure Follow
    with
@@ -791,8 +981,13 @@ is
          begin
             if Id'Length <= M.Max_Text then
                Record_Location;
-               M.Select_Snapshot
-                 (V, M.To_Text (M.Row_Snapshot (Id)), M.Row_Kind (Id));
+               if M.Row_Kind (Id) /= V.Kind
+                 or else M.Row_Snapshot (Id) /= M.Image (V.Snapshot)
+               then
+                  M.Select_Snapshot
+                    (V, M.To_Text (M.Row_Snapshot (Id)), M.Row_Kind (Id));
+               end if;
+               M.Set_Focus (V, M.Tree_Pane);
                Reload;
             end if;
          end;
@@ -806,29 +1001,38 @@ is
             Target : constant M.Text := M.To_Text (Name);
          begin
             Record_Location;
-            M.Select_Scope (V, Target);
             if Name (Name'Last) = '/' then
-               V.Path_Filter := Target;
+               --  A directory scopes the history to itself; opening it
+               --  again widens the history back to everything.
+               V.Directory :=
+                 (if V.Directory = Target then M.To_Text ("") else Target);
+               Reload;
             else
-               V.Focus := M.Source_Pane;
-               if V.Repository_Search.Last > 0 then
-                  V.Side := M.Target;
-                  M.Select_Preset (V, M.Plain);
-                  E.Go_To_Line
-                    (V.Views (M.Source_Pane),
-                     Data.Paths (Row).Line,
-                     Tui.Text.Max_Lines);
+               if Target /= V.Scope then
+                  M.Select_Scope (V, Target);
                end if;
+               if V.Repository_Search.Last > 0 then
+                  --  A search result names a line: arrive on it.
+                  V.Cursor_Origin := Data.Resolved_Snapshot;
+                  V.Cursor_Line := Data.Paths (Row).Line;
+               end if;
+               M.Set_Focus (V, M.Source_Pane);
+               Reload;
             end if;
-            Reload;
          end;
+      elsif V.Focus = M.Source_Pane
+        and then R.Line_Of (Data, V.Selected (M.Source_Pane)).Kind = R.Fold_Row
+      then
+         Record_Location;
+         M.Expand (V, R.Line_Of (Data, V.Selected (M.Source_Pane)).Line);
+         Reload;
       end if;
    end Follow;
 
    procedure Jump_Change (Next, File : Boolean)
    with
      Global =>
-       (Input  => Data,
+       (Input  => (Data, Rows),
         In_Out => (V, Stack, Loading, Message, Browsing, R.State))
    is
       Row   : Tui.Text.Line_Total := 0;
@@ -892,12 +1096,8 @@ is
             V.Focus := M.Tree_Pane;
             V.Selected (M.Tree_Pane) := Row;
             Follow;
-         elsif Data.Source /= null then
-            V.Selected (M.Source_Pane) := Row;
-            E.Go_To_Line
-              (V.Views (M.Source_Pane),
-               Row,
-               Tui.Text.Line_Count (Data.Source.Idx));
+         else
+            Place_Cursor (Row, Natural (Rows) / 3);
          end if;
       end if;
    end Jump_Change;
@@ -1080,6 +1280,9 @@ is
             end if;
             if G.On_Line then
                V.Selected (Named (G.Pane)) := G.At_Line;
+               if Named (G.Pane) = M.Source_Pane then
+                  Sync_Cursor;
+               end if;
                Follow;
             end if;
 
@@ -1152,8 +1355,13 @@ is
                         end if;
 
                      when Base_Prompt       =>
-                        V.Base := Input_Text;
-                        V.Automatic_Base := V.Base.Last = 0;
+                        --  An empty base is the automatic one again.
+                        if Edit.Length (Editor) = 0 then
+                           V.Base_Choice := M.Parent_Base;
+                           V.Base := M.To_Text ("");
+                        else
+                           M.Mark_Base (V, Input_Text);
+                        end if;
 
                      when others            =>
                         null;
@@ -1189,10 +1397,23 @@ is
          return;
       end if;
       if Event.Kind = Tab then
-         V.Focus :=
+         Enter_Pane
            (if V.Focus = M.Source_Pane
             then M.History_Pane
             else M.Pane'Succ (V.Focus));
+      elsif Event.Kind = Escape then
+         --  Escape lets go of a range: the one being drawn, or else the
+         --  one the history follows.
+         if V.Anchor_Line > 0 then
+            V.Anchor_Line := 0;
+         elsif M.Has_Range (V) then
+            Record_Location;
+            V.Range_First := 0;
+            V.Range_Last := 0;
+            Reload;
+         else
+            Dirty := False;
+         end if;
       elsif Ch = 'z' then
          V.Maximized := not V.Maximized;
       elsif Ch = 'w' or else Ch = 'i' then
@@ -1226,6 +1447,20 @@ is
          Drive (E.Col_Left);
       elsif Event.Kind = Right or else Ch = 'l' then
          Drive (E.Col_Right);
+      elsif V.Focus = M.Source_Pane
+        and then (Event.Kind in Page_Down | Page_Up | Home | End_Key
+                  or else Ch = ' '
+                  or else Ch = 'g'
+                  or else Ch = 'G')
+      then
+         Move_Cursor
+           ((if Event.Kind = Page_Down or else Ch = ' '
+             then List.Sel_Page_Down
+             elsif Event.Kind = Page_Up
+             then List.Sel_Page_Up
+             elsif Event.Kind = Home or else Ch = 'g'
+             then List.Sel_Top
+             else List.Sel_Bottom));
       elsif Event.Kind = Page_Down or else Ch = ' ' then
          Drive (E.Page_Down);
       elsif Event.Kind = Page_Up then
@@ -1238,46 +1473,103 @@ is
          Drive (E.Find_Next);
       elsif Ch = 'N' then
          Drive (E.Find_Prev);
-      elsif Ch = 'd' then
+      elsif Ch = '[' or else Ch = ']' then
+         Step (Older => Ch = '[');
+      elsif Ch = '(' or else Ch = ')' then
+         Jump_Change (Ch = ')', False);
+      elsif Ch = '{' or else Ch = '}' then
+         Jump_Change (Ch = '}', True);
+      elsif Ch = 'v' or else Ch = 'u' then
+         --  The position stays on its line across the change of side:
+         --  blinking between the endpoints compares the same code.
+         Sync_Cursor;
          Record_Location;
-         Remember_Hunk;
-         M.Cycle_Preset (V);
+         if Ch = 'v' then
+            M.Blink (V);
+         else
+            M.Unify (V);
+         end if;
          Reload;
-      elsif Ch = 'v' then
+      elsif Ch = 'e' then
+         if R.Line_Of (Data, V.Selected (M.Source_Pane)).Kind = R.Fold_Row then
+            Record_Location;
+            M.Expand (V, R.Line_Of (Data, V.Selected (M.Source_Pane)).Line);
+            Reload;
+         else
+            Dirty := False;
+         end if;
+      elsif Ch = 'E' then
+         Sync_Cursor;
          Record_Location;
-         Remember_Hunk;
-         M.Cycle_Side (V);
+         M.Toggle_Folds (V);
          Reload;
       elsif Ch = 'a' then
          Record_Location;
          M.Cycle_Tree (V);
          Reload;
-      elsif Ch = 'p' then
+      elsif Ch = 'B' then
+         Sync_Cursor;
+         V.Blame := not V.Blame;
+         Reload;
+      elsif Ch = 't' or else Ch = 'T' then
+         Sync_Cursor;
          Record_Location;
-         M.Toggle_Pin (V);
-      elsif Ch = 'f' then
-         --  The commit message belongs to no path, so there is no history
-         --  to scope to it.
-         if not M.Is_Message (M.Image (V.Scope)) then
-            Record_Location;
-            V.Path_Filter := V.Scope;
-            Reload;
+         V.Trace := (if Ch = 't' then M.Trace_Here else M.Trace_Parent);
+         Reload;
+         --  The request carries the trace; the state it returns to does
+         --  not, or back would trace again.
+         V.Trace := M.No_Trace;
+      elsif Ch = 'm' then
+         declare
+            Id : constant String :=
+              R.Commit_Id (Data, V.Selected (M.History_Pane));
+         begin
+            if Id'Length in 1 .. M.Max_Text and then M.Row_Kind (Id) = M.Commit
+            then
+               Sync_Cursor;
+               Record_Location;
+               M.Mark_Base (V, M.To_Text (Id));
+               Reload;
+            else
+               Message :=
+                 M.To_Text ("only a commit can be the base of a comparison");
+            end if;
+         end;
+      elsif Ch = 'x' then
+         Sync_Cursor;
+         Record_Location;
+         M.Toggle_Base (V);
+         Reload;
+      elsif Ch = 'V' then
+         if V.Focus /= M.Source_Pane
+           or else R.Line_Of (Data, V.Selected (M.Source_Pane)).Kind
+                   /= R.Target_Row
+         then
+            Message := M.To_Text ("a range is drawn on lines of the snapshot");
+         elsif V.Anchor_Line = 0 then
+            Sync_Cursor;
+            V.Anchor_Line := V.Cursor_Line;
          else
-            Dirty := False;
+            Sync_Cursor;
+            Record_Location;
+            V.Range_Origin := V.Cursor_Origin;
+            V.Range_First := Natural'Min (V.Anchor_Line, V.Cursor_Line);
+            V.Range_Last := Natural'Max (V.Anchor_Line, V.Cursor_Line);
+            V.Anchor_Line := 0;
+            Enter_Pane (M.Source_Pane);
+            Reload;
          end if;
       elsif Ch = 'F' then
          Record_Location;
-         V.Path_Filter := M.To_Text ("");
+         V.Directory := M.To_Text ("");
+         V.Range_First := 0;
+         V.Range_Last := 0;
          V.History_Filter.Path.Len := 0;
          V.Repository_Search := M.To_Text ("");
          Reload;
       elsif Ch = 'r' then
          R.Request (V, Refresh => True);
          Loading := True;
-      elsif Ch = ']' or else Ch = '[' then
-         Jump_Change (Ch = ']', False);
-      elsif Ch = '}' or else Ch = '{' then
-         Jump_Change (Ch = '}', True);
       else
          Dirty := False;
       end if;

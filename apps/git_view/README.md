@@ -2,12 +2,14 @@
 
 A read-only project, source, diff, and history explorer. Select a snapshot,
 browse its complete tree, and overlay a comparison without checking anything
-out. History, tree, and source share one navigation state.
+out. History, tree, and source are three views of one navigation state.
 
 ```sh
-./git_view                            # HEAD, compared with its first parent
+./git_view                            # uncommitted work if any, else HEAD
 ./git_view feature                    # any commit, branch, or tag
-./git_view --base v1.0 v2.0            # arbitrary comparison
+./git_view v1.0..v2.0                 # a comparison: base..snapshot
+./git_view src/parser.adb             # that file at HEAD, with its history
+./git_view --base v1.0 v2.0           # the same comparison, spelled out
 ./git_view --worktree                 # HEAD -> working tree
 ./git_view --index                    # HEAD -> index
 ./git_view --all --author NAME        # history across refs, filtered by author
@@ -20,128 +22,142 @@ relative. `--no-mouse` leaves mouse handling to the terminal.
 
 ## The model
 
-Independent values decide what each pane shows.
+What is on screen is one state: a **snapshot** (a commit, the working tree or
+the index), what it is compared against (its **base**), an open **path**, and a
+**position** in that path. Each pane is a projection of it: the history
+browses the revision axis, the tree the path axis, the source the position
+axis. Every key changes one or two of those values, and the panes follow.
 
-A **snapshot** is what you are looking at: a commit, the working tree, or the
-index. A **base** is what it is compared against, either derived automatically
-or set explicitly. The comparison therefore has a target side and a base
-side; the source pane can read either exact file or interleave both.
+**A comparison is an overlay, not a view.** The source always shows the whole
+file at the snapshot. With a base, it is decorated by the comparison: the
+unified view interleaves the base's removed lines as pale red ghost rows with
+the snapshot's lines, added ones on a pale green wash, and folds the unchanged
+runs far from any change into one row each. Opening a fold, or all of them, is
+a matter of depth rather than a different mode. Without a base the same file is
+simply browsed. The base is the snapshot's first parent by default; any history
+row can be marked as the base instead, which makes moving through the history a
+review of everything since that commit; and clearing it browses plainly.
 
-A **pane** is one of three vertical strips, in the order one determines the
-next: history picks the snapshot, the tree picks the path, the source shows the
-file. Each pane keeps its own viewport, selection, and search pattern. A
-selection made anywhere else -- at startup, from a prompt, by a pin, or by back
-and forward -- is shown on the row that names it, so the panes and the values
-they stand for never disagree.
+**The history is always the history of what you are looking at.** Entering the
+source makes the history that of the open file; drawing a line range there and
+committing it makes it the range's, the way `git log -L` follows lines;
+entering the tree makes it the repository's again, or that of a directory
+opened with Enter. The history pane keeps whatever it follows while it has the
+keyboard itself, so moving through it walks the file, or the range, through
+time.
+
+**The position survives.** It is kept as a line of the file, in one revision's
+numbering, and carried through every change of revision, side and fold by the
+line correspondence `git_changes` computes from the comparison. Stepping to an
+older revision of a file keeps the cursor on the same line of code, and the
+code on the same row of the screen; flipping between base and snapshot keeps
+it on the line that replaced it; a position inside a fold opens that fold.
 
 History lists the working tree and the index above the commits when their
-respective categories contain changes, so uncommitted and staged work is a
-snapshot reached by moving the selection like any other.
-The tree lists the commit message as its first row, `COMMIT_MSG`, above the
-files: what the commit says about itself is read the same way as what it
-changed. A working tree and an index have no message to show.
+respective categories contain changes, and a scoped history only when those
+changes touch what it follows. The tree lists the commit message as its first
+row, `COMMIT_MSG`, above the files: what the commit says about itself is read
+the same way as what it changed. The changed files are listed in the order they
+are best reviewed in: specifications and headers first, then the code, then
+tests.
 
-**Tree visibility** selects which files the tree lists. Source **side** selects
-target, base, or both. A source presentation preset independently selects a
-full plain file, a full file with gutter or emphasized changes, or hunks with
-nearby context. Change navigation is independent of presentation: plain files
-retain every comparison landmark even though they draw no change decoration.
+At startup with no argument the snapshot is the uncommitted work when there is
+some, as `git status` would report it, and `HEAD` otherwise; the base is its
+first parent, the tree lists the changed files with the first of them open, and
+the cursor is on its first change. A comparison with no file to open falls back
+to the commit message.
 
-At startup the snapshot is `HEAD`, the base is its first parent, the tree lists
-the changed files only with the first of them in scope, and the source shows
-target-side hunks. A comparison with no file to open falls back to the commit
-message.
-
-Everything else is a transition on those values, and the whole set — snapshot,
-base, scope, pin, filters, visibility, source side and presentation, focus,
-per-pane selections, viewports, and search patterns — is a single value. That
-is why back and forward
-restore a location completely rather than approximately, and why a **pin**,
-which holds one path fixed while the snapshot moves, is enough to walk a file
-through history.
+The whole state -- snapshot, base, path, position, what the history follows,
+filters, visibility, side, folds, focus, per-pane selections, viewports, and
+search patterns -- is a single value. That is why back and forward restore a
+location completely rather than approximately.
 
 ## Navigation
 
 | Key | Action |
 | --- | --- |
-| Tab | Cycle history, tree, source focus |
-| j/k, arrows | Move the selection, which the panes to its right follow at once, or scroll the source |
-| Enter, left click | Open a commit, file, or search result: a directory filters history, a file takes the keyboard |
+| Tab | Cycle history, tree, source focus; entering the tree or the source sets what the history follows |
+| j/k, arrows | Move the selection, which the panes to its right follow at once, or the source cursor |
+| Enter, left click | Open a commit, file, search result or fold: a directory scopes history to itself, a file takes the keyboard |
+| `[` / `]` | Step to the older / newer revision in the history, keeping path and position |
+| `(` / `)` | Previous/next change in the file |
+| `{` / `}` | Previous/next changed file |
+| v | Blink: show the base alone, then the snapshot alone |
+| u | Unified: interleave both again |
+| e / E | Open the fold under the cursor / open or close every fold |
+| B | Blame column: who last changed each line |
+| t | Trace: go to the commit that last changed the line under the cursor, on that line |
+| T | Trace at the parent: the same, for the line's version before this comparison's change |
+| V | Start a line range at the cursor; V again makes it what the history follows |
+| Escape | Cancel the range being drawn, or stop following one |
+| m | Mark the selected history row as the base |
+| x | No base (plain browsing) / automatic base |
+| b | Set the base by revision; empty input restores the automatic base |
+| c | Select snapshot and history root by revision |
+| a | Tree: changed only / all files |
+| F | Widen the history back to the whole repository |
+| /, n/N | Literal search in the focused pane; next/previous match |
+| S | Literal search throughout the snapshot; Enter opens a result on its line |
+| w / i | Working tree / index snapshot, which are also the first two history rows |
 | Left drag | Select pane text; releasing copies it to the clipboard |
 | Drag a pane boundary | Resize the two panes on either side of it |
 | Wheel | Scroll the pane under the cursor, which also takes the keyboard |
 | PageUp/PageDown, Space, Home/End | Page or jump within the focused pane |
 | h/l, left/right | Horizontal scrolling |
 | z | Maximize/restore; a terminal too narrow for three panes drops the most disposable one, and never the focused one |
-| a | Tree: changed only ↔ all files |
-| d | Source presentation: hunks → plain → gutter → changed lines |
-| v | Source side: target → base → both |
-| [ / ] | Previous/next hunk |
-| { / } | Previous/next changed file |
-| f / F | Filter history to scope / clear path and repository-search filters |
-| p | Pin/unpin the current path across snapshots |
 | Backspace / Alt-Left | Back |
 | Alt-Right | Forward |
-| /, n/N | Literal search in the focused pane; next/previous match |
-| S | Literal search throughout the snapshot; Enter opens a result |
-| c | Select snapshot and history root by revision |
-| b | Set comparison base; empty input restores the automatic base |
-| w / i | Working tree / index snapshot, which are also the first two history rows |
 | r | Refresh repository data |
 | q | Quit |
 
-Enter a prompt value and press Enter; Escape cancels. Selecting a directory
-filters history to that directory. File history uses Git path history;
-renames are marked in comparisons but pins do not heuristically follow them.
-An absent pinned file stays selected and is explicitly reported as absent.
+Enter a prompt value and press Enter; Escape cancels.
+
+Moving the selection is how the explorer is read: the history pane's row is
+the snapshot and the tree pane's row is the path, so arriving on a row shows
+it. Enter keeps the row you arrived on and moves the keyboard to the next pane.
+A run of moves records one location, the one it started from, so back leaves a
+browse rather than retracing it. Moving through the repository's history keeps
+the open file while each commit still lists it, and opens the commit's first
+changed file otherwise; moving through a file's history keeps the file.
+
+A file's history row is the commit that last changed it: a snapshot that left
+the file alone shows the version that commit made, and its row is the one
+selected. Tracing follows Git's blame, renames and moves within the file
+included; tracing at the parent steps over a change that only reformatted or
+moved the line, which is the usual reason to trace twice. A line of the working
+tree that no commit has yet cannot be traced.
 
 A commit message reads as the commit's own account of itself: the object name,
 who wrote it and when, then the message as Git stored it. It is a row like a
-file, so it can be pinned and followed through history; it names no path, so
-it scopes no history filter.
+file, so it stays open while moving through the history; it names no path, so
+the history does not narrow to it.
 
 Commits compare with their first parent; roots compare with the empty tree.
-History marks ordinary commits with `*` and merges with `M`, and includes
-parent IDs and ref decorations. Selecting a historical commit does not
+History marks merges with `M`, and includes parent IDs and ref decorations. Selecting a historical commit does not
 restrict the history list to that commit's ancestors: you can move both
 backward and forward through the original history scope.
 
-Target and base sides are exact files from the two comparison endpoints.
-`PLAIN` displays the selected file without gutters or opposite-side rows;
-`GUTTER` and `CHANGED_LINES` retain the full selected file and annotate it;
-`HUNKS` retains nearby context. `[` and `]` navigate the same comparison
-regions in every presentation and side.
-
-The `BOTH` side interleaves base-only rows with the target file. Each row
-carries a sign and the target line it shows, in a column as wide as the file
-needs, so the text stays aligned throughout:
+The unified view carries the snapshot's line number in a column as wide as the
+file needs; a base-only row leaves it blank, since there is no snapshot line to
+name:
 
 ```
    40 | unchanged line
 -     | line the base had here
 +  41 | line the snapshot has instead
+  ... 120 unchanged lines
 ```
 
-Removed lines have no target line to name, so they leave that column blank and
-are drawn as italic, pale red ghost rows. Added lines use a matching pale green
-wash. The washes change only the background, so Ada, Markdown, OCaml, Python,
-and the other recognised source formats retain their token foreground colours.
-New and deleted files report the side on which they are absent, and their
-existing side remains readable as ordinary source. Binary files and changed
-submodules have placeholders. Untracked, nonignored files are available in the
+The washes change only the background, so Ada, Markdown, OCaml, Python, and
+the other recognised source formats retain their token foreground colours.
+Blinking to one side shows that side's exact file with its own numbering. New
+and deleted files report the side on which they are absent, and their existing
+side remains readable as ordinary source. Binary files and changed submodules
+have placeholders. Untracked, nonignored files are available in the
 working-tree view.
 
-Moving the selection is how the explorer is read: the history pane's row is
-the snapshot and the tree pane's row is the scope, so arriving on a row shows
-it. Enter keeps the row you arrived on -- it moves the keyboard to the source,
-or filters history to a directory. A run of moves records one location, the
-one it started from, so back leaves a browse rather than retracing it.
-
-Back/forward restores the snapshot, comparison, path, pin, filters, tree
-visibility, source side and presentation, focus, selections, search patterns,
-and pane scroll offsets.
-The stack retains 128 locations in each direction; a new navigation discards
-the forward branch.
+The back/forward stack retains 128 locations in each direction; a new
+navigation discards the forward branch.
 
 ## Implementation and verification
 
@@ -171,11 +187,22 @@ frontends or crates is checked against.
 `Git_View_Repository` is a trusted repository adapter. Every Git query it
 makes goes through the [`git_changes`](../../libs/git_changes) library in this
 repository: change kinds, old/new paths, metadata, changed spans, snapshot
-inventories and contents, snapshot search, revision resolution, and history.
+inventories and contents, snapshot search, revision resolution, history and
+line-range history, blame, and the line correspondence between the two sides
+of a compared file.
 No Git process is started in this project, and no repository path is read
 directly. Document assembly, caching, and the worker mailbox are outside
 SPARK and covered by integration tests. Silver does not establish Git's
 behavior or the semantic correctness of the rendered diff.
+
+A frame names what each source row stands for: a line of the snapshot or of
+the base, in that side's numbering, or a fold. The explorer keeps the position
+as such a line, and the adapter finds it again in the next frame: across the
+comparison when the other side is shown, and across revisions by comparing the
+two for the open path. That is the only way a position moves, so stepping,
+blinking, folding and tracing agree on where a line went. The correspondence
+is line-based; a structural matcher would replace the spans it reads, not the
+way positions are carried.
 
 Repository requests run on a worker. Results carry a generation and obsolete
 results are discarded. The terminal keeps processing input while loading, and
@@ -221,10 +248,9 @@ The project uses Ada 2022. Alire pins the TUI libraries and git_changes by
 path within this repository.
 `-XMODE=debug` builds the TUI without optimization; release is the default.
 
-This implements the text/Git MVP from
-[docs/temporal_code_explorer_design.md](docs/temporal_code_explorer_design.md). Semantic
-analysis, review annotations, combined merge views, and side-by-side rendering
-remain deferred. History is loaded in full, within the capture limit; files
+Code intelligence at a revision (go-to-definition, references), structural
+diff and moves, review annotations, combined merge views, and side-by-side
+rendering remain deferred; [ROADMAP.md](docs/ROADMAP.md) records what is next. History is loaded in full, within the capture limit; files
 and command captures are limited to 64 MiB and path identities to 4096 bytes.
 Unborn repositories are not yet supported. Repository search is the
 library's fixed-string snapshot search over tracked files; untracked files

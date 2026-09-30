@@ -12,7 +12,6 @@ procedure Load_Bench is
    F : Git_View_Repository.Frame;
 begin
    V.Snapshot := To_Text (Argument (1));
-   Select_Preset (V, Hunks);
    V.Visibility := Changed_Only;
    Git_View_Bench.Timed ("cold", 1, V, F);
    Git_View_Bench.Timed ("warm, same view", 5, V, F);

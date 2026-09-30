@@ -9,6 +9,17 @@ is
       return R;
    end To_Text;
 
+   --  What a change of path or comparison invalidates in the source: the
+   --  folds the reader opened name lines of the file being left, and a
+   --  range selection being made belongs to it.
+   procedure Forget_Source (V : in out View_State)
+   with Post => V = (V'Old with delta Expanded_Count => 0, Anchor_Line => 0)
+   is
+   begin
+      V.Expanded_Count := 0;
+      V.Anchor_Line := 0;
+   end Forget_Source;
+
    procedure Select_Snapshot
      (V : in out View_State; Name : Text; Kind : Snapshot_Kind := Commit)
    is
@@ -16,63 +27,65 @@ is
    begin
       V.Snapshot := Name;
       V.Kind := Kind;
-      V.Automatic_Base := True;
-      V.Base := To_Text ("");
-      if V.Pin.Last > 0 then
-         V.Scope := V.Pin;
-      end if;
+      --  A history that follows the open file keeps it; any other history
+      --  lets the next comparison choose, unless it still lists the path.
+      V.Reseed := V.Follows /= Source_Pane;
       V.Views (Tree_Pane) := Empty;
-      V.Views (Source_Pane) := Empty;
-      V.Selected (Source_Pane) := 1;
       V.Selected (Tree_Pane) := 1;
       V.Repository_Search := To_Text ("");
+      Forget_Source (V);
    end Select_Snapshot;
 
    procedure Select_Scope (V : in out View_State; Path : Text) is
       Empty : Tui.Pager.Engine.Instance;
    begin
+      if Path /= V.Scope then
+         --  A range belongs to the file it was drawn in.
+         V.Range_First := 0;
+         V.Range_Last := 0;
+      end if;
       V.Scope := Path;
+      V.Reseed := False;
+      V.Cursor_Line := 0;
       V.Views (Source_Pane) := Empty;
       V.Selected (Source_Pane) := 1;
+      Forget_Source (V);
    end Select_Scope;
 
-   procedure Select_Preset (V : in out View_State; Value : Source_Preset) is
+   procedure Set_Focus (V : in out View_State; P : Pane) is
    begin
-      case Value is
-         when Plain         =>
-            V.Extent := Full_File;
-            V.Decoration := Plain;
+      V.Focus := P;
+      if P /= History_Pane then
+         V.Follows := P;
+      end if;
+   end Set_Focus;
 
-         when Gutter        =>
-            V.Extent := Full_File;
-            V.Decoration := Gutter;
-
-         when Changed_Lines =>
-            V.Extent := Full_File;
-            V.Decoration := Emphasized;
-
-         when Hunks         =>
-            V.Extent := Context;
-            V.Decoration := Gutter;
-      end case;
-   end Select_Preset;
-
-   procedure Cycle_Preset (V : in out View_State) is
+   procedure Mark_Base (V : in out View_State; Name : Text) is
    begin
-      Select_Preset
-        (V,
-         (if Preset (V) = Source_Preset'Last
-          then Source_Preset'First
-          else Source_Preset'Succ (Preset (V))));
-   end Cycle_Preset;
+      V.Base := Name;
+      V.Base_Choice := Explicit_Base;
+      Forget_Source (V);
+   end Mark_Base;
 
-   procedure Cycle_Side (V : in out View_State) is
+   procedure Toggle_Base (V : in out View_State) is
    begin
-      V.Side :=
-        (if V.Side = Source_Side'Last
-         then Source_Side'First
-         else Source_Side'Succ (V.Side));
-   end Cycle_Side;
+      V.Base_Choice :=
+        (if V.Base_Choice = No_Base then Parent_Base else No_Base);
+      V.Base := To_Text ("");
+      Forget_Source (V);
+   end Toggle_Base;
+
+   procedure Blink (V : in out View_State) is
+   begin
+      V.Side := (if V.Side = Base then Target else Base);
+      Forget_Source (V);
+   end Blink;
+
+   procedure Unify (V : in out View_State) is
+   begin
+      V.Side := Both;
+      Forget_Source (V);
+   end Unify;
 
    procedure Cycle_Tree (V : in out View_State) is
    begin
@@ -83,14 +96,70 @@ is
       V.Selected (Tree_Pane) := 1;
    end Cycle_Tree;
 
-   procedure Toggle_Pin (V : in out View_State) is
+   procedure Toggle_Folds (V : in out View_State) is
    begin
-      if V.Pin.Last > 0 then
-         V.Pin := To_Text ("");
-      else
-         V.Pin := V.Scope;
+      V.Unfolded := not V.Unfolded;
+      V.Expanded_Count := 0;
+   end Toggle_Folds;
+
+   procedure Expand (V : in out View_State; Fold : Natural) is
+   begin
+      if not Is_Expanded (V, Fold) and then V.Expanded_Count < Max_Folds then
+         V.Expanded_Count := V.Expanded_Count + 1;
+         V.Expanded (V.Expanded_Count) := Fold;
       end if;
-   end Toggle_Pin;
+   end Expand;
+
+   function Review_Rank (Path : String) return Review_Rank_Value is
+      function Ends_With (Suffix : String) return Boolean
+      is (Path'Length >= Suffix'Length
+          and then Path (Path'Last - (Suffix'Length - 1) .. Path'Last)
+                   = Suffix)
+      with Pre => Suffix'Length > 0;
+
+      --  Whether the component or file name starting at First is about
+      --  tests: it begins with "test", or carries a "_test" suffix before
+      --  its extension.
+      function Names_Test (First : Positive) return Boolean
+      with Pre => First in Path'Range
+      is
+      begin
+         if Path'Last - First >= 3
+           and then (Path (First .. First + 3) = "test"
+                     or else Path (First .. First + 3) = "Test")
+         then
+            return True;
+         end if;
+         for I in First .. Path'Last loop
+            exit when Path (I) = '/';
+            if Path'Last - I >= 4 and then Path (I .. I + 4) = "_test" then
+               return True;
+            end if;
+         end loop;
+         return False;
+      end Names_Test;
+   begin
+      if Path'Length = 0 then
+         return 1;
+      end if;
+      for I in Path'Range loop
+         if (I = Path'First or else Path (I - 1) = '/') and then Names_Test (I)
+         then
+            return 2;
+         end if;
+      end loop;
+      if Ends_With (".ads")
+        or else Ends_With (".h")
+        or else Ends_With (".hh")
+        or else Ends_With (".hpp")
+        or else Ends_With (".hxx")
+        or else Ends_With (".mli")
+        or else Ends_With (".pyi")
+      then
+         return 0;
+      end if;
+      return 1;
+   end Review_Rank;
 
    procedure Append
      (Items : in out Locations; Count : in out Natural; V : View_State)

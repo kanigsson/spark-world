@@ -184,20 +184,31 @@ with tempfile.TemporaryDirectory(prefix="gitview-pty-") as repo:
     write("main.txt", "STAGED_CONTENT\n")
     git("add", "main.txt")
     write("main.txt", "WORKING_CONTENT\n")
+    # With nothing asked for, the explorer opens where git status would.
     s = Session(repo)
+    try:
+        s.read(2)
+        f = s.frame()
+        check("snapshot: worktree" in f and "M main.txt" in f,
+              "a dirty repository opens on its uncommitted work", f)
+    finally:
+        s.close()
+
+    s = Session(repo, "HEAD")
     try:
         s.read(2)
         f = s.frame()
         check("HISTORY" in f and "TREE /" in f and "SOURCE /" in f, "three persistent panes", f)
         check(second[:12] in f and first[:12] in f, "status exposes snapshot and first-parent comparison", f)
         check("CHANGED_ONLY" in f, "tree starts on the changed files", f)
-        check("scope: later.txt" in f and "SOURCE / TARGET / HUNKS" in f,
-              "the first changed file is open at startup", f)
+        check("scope: later.txt" in f and "SOURCE / UNIFIED" in f,
+              "the first changed file is open at startup, unified", f)
         f = s.send(b"j")
-        check(first[:12] in f and "[absent in snapshot]" in f,
-              "moving in the history pane shows the commit without opening it", f)
+        check(first[:12] in f and "scope: main.txt" in f,
+              "moving through the whole history opens a file the commit changed", f)
         f = s.send(b"\x7f")
-        check(second[:12] in f, "back returns to where the browse started", f)
+        check(second[:12] in f and "scope: later.txt" in f,
+              "back returns to where the browse started", f)
         # The uncommitted snapshots head the history, so they are reached by
         # moving the selection rather than by remembering a key.
         f = s.send(b"k")
@@ -219,7 +230,6 @@ with tempfile.TemporaryDirectory(prefix="gitview-pty-") as repo:
               "moving in the tree pane shows the file without opening it", f)
         f = s.send(b"\x7f")
         check("scope: later.txt" in f, "back returns to the file the browse started on", f)
-        f = s.send(b"\t\t")
         f = s.send(b"a")
         check("ALL_FILES" in f and "unchanged.txt" in f, "browse complete project tree", f)
         f = s.send(b"a")
@@ -231,8 +241,8 @@ with tempfile.TemporaryDirectory(prefix="gitview-pty-") as repo:
         f = s.send(b"\x7f")
         check("unchanged.txt:1:" in f, "back restores search results", f)
         f = s.send(b"\x1b[1;3C")
-        check("scope: unchanged.txt" in f and "SOURCE / TARGET / PLAIN" in f,
-              "forward restores source presentation and scope", f)
+        check("scope: unchanged.txt" in f and "HISTORY / unchanged.txt" in f,
+              "forward restores the file and the history that follows it", f)
         f = s.send(b"F")
         f = s.send(b"c" + second.encode() + b"\r")
         # Open later.txt using a tree click: the commit message heads the
@@ -240,42 +250,52 @@ with tempfile.TemporaryDirectory(prefix="gitview-pty-") as repo:
         # after the history pane's 30% of the 160 columns.
         f = s.send(b"\x1b[<0;52;3M")
         check("scope: later.txt" in f, "tree mouse selection opens file", f)
-        f = s.send(b"p")
-        check("pin: later.txt" in f, "pin is visible", f)
-        f = s.send(b"c" + first.encode() + b"\r")
-        check("[absent in snapshot]" in f and "pin: later.txt" in f, "pin survives missing historical file", f)
-        f = s.send(b"\x7f")
-        check("introduced later" in f and second[:12] in f, "back restores snapshot and pinned file", f)
-        f = s.send(b"f")
-        check("history filter: later.txt" in f and "initial" not in f, "explicit file history filter", f)
-        f = s.send(b"F")
-        check("initial" in f, "clear file history filter", f)
-        f = s.send(b"p")
+        check("HISTORY / later.txt" in f and "initial" not in f,
+              "an open file's history is the history of that file", f)
+        f = s.send(b"[")
+        check("no older revision" in f, "stepping stops at the file's first revision", f)
+        f = s.send(b"\t\t")
+        check("HISTORY / all" in f and "initial" in f,
+              "entering the tree widens the history to the repository", f)
         # main.txt is the second file row, below the message and later.txt.
         f = s.send(b"\x1b[<0;52;4M")
-        check("scope: main.txt" in f, "open another file without changing snapshot", f)
-        check("SOURCE / TARGET / PLAIN" in f,
-              "opening a file preserves the plain target presentation", f)
-        f = s.send(b"g]")
-        check("SOURCE / TARGET / PLAIN" in f and "NEW_CHANGE" in f,
-              "plain source retains comparison hunk navigation", f)
+        check("scope: main.txt" in f and "HISTORY / main.txt" in f,
+              "open another file without changing snapshot", f)
+        f = s.send(b"g)")
+        check("NEW_CHANGE" in f and "line: 50" in f,
+              "the cursor moves to the change and names its line", f)
         f = s.send(b"v")
-        check("SOURCE / BASE / PLAIN" in f and "line 050" in f
-              and "NEW_CHANGE" not in f,
-              "side toggle shows exact base source at the same hunk", f)
+        check("SOURCE / BASE" in f and "line 050" in f and "NEW_CHANGE" not in f,
+              "blinking shows the exact base at the same line", f)
         f = s.send(b"v")
-        check("SOURCE / BOTH / PLAIN" in f and "NEW_CHANGE" in f
-              and "line 050" in f,
-              "both-side view interleaves the replacement", f)
-        f = s.send(b"v")
-        check("SOURCE / TARGET / PLAIN" in f and "NEW_CHANGE" in f,
-              "side cycle returns to target source", f)
+        check("SOURCE / TARGET" in f and "NEW_CHANGE" in f and "line 050" not in f,
+              "blinking again shows the exact target", f)
+        f = s.send(b"u")
+        check("SOURCE / UNIFIED" in f and "NEW_CHANGE" in f and "line 050" in f,
+              "the unified view interleaves the replacement", f)
+        f = s.send(b"[")
+        check("snapshot: " + first[:12] in f and "line 050" in f and "line: 50" in f,
+              "stepping to the older revision keeps the cursor on its line", f)
+        f = s.send(b"]")
+        check("snapshot: " + second[:12] in f and "NEW_CHANGE" in f,
+              "stepping back to the newer revision returns to the change", f)
+        f = s.send(b"E")
+        check("UNFOLDED" in f, "every fold opens at once", f)
         f = s.send(b"/line 080\r")
         check("line 080" in f and "line 001" not in f, "search within source", f)
         f = s.send(b"w")
-        check("WORKING_CONTENT" in f and "worktree" in f, "switch to working-tree snapshot", f)
+        check("snapshot: worktree" in f and "line 080" in f and "line: 80" in f,
+              "the working tree keeps the position, on the ghost of the line "
+              "it deleted", f)
+        f = s.send(b"G")
+        check("WORKING_CONTENT" in f, "the working tree's own content follows", f)
         f = s.send(b"\x7f")
         check("line 080" in f and "line 001" not in f, "back restores exact source scroll and search", f)
+        f = s.send(b"x")
+        check("base: none" in f and "NO BASE" in f and "line 080" in f,
+              "clearing the base browses the same file undecorated", f)
+        f = s.send(b"x")
+        check("base: " + first[:12] in f, "the automatic base returns", f)
         s.cols = 55
         f = s.frame()
         check("SOURCE /" in f and "TREE /" not in f, "narrow terminal shows focused pane", f)

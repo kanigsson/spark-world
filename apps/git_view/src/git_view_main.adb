@@ -85,16 +85,71 @@ is
       Fail ("unknown option or extra argument """ & Arg & """");
       Ada.Text_IO.Put_Line
         (Ada.Text_IO.Standard_Error,
-         "usage: git_view [OPTIONS] [REVISION] [-- PATH]");
+         "usage: git_view [OPTIONS] [REVISION | BASE..REVISION | FILE]"
+         & " [-- PATH]");
    end Fail_Usage;
+
+   --  A positional argument of the form A..B names a comparison: the base
+   --  A, the snapshot B, and HEAD for either one left out. Outside SPARK
+   --  for the same reason as Fail_Usage: slicing an argument whose length
+   --  the prover cannot bound.
+   procedure Split_Range
+     (Arg      : String;
+      Base     : out Git_View_Source.Revision;
+      Head     : out Git_View_Source.Revision;
+      Is_Range : out Boolean)
+   with Global => null;
+
+   procedure Split_Range
+     (Arg      : String;
+      Base     : out Git_View_Source.Revision;
+      Head     : out Git_View_Source.Revision;
+      Is_Range : out Boolean)
+   with SPARK_Mode => Off
+   is
+      Ok : Boolean;
+   begin
+      Is_Range := False;
+      Base.Len := 0;
+      Head.Len := 0;
+      for I in Arg'First .. Arg'Last - 1 loop
+         if Arg (I .. I + 1) = ".." then
+            --  A symmetric difference has no single base to compare with.
+            if I + 2 <= Arg'Last and then Arg (I + 2) = '.' then
+               return;
+            end if;
+            declare
+               Left  : constant String := Arg (Arg'First .. I - 1);
+               Right : constant String := Arg (I + 2 .. Arg'Last);
+            begin
+               Git_View_Source.Make_Revision
+                 ((if Left'Length = 0 then "HEAD" else Left), Base, Ok);
+               if not Ok then
+                  return;
+               end if;
+               Git_View_Source.Make_Revision
+                 ((if Right'Length = 0 then "HEAD" else Right), Head, Ok);
+               Is_Range := Ok;
+            end;
+            return;
+         end if;
+      end loop;
+   end Split_Range;
 
    procedure Print_Help
    with Global => null;
 
    procedure Print_Help with SPARK_Mode => Off is
    begin
-      Ada.Text_IO.Put_Line ("usage: git_view [OPTIONS] [REVISION] [-- PATH]");
-      Ada.Text_IO.Put_Line ("Browse git history at REVISION (default: HEAD).");
+      Ada.Text_IO.Put_Line
+        ("usage: git_view [OPTIONS] [REVISION | BASE..REVISION | FILE]"
+         & " [-- PATH]");
+      Ada.Text_IO.Put_Line
+        ("Browse git history at REVISION (default: the uncommitted work if"
+         & " there is any, HEAD otherwise).");
+      Ada.Text_IO.Put_Line
+        ("BASE..REVISION compares the two; FILE opens that file at HEAD"
+         & " with its history.");
       Ada.Text_IO.Put_Line
         ("Filters: --author VALUE  --since DATE  --until DATE  --grep TEXT");
       Ada.Text_IO.Put_Line ("         --all  --first-parent  -- PATH");
@@ -118,6 +173,8 @@ is
    Kind           : Git_View_Model.Snapshot_Kind := Git_View_Model.Commit;
    Base           : Git_View_Source.Revision;
    Need_Base      : Boolean := False;
+   Chosen         : Boolean := False;
+   Open_Path      : Git_View_Model.Text;
 
 begin
    for I in 1 .. Argument_Count loop
@@ -177,10 +234,13 @@ begin
          Legacy := True;
       elsif Argument (I) = "--worktree" then
          Kind := Git_View_Model.Worktree;
+         Chosen := True;
       elsif Argument (I) = "--index" then
          Kind := Git_View_Model.Staging;
+         Chosen := True;
       elsif Argument (I) = "--base" then
          Need_Base := True;
+         Chosen := True;
       elsif Argument (I) = "--help" or else Argument (I) = "-h" then
          Print_Help;
          return;
@@ -208,14 +268,22 @@ begin
          return;
       else
          declare
-            Valid : Boolean;
+            Valid    : Boolean;
+            Is_Range : Boolean;
+            Left     : Git_View_Source.Revision;
          begin
-            Git_View_Source.Make_Revision (Argument (I), From, Valid);
-            if not Valid then
-               Fail ("revision must contain 1 to 255 characters");
-               return;
+            Split_Range (Argument (I), Left, From, Is_Range);
+            if Is_Range then
+               Base := Left;
+            else
+               Git_View_Source.Make_Revision (Argument (I), From, Valid);
+               if not Valid then
+                  Fail ("revision must contain 1 to 255 characters");
+                  return;
+               end if;
             end if;
             Have_From := True;
+            Chosen := True;
          end;
       end if;
    end loop;
@@ -226,7 +294,33 @@ begin
    end if;
 
    if not Legacy then
-      Git_View_Explorer.Init (From, History_Filter, Kind, Base);
+      --  A positional argument that names a file of the repository opens
+      --  it: at HEAD, with its history, rather than as a revision.
+      if Have_From and then Base.Len = 0 then
+         declare
+            Found : Boolean;
+         begin
+            Git_View_Repository.Locate
+              (Git_View_Source.Image (From), Open_Path, Found);
+            if Found then
+               From.Len := 0;
+            end if;
+         end;
+      end if;
+      --  With nothing asked for, open where git status would: on the
+      --  uncommitted work when there is some.
+      if not Chosen and then Open_Path.Last = 0 then
+         declare
+            Dirty : Boolean;
+         begin
+            Git_View_Repository.Has_Uncommitted (Dirty);
+            if Dirty then
+               Kind := Git_View_Model.Worktree;
+            end if;
+         end;
+      end if;
+      Git_View_Explorer.Init
+        (From, History_Filter, Kind, Base, Git_View_Model.Image (Open_Path));
       Run_Explorer (Use_Mouse);
       return;
    end if;
