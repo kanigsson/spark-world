@@ -1,9 +1,13 @@
 # Proof boundary and Silver objective
 
 The Silver objective applies to `Git_Changes.Core.Validation`,
-`Git_Changes.Core.Raw`, and `Git_Changes.Core.Hunks`.  These units parse and
-validate bounded byte strings, advance cursors, convert decimal fields, and
-construct side-aware ranges.  Their normal control flow does not use
+`Git_Changes.Core.Raw`, `Git_Changes.Core.Hunks`, `Git_Changes.Core.Blame`
+and `Git_Changes.Core.Correspondence`.  These units parse and validate
+bounded byte strings, advance cursors, convert decimal fields, construct
+side-aware ranges, and map a line across a list of changed regions.  The
+blame unit parses the header line of each porcelain entry; the key lines
+that follow it are read outside the core, as the history and snapshot
+listings are.  Their normal control flow does not use
 exceptions, allocation, unchecked conversion, operating-system state, or
 foreign code.
 

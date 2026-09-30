@@ -1,5 +1,7 @@
 with Ada.Text_IO;
 with Test_Checks; use Test_Checks;
+with Git_Changes.Core.Blame;
+with Git_Changes.Core.Correspondence;
 with Git_Changes.Core.Hunks;
 with Git_Changes.Core.Raw;
 with Git_Changes.Core.Validation;
@@ -9,6 +11,9 @@ procedure Test_Core is
    package Raw renames Git_Changes.Core.Raw;
    package Hunks renames Git_Changes.Core.Hunks;
    package Validation renames Git_Changes.Core.Validation;
+   package Corr renames Git_Changes.Core.Correspondence;
+   package Blame renames Git_Changes.Core.Blame;
+   use type Corr.Mapping;
    use type Raw.Parse_Result;
    use type Raw.Raw_Status;
    use type Hunks.Hunk_Result;
@@ -295,10 +300,100 @@ procedure Test_Core is
       end loop;
    end Test_Hunks;
 
+   procedure Test_Correspondence is
+      use Corr;
+      None     : constant Region_Array (1 .. 0) := [];
+      --  Line 2 of three replaced by two lines; one line inserted after old
+      --  line 5; old lines 8 and 9 deleted.
+      Regions  : constant Region_Array :=
+        [(Old_First => 2, Old_Count => 1, New_First => 2, New_Count => 2),
+         (Old_First => 5, Old_Count => 0, New_First => 7, New_Count => 1),
+         (Old_First => 8, Old_Count => 2, New_First => 9, New_Count => 0)];
+      --  Git's form of an insertion at the top of a file.
+      At_Top   : constant Region_Array :=
+        [(Old_First => 0, Old_Count => 0, New_First => 1, New_Count => 2)];
+      --  A file made from nothing.
+      Creation : constant Region_Array :=
+        [(Old_First => 0, Old_Count => 0, New_First => 1, New_Count => 3)];
+   begin
+      Check (Map (None, 7, Old_To_New) = (7, True), "no regions: identity");
+      Check
+        (Map (None, 7, Old_To_New, Limit => 5) = (5, False),
+         "no regions: clamped past the end");
+      Check (Map (Regions, 1, Old_To_New) = (1, True), "before any change");
+      Check (Map (Regions, 2, Old_To_New) = (2, False), "into replacement");
+      Check (Map (Regions, 3, Old_To_New) = (4, True), "after replacement");
+      Check
+        (Map (Regions, 5, Old_To_New) = (6, True), "line before an insertion");
+      Check (Map (Regions, 6, Old_To_New) = (8, True), "after insertion");
+      Check
+        (Map (Regions, 8, Old_To_New) = (10, False),
+         "deleted line lands after the deletion");
+      Check (Map (Regions, 10, Old_To_New) = (10, True), "after deletion");
+      Check
+        (Map (Regions, 3, New_To_Old) = (2, False),
+         "second replacement line maps into the replaced one");
+      Check
+        (Map (Regions, 7, New_To_Old) = (6, False),
+         "inserted line maps to the line after it");
+      Check
+        (Map (Regions, 8, New_To_Old) = (6, True), "back across insertion");
+      Check
+        (Map (Regions, 10, New_To_Old) = (10, True), "back across deletion");
+      Check
+        (Map (At_Top, 1, Old_To_New) = (3, True),
+         "insertion at the top shifts every line");
+      Check
+        (Map (At_Top, 2, New_To_Old) = (1, False),
+         "inserted top line maps to the first old line");
+      Check
+        (Map (Creation, 2, New_To_Old, Limit => 0) = (0, False),
+         "no counterpart in an empty file");
+      for Line in 1 .. 12 loop
+         for Way in Direction loop
+            Check
+              (Map (Regions, Line, Way, Limit => 11).Line in 1 .. 11,
+               "every line lands inside the destination");
+         end loop;
+      end loop;
+   end Test_Correspondence;
+
+   procedure Test_Blame_Header is
+      Id_Last, Original, Final : Natural;
+      Valid                    : Boolean;
+   begin
+      Blame.Parse_Header (A40 & " 12 7 3", Id_Last, Original, Final, Valid);
+      Check
+        (Valid and then Id_Last = 40 and then Original = 12 and then Final = 7,
+         "header with group size");
+      Blame.Parse_Header (A64 & " 1 2", Id_Last, Original, Final, Valid);
+      Check
+        (Valid and then Id_Last = 64 and then Original = 1 and then Final = 2,
+         "sha-256 header without group size");
+      Blame.Parse_Header (A40 & " 0 1", Id_Last, Original, Final, Valid);
+      Check (not Valid, "line zero rejected");
+      Blame.Parse_Header (A40 & " 1 2 0", Id_Last, Original, Final, Valid);
+      Check (not Valid, "empty group rejected");
+      Blame.Parse_Header (A40 & " 1 2 3 4", Id_Last, Original, Final, Valid);
+      Check (not Valid, "extra field rejected");
+      Blame.Parse_Header
+        (A40 (1 .. 39) & " 1 2", Id_Last, Original, Final, Valid);
+      Check (not Valid, "short object name rejected");
+      Blame.Parse_Header ("author " & A40, Id_Last, Original, Final, Valid);
+      Check (not Valid, "key line is not a header");
+      Blame.Parse_Header (A40 & " 1 x", Id_Last, Original, Final, Valid);
+      Check (not Valid, "non-decimal field rejected");
+      Blame.Parse_Header
+        (A40 & " 99999999999 1", Id_Last, Original, Final, Valid);
+      Check (not Valid, "overflowing field rejected");
+   end Test_Blame_Header;
+
 begin
    Start ("test_core", Stop_On_Fail => True);
    Test_Validation;
    Test_Raw;
    Test_Hunks;
+   Test_Correspondence;
+   Test_Blame_Header;
    Report;
 end Test_Core;

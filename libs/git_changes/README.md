@@ -19,8 +19,16 @@ client asks around them, so that such a client needs no Git of its own:
 - `Git_Changes.Snapshots` lists the paths of a tree, the index, or the
   working tree, loads the content of any one of them — changed or not — and
   runs a fixed-string content search over a snapshot.
-- `Git_Changes.History` walks filtered commit history as typed records, and
-  returns the message or the patch text of a single commit.
+- `Git_Changes.History` walks filtered commit history as typed records --
+  narrowed to a path, or to a line range of a file the way `git log -L`
+  follows it -- and returns the message or the patch text of a single commit.
+- `Git_Changes.Blame` names, for every line of a file in a tree or the
+  working tree, the commit that last changed it and where the line was in
+  that commit's version of the file, across renames.
+- `Git_Changes.Map_Line` and `Map_Path_Line` answer where a line of one side
+  of a compared file lies on the other side: exactly for an unchanged line,
+  within the replacing run for a changed one. This correspondence is what a
+  client needs to carry a position from one revision to another.
 
 These are reads. The library never writes to a repository: no clone, fetch,
 push, commit, checkout, or index mutation.

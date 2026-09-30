@@ -1,5 +1,5 @@
 #!/bin/sh
-#  Proves the three core parsers with the repository's pinned prover.
+#  Proves the core units with the repository's pinned prover.
 #
 #  This script used to resolve GNATprove 16 itself, because it was the only
 #  place in the repository that pinned a prover at all. That search now lives
@@ -16,4 +16,6 @@ exec alr exec -- "$prover" -P git_changes_proof.gpr \
     --mode=all --level=2 --prover=all -j0 \
     git_changes-core-validation.adb \
     git_changes-core-raw.adb \
-    git_changes-core-hunks.adb
+    git_changes-core-hunks.adb \
+    git_changes-core-correspondence.adb \
+    git_changes-core-blame.adb

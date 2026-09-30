@@ -1,4 +1,5 @@
 with Git_Changes.Backends;
+with Ore.Images;
 
 package body Git_Changes.History is
    use Ada.Strings.Unbounded;
@@ -98,6 +99,21 @@ package body Git_Changes.History is
       if Length (Filter.Message) > 0 then
          Add ("--grep=" & To_String (Filter.Message));
       end if;
+      if Filter.Max_Count > 0 then
+         Add ("--max-count=" & Ore.Images.Decimal (Filter.Max_Count));
+      end if;
+      --  A range names its file itself, and Git accepts no pathspec beside
+      --  it. Without --no-patch it would print the diff of every commit.
+      if Has_Range (Filter) then
+         Add ("--no-patch");
+         Add
+           ("-L"
+            & Ore.Images.Decimal (Filter.Range_First)
+            & ","
+            & Ore.Images.Decimal (Filter.Range_Last)
+            & ":"
+            & To_String (Filter.Range_Path));
+      end if;
       --  A revision can never be mistaken for an option, and a pathspec can
       --  never be mistaken for a revision.
       Add ("--end-of-options");
@@ -105,7 +121,7 @@ package body Git_Changes.History is
          Wanted.Append (Filter.Start);
       end if;
       Add ("--");
-      if Length (Filter.Pathspec) > 0 then
+      if Length (Filter.Pathspec) > 0 and then not Has_Range (Filter) then
          Wanted.Append (Filter.Pathspec);
       end if;
 

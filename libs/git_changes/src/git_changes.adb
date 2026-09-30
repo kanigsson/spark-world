@@ -1,4 +1,5 @@
 with Git_Changes.Backends.Git_CLI;
+with Git_Changes.Core.Correspondence;
 
 package body Git_Changes is
    use Ada.Strings.Unbounded;
@@ -154,5 +155,57 @@ package body Git_Changes is
    function Span_Id
      (Item : Change_Set; File : Positive; Number : Positive) return String
    is (To_String (Item.Files (File).Spans (Number).Identifier));
+
+   function Map_Line
+     (Item : Change_Set; File : Positive; Line : Positive; From : Side)
+      return Line_Mapping
+   is
+      package C renames Git_Changes.Core.Correspondence;
+      Spans   : Span_Vectors.Vector renames Item.Files (File).Spans;
+      Regions : C.Region_Array (1 .. Natural (Spans.Length));
+      Result  : C.Mapping;
+
+      function Bounded (Value : Natural) return C.Line_Value
+      is (Natural'Min (Value, C.Max_Line));
+   begin
+      for J in Regions'Range loop
+         Regions (J) :=
+           (Old_First => Bounded (Spans (J).Value.Old_First),
+            Old_Count => Bounded (Spans (J).Value.Old_Count),
+            New_First => Bounded (Spans (J).Value.New_First),
+            New_Count => Bounded (Spans (J).Value.New_Count));
+      end loop;
+      Result :=
+        C.Map
+          (Regions,
+           Natural'Min (Line, C.Max_Line),
+           (if From = Old_Side then C.Old_To_New else C.New_To_Old));
+      return (Line => Result.Line, Exact => Result.Exact);
+   end Map_Line;
+
+   function Find_File
+     (Item : Change_Set; Path : Byte_String; Which : Side) return Natural is
+   begin
+      for J in 1 .. File_Count (Item) loop
+         if Has_Path (Item, J, Which)
+           and then Git_Changes.Path (Item, J, Which) = Path
+         then
+            return J;
+         end if;
+      end loop;
+      return 0;
+   end Find_File;
+
+   function Map_Path_Line
+     (Item : Change_Set; Path : Byte_String; Line : Positive; From : Side)
+      return Line_Mapping
+   is
+      File : constant Natural := Find_File (Item, Path, From);
+   begin
+      if File = 0 then
+         return (Line => Line, Exact => True);
+      end if;
+      return Map_Line (Item, File, Line, From);
+   end Map_Path_Line;
 
 end Git_Changes;

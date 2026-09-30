@@ -29,21 +29,26 @@ repository.
 ## The one dependency
 
 `git_changes.gpr` withs `../../libs/ore/ore_lib.gpr`, for `Ore.Images` alone:
-the decimal image the JSON writer and the temp-file namer both need, and the
-hexadecimal pair the `\u00XX` escape needs. Nothing else here uses Ore, and the
-proved units do not touch it.
+the decimal image the JSON writer, the temp-file namer and the history walk's
+count and line-range arguments need, and the hexadecimal pair the `\u00XX`
+escape needs. Nothing else here uses Ore, and the proved units do not touch
+it -- which is why `git_changes_proof.gpr` names its sources rather than
+withing Ore.
 
 That escape is worth keeping in view when changing it. This library emits
 byte-transparent JSON — input byte `16#XX#` becomes U+00XX — because a git
 path is not required to be UTF-8, which is why the escape wants a fixed-width
 two-digit image and not a minimal-width one.
 
-## Proof covers three units, not the library
+## Proof covers five units, not the library
 
-`scripts/prove.sh` names `Git_Changes.Core.Validation`, `.Core.Raw` and
-`.Core.Hunks` explicitly and proves those to Silver (`--level=2`, 189 checks).
-"All proved" here means those three — not the whole library, and not a
-functional-correctness claim about Git's formats. `docs/proof-boundary.md`
+`scripts/prove.sh` names `Git_Changes.Core.Validation`, `.Core.Raw`,
+`.Core.Hunks`, `.Core.Blame` and `.Core.Correspondence` explicitly and proves
+those to Silver (`--level=2`, 244 checks). "All proved" here means those five
+— not the whole library, and not a functional-correctness claim about Git's
+formats. The correspondence carries one functional contract, that no regions
+map every line to itself; the rest of what it answers is pinned by
+`test_core`. `docs/proof-boundary.md`
 states what is deliberately outside the claim: process creation, the
 filesystem, owned containers and `Unbounded_String`, SHA-256, Git's own diff
 algorithm, `Storage_Error`, and a concurrently changing index.
@@ -57,7 +62,7 @@ moved into `Core` and proved instead.
 
 ```sh
 ./scripts/build.sh
-./scripts/test.sh     # 183 core checks, 55 integration scenarios
+./scripts/test.sh     # 232 core checks, 67 integration scenarios
 ./scripts/prove.sh
 ```
 

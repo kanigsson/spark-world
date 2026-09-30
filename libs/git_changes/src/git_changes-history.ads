@@ -14,6 +14,13 @@ package Git_Changes.History is
    --  absent. Start names the revision to walk back from; empty means the
    --  current branch. Pathspec restricts the walk to commits touching one
    --  path, which is how history is scoped to a file or a subtree.
+   --
+   --  A line range narrows further, to the commits that changed those lines
+   --  of Range_Path, the way `git log -L` follows them: the lines are
+   --  numbered in the Start revision's version of the file, and are carried
+   --  back through every change to them, renames included. A range replaces
+   --  Pathspec. Max_Count, when positive, stops the walk after that many
+   --  commits.
    type Filter is record
       Start        : Ada.Strings.Unbounded.Unbounded_String;
       Author       : Ada.Strings.Unbounded.Unbounded_String;
@@ -24,7 +31,16 @@ package Git_Changes.History is
       All_Refs     : Boolean := False;
       First_Parent : Boolean := False;
       Topological  : Boolean := False;
+      Range_Path   : Ada.Strings.Unbounded.Unbounded_String;
+      Range_First  : Natural := 0;
+      Range_Last   : Natural := 0;
+      Max_Count    : Natural := 0;
    end record;
+
+   function Has_Range (Item : Filter) return Boolean
+   is (Ada.Strings.Unbounded.Length (Item.Range_Path) > 0
+       and then Item.Range_First >= 1
+       and then Item.Range_Last >= Item.Range_First);
 
    No_Filter : constant Filter;
 

@@ -181,6 +181,35 @@ package Git_Changes is
      Pre =>
        File <= File_Count (Item) and then Number <= Span_Count (Item, File);
 
+   --  Where a line of one side of a compared file lies on the other side.
+   --  An unchanged line has an exact counterpart; a changed one maps into
+   --  the run that replaced it, and Exact is False. Line 0 means the other
+   --  side has no line at all. Lines are carried by the comparison's own
+   --  spans, so a rename the capture detected is followed, and nothing else
+   --  is guessed.
+   type Line_Mapping is record
+      Line  : Natural := 0;
+      Exact : Boolean := False;
+   end record;
+
+   function Map_Line
+     (Item : Change_Set; File : Positive; Line : Positive; From : Side)
+      return Line_Mapping
+   with Pre => File <= File_Count (Item);
+
+   --  The same, for a path named on the From side. A path the comparison
+   --  does not name is unchanged, and every line of it is its own
+   --  counterpart.
+   function Map_Path_Line
+     (Item : Change_Set; Path : Byte_String; Line : Positive; From : Side)
+      return Line_Mapping;
+
+   --  The number of the compared file that has Path on the given side, or
+   --  0 when the comparison does not name it there.
+   function Find_File
+     (Item : Change_Set; Path : Byte_String; Which : Side) return Natural
+   with Post => Find_File'Result <= File_Count (Item);
+
 private
    subtype UString is Ada.Strings.Unbounded.Unbounded_String;
 

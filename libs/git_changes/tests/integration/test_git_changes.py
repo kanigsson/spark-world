@@ -18,6 +18,7 @@ PROBE = ROOT / "tests" / "bin" / "api_probe"
 STALE_PROBE = ROOT / "tests" / "bin" / "stale_content_probe"
 SNAPSHOT_PROBE = ROOT / "tests" / "bin" / "snapshot_probe"
 STDOUT_PROBE = ROOT / "tests" / "bin" / "stdout_probe"
+TRACKING_PROBE = ROOT / "tests" / "bin" / "tracking_probe"
 
 
 def run(*args: str | bytes | Path, cwd: Path | None = None, check: bool = True) -> subprocess.CompletedProcess[bytes]:
@@ -227,6 +228,44 @@ def snapshot_scenario(tmp: Path) -> int:
     return 12
 
 
+def tracking_scenario(tmp: Path) -> int:
+    """Line correspondence, blame across a rename, and range history."""
+    repo = tmp / "tracking"
+    repo.mkdir()
+    init(repo)
+    write(repo, "f.txt", b"l1\nl2\nl3\nl4\nl5\n")
+    git(repo, "add", "-A")
+    git(repo, "commit", "-qm", "first")
+    first = git(repo, "rev-parse", "HEAD").stdout.strip().decode()
+    git(repo, "mv", "f.txt", "g.txt")
+    git(repo, "commit", "-qm", "rename")
+    write(repo, "g.txt", b"l1\nX\nl3\nl4\nins\nl5\n")
+    git(repo, "add", "-A")
+    git(repo, "commit", "-qm", "third")
+    third = git(repo, "rev-parse", "HEAD").stdout.strip().decode()
+    write(repo, "g.txt", b"dirty\nX\nl3\nl4\nins\nl5\n")
+
+    out = text(run(TRACKING_PROBE, repo, "g.txt", "2", "2"))
+    #  Replacing line 2 and inserting after line 4 moves line 5 to line 6.
+    for expected in ["map 1 -> 1 exact", "map 2 -> 2 near", "map 4 -> 4 exact",
+                     "map 5 -> 6 exact", "map 5 -> 6 exact <- 5 near",
+                     "map 6 -> 7 exact <- 5 exact", "unnamed 5"]:
+        assert expected in out, (expected, out)
+    #  Blame follows the rename back to the file's first name.
+    assert f"blame 1 {first} from 1 f.txt by git_changes tests" in out, out
+    assert f"blame 2 {third} from 2 g.txt" in out and ": third" in out, out
+    assert f"blame 6 {first} from 5 f.txt" in out, out
+    assert "worktree 1 " + "0" * 40 + " uncommitted" in out, out
+    assert f"worktree 2 {third} from 2 g.txt" in out, out
+    assert "index-error=UNSUPPORTED_COMPARISON" in out, out
+    assert "option-error=UNRESOLVED_REVISION" in out, out
+    assert re.search(r"on \d{4}-\d\d-\d\d: first", out), out
+    #  The range follows line 2 back through the rename.
+    assert "range=third;first;" in out, out
+    assert "limited= 1" in out, out
+    return 12
+
+
 def main() -> None:
     checks = 0
     with tempfile.TemporaryDirectory(prefix="git-changes-tests-") as temporary:
@@ -417,6 +456,7 @@ def main() -> None:
         checks += 1
 
         checks += snapshot_scenario(tmp)
+        checks += tracking_scenario(tmp)
 
         #  A query captures the command's output, not the caller's. Every
         #  line another task prints while queries run must still arrive: a

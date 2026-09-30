@@ -1,6 +1,22 @@
+--  The proof scope: the SPARK core and the root spec it is a child of. The
+--  rest of the library is outside the claim, and naming the sources keeps it
+--  out of the analysis too, together with what it withs.
 project Git_Changes_Proof is
    for Languages use ("Ada");
    for Source_Dirs use ("src");
+   for Source_Files use
+     ("git_changes.ads",
+      "git_changes-core.ads",
+      "git_changes-core-validation.ads",
+      "git_changes-core-validation.adb",
+      "git_changes-core-raw.ads",
+      "git_changes-core-raw.adb",
+      "git_changes-core-hunks.ads",
+      "git_changes-core-hunks.adb",
+      "git_changes-core-correspondence.ads",
+      "git_changes-core-correspondence.adb",
+      "git_changes-core-blame.ads",
+      "git_changes-core-blame.adb");
    for Object_Dir use "proof/obj";
 
    package Compiler is

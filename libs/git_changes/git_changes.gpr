@@ -19,10 +19,13 @@ library project Git_Changes is
       "Git_Changes.History",
       "Git_Changes.Revisions",
       "Git_Changes.Snapshots",
+      "Git_Changes.Blame",
       "Git_Changes.JSON",
       "Git_Changes.Core",
       "Git_Changes.Core.Raw",
       "Git_Changes.Core.Hunks",
+      "Git_Changes.Core.Correspondence",
+      "Git_Changes.Core.Blame",
       "Git_Changes.Core.Validation");
 
    package Compiler is
