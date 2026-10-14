@@ -1,0 +1,46 @@
+--  The library crate: pure SPARK, no I/O, no OS, no heap. A one-shot Brotli
+--  (RFC 7932) decoder over bounded caller-provided buffers. The byte types
+--  and the bit cursor come from Ore.
+
+with "../../libs/ore/ore_lib.gpr";
+
+library project Brotli is
+
+   --  "debug" keeps language run-time checks and debug information, but the
+   --  configuration pragmas disable execution of proof contracts. "release"
+   --  suppresses all checks and optimises.
+   type Mode_Type is ("debug", "release");
+   Mode : Mode_Type := external ("MODE", "release");
+
+   for Library_Name use "brotli";
+   for Library_Kind use "static";
+   for Source_Dirs use ("src");
+   --  Keep modes in separate directories so gprbuild cannot reuse objects
+   --  compiled with incompatible assertion and optimisation switches.
+   for Object_Dir use "obj/" & Mode;
+   for Library_Dir use "lib/" & Mode;
+
+   package Compiler is
+      case Mode is
+         when "debug" =>
+            for Default_Switches ("Ada") use
+              ("-gnat2022", "-gnatwa", "-g", "-O0");
+            for Local_Configuration_Pragmas use "debug.adc";
+         when "release" =>
+            for Default_Switches ("Ada") use
+              ("-gnat2022", "-gnatwa", "-O2", "-gnatp");
+      end case;
+   end Compiler;
+
+   --  The sources scripts/gen_tables.py writes are left as it writes them:
+   --  they are not edited by hand, and GNATformat crashes on the
+   --  dictionary's 122,784-element aggregate in any case.
+   package Format is
+      for Ignore use "format.ignore";
+   end Format;
+
+   package Prove is
+      for Proof_Switches ("Ada") use ("--level=2", "--report=statistics");
+   end Prove;
+
+end Brotli;

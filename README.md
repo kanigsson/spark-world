@@ -10,6 +10,7 @@ at various stages of completion. A more or less complete list:
 - apps/spark_re: A regex implementation with tools spark-rg and spark-grep
 - apps/spark_diff: A differ tool
 - apps/inflate: A decompression tool
+- apps/brotli: A Brotli decompressor
 
 ## Libraries
 

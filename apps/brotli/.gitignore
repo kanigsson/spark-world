@@ -1,0 +1,17 @@
+obj/
+lib/
+bin/
+
+tests/obj/
+tests/work/
+tests/test_brotli
+
+*.ali
+*.o
+*.a
+*.bexch
+*.lexch
+*.stdout
+*.stderr
+*.tmp
+__pycache__/

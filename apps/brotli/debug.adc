@@ -1,0 +1,5 @@
+--  Debug builds retain ordinary language run-time checks, but proof
+--  contracts are not executable tests: quantified ones over the workspace
+--  would turn every symbol decode into a scan of a whole tree.
+pragma Assertion_Policy (Ignore);
+pragma Ignore_Pragma (Assertion_Policy);

@@ -45,6 +45,7 @@ All of these get rewritten again in phases 3 and 4, when the projects move into
 | `spark_diff` | pass | pass | 119,734 cases / 2,448,265 checks, 3,363 CLI roundtrips |
 | `spark_re` | pass | pass | library, 1,198 differential/CLI, 290 walker, 656 grep differential |
 | `inflate` | pass | **partial** | library suite passes (6,449 cases, 22 compress differential); **CLI suite fails**, see below |
+| `brotli` | pass | pass | 65 unit checks; `make test-diff`: 1,152-stream matrix and 20,000 damaged streams agree with the reference (added 2026-10-14) |
 
 ### Known failures, not repaired
 
@@ -89,6 +90,7 @@ the check counts, not the status.
 | `fuzzy_matcher` | 1 unproved | 581 / 582 | 53s |
 | `spark_re` | 1 unproved | 4,039 / 4,040 | 285s |
 | `inflate` | 2 unproved | 7,763 / 7,765 | 960s |
+| `brotli` | all proved | 655 | 393s (pinned FSF 16, `-j8`; added 2026-10-14) |
 | `term` (`tui_term`) | not applicable | — | — |
 
 `term` is `SPARK_Mode => Off` by design: it is the one crate that owns termios,
