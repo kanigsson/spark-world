@@ -8,9 +8,11 @@ SPARK; `cli/`, `tests/` and `scripts/` are ordinary Ada and Python.
 - **Proved:** absence of run-time errors, termination and data flow, over all
   of `src/` except the body of `Brotli.Dictionary_Data` (below). No unproved
   checks, no justifications.
-- **Tested, not proved:** that the output is the right one. `make test-diff`
-  checks it against the reference decoder, on every quality and a spread of
-  windows, and on damaged streams. Do not write that up as proved.
+- **Tested, not proved:** that the output is the right one, and with it that
+  each prefix code's lookup table agrees with the canonical code it is built
+  from. `make test-diff` checks the output against the reference decoder, on
+  every quality and a spread of windows, and on damaged streams. Do not write
+  that up as proved.
 
 ## Generated files: do not hand-edit
 
@@ -42,6 +44,14 @@ needs:
   termination provable. The comment at the constant explains why no command
   can stall.
 
+The lookup table of a prefix code has defensive gaps of another kind, which
+return nothing: a code that overflows its length stops the fill, and a
+second-level table that does not fit in `Sub_Size` is not made. Neither
+happens for the complete codes the readers accept. An entry left at zero is
+decoded by walking the canonical code, so a gap costs speed and never changes
+a result -- which is why the fill needs no Kraft argument. Keep the walk as
+long as that is so.
+
 ## Structure worth knowing before changing the proof
 
 - A tree is valid relative to an alphabet size (`Valid (T, Limit)`), and the
@@ -56,22 +66,47 @@ needs:
   every reader states the same as a postcondition. The meta-block loop's
   variant rests on `Read_Header` reading at least one bit.
 
+## Speed: what the measurements rest on
+
+`make bench` compares throughput with the reference `brotli` CLI. Each of
+these was measured, and undoing it costs a visible share:
+
+- The bit reader has no accumulator. The bit position is its whole state and
+  every field is one 64-bit load, which keeps every contract -- and any later
+  decode model -- stated over a bit position. An accumulator would be faster
+  still, at the price of an invariant tying it to that position.
+- `Window` copies the eight bytes into a local with constant bounds before
+  assembling them. GCC merges that into one load; it does not merge loads
+  taken from `Input` directly.
+- The release build inlines across units (`-gnatn`), and `Decode_Commands`
+  carries `No_Inline`. Either alone is slower than neither, both together
+  about a third faster.
+- Back-references are copied in block moves, doubling through an overlap, and
+  only short overlapping copies byte by byte. The byte loop is slow because
+  each load waits on the store before it.
+
+Two proof-side consequences. `Copy_Back` is a subprogram of its own so that
+the command loop's proof reasons with its contract only: written inline in the
+loop, the copy doubled the time to prove `Brotli.Decoding`. And `Valid` is
+completed in the private part of `Brotli.Prefix_Codes`, so that clients see it
+as an opaque predicate, not as quantifiers over every table entry.
+
 ## Build, test, prove
 
 ```sh
 make build
 make test         # unit tests; no reference decoder needed
 make test-diff    # needs the reference `brotli` CLI on PATH
+make bench        # needs the reference `brotli` CLI on PATH
 make prove        # --level=2, -j8, --no-subprojects
 ```
 
-`make prove` runs the pinned GNATprove (FSF 16): 655 checks, all proved, in
+`make prove` runs the pinned GNATprove (FSF 16): 871 checks, all proved, in
 about 400 s at `-j8`.
-
-GNATprove warns that it assumes Ore's `Take_Bits` terminates; that is an
-Ore gap, recorded in `libs/ore/FEEDBACK.md`.
 
 ## Dependencies
 
-`../../libs/ore/ore_lib.gpr` only: the byte types and the bit cursor. Nothing
-from `apps/inflate` — the prefix-code machinery here is this project's own.
+`../../libs/ore/ore_lib.gpr` only: the byte types and the bit cursor's bounds
+check, `Fits`. Reading is this project's own, as Ore's `Bit_Cursors` spec
+says a reader whose throughput matters should be. Nothing from
+`apps/inflate` — the prefix-code machinery here is this project's own.

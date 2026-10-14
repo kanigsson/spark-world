@@ -6,6 +6,10 @@ tests/obj/
 tests/work/
 tests/test_brotli
 
+bench/obj/
+bench/work/
+bench/bench_brotli
+
 *.ali
 *.o
 *.a

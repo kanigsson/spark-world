@@ -9,6 +9,11 @@ reference repository's `tests/testdata`, and `make test-diff` agrees with the
 reference CLI on a 1,152-stream quality-by-window matrix and on 20,000
 damaged streams.
 
+Since then the "later step" on speed below has been taken: a word-load bit
+reader and two-level lookup tables, with the proof unchanged in kind. `make
+bench` measures it against the reference CLI; `AGENTS.md` says what the
+numbers rest on.
+
 Departures from the plan below, each recorded in `AGENTS.md`:
 
 - **The dictionary went behind `SPARK_Mode => Off`.** The phase 1 spike found

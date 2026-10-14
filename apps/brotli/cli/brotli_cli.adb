@@ -23,10 +23,6 @@ procedure Brotli_CLI is
 
    --  File-sized buffers go on the heap: an automatic array of a few
    --  megabytes overflows the default process stack.
-   type Stream_Array_Access is access Stream_Element_Array;
-   procedure Free is new
-     Ada.Unchecked_Deallocation (Stream_Element_Array, Stream_Array_Access);
-
    Failure : exception;
 
    procedure Usage (File : File_Type := Standard_Output) is
@@ -36,6 +32,15 @@ procedure Brotli_CLI is
       New_Line (File);
       Put_Line (File, "Decompresses the Brotli stream in INPUT into OUTPUT.");
    end Usage;
+
+   --  The files are read and written straight from the byte arrays the
+   --  library works on, viewed as stream elements, rather than through a
+   --  copy of each: at a few hundred megabytes a second, the copy costs as
+   --  much as decoding does.
+   pragma
+     Compile_Time_Error
+       (Stream_Element'Size /= Byte'Size,
+        "a byte and a stream element must be the same size");
 
    function Load (Name : String) return Byte_Array_Access is
       use Ada.Streams.Stream_IO;
@@ -49,20 +54,16 @@ procedure Brotli_CLI is
       declare
          Length : constant Natural := Natural (Size (F));
          Data   : constant Byte_Array_Access := new Byte_Array (1 .. Length);
-         Buffer : Stream_Array_Access :=
-           new Stream_Element_Array (1 .. Stream_Element_Offset (Length));
+         View   : Stream_Element_Array (1 .. Stream_Element_Offset (Length))
+         with Import, Address => Data.all'Address;
          Last   : Stream_Element_Offset;
       begin
          if Length > 0 then
-            Read (F, Buffer.all, Last);
-            if Last /= Buffer'Last then
+            Read (F, View, Last);
+            if Last /= View'Last then
                raise Failure with "short read from " & Name;
             end if;
-            for K in Data'Range loop
-               Data (K) := Byte (Buffer (Stream_Element_Offset (K)));
-            end loop;
          end if;
-         Free (Buffer);
          Close (F);
          return Data;
       end;
@@ -70,31 +71,32 @@ procedure Brotli_CLI is
 
    procedure Save (Name : String; Data : Byte_Array) is
       use Ada.Streams.Stream_IO;
-      F      : Ada.Streams.Stream_IO.File_Type;
-      Buffer : Stream_Array_Access :=
-        new Stream_Element_Array (1 .. Stream_Element_Offset (Data'Length));
+      F    : Ada.Streams.Stream_IO.File_Type;
+      View : Stream_Element_Array (1 .. Stream_Element_Offset (Data'Length))
+      with Import, Address => Data'Address;
    begin
-      for K in Buffer'Range loop
-         Buffer (K) := Stream_Element (Data (Data'First + Natural (K) - 1));
-      end loop;
       Create (F, Out_File, Name);
-      Write (F, Buffer.all);
+      Write (F, View);
       Close (F);
-      Free (Buffer);
    end Save;
 
    procedure Decompress (Input_Name, Output_Name : String) is
       Input    : Byte_Array_Access := Load (Input_Name);
       Work     : Workspace_Access := new Brotli.Decoding.Workspace;
       Output   : Byte_Array_Access;
+      --  A first guess of eight times the input covers most streams in one
+      --  decode; a retry decodes again from the start. The guess is cheap
+      --  even when it is far too large, because the array is not
+      --  initialized and the system commits the pages of a large allocation
+      --  only as they are written.
       Capacity : Natural :=
         Natural'Min
           (Buffer_Index'Last,
            Natural'Max
-             (65_536,
-              (if Input'Length > Natural'Last / 4
+             (1_048_576,
+              (if Input'Length > Natural'Last / 8
                then Natural'Last
-               else 4 * Input'Length)));
+               else 8 * Input'Length)));
       Consumed : Natural;
       Produced : Natural;
       Status   : Status_Type;
@@ -108,10 +110,12 @@ procedure Brotli_CLI is
          exit when
            Status /= Output_Too_Small or else Capacity = Buffer_Index'Last;
          Free (Output);
+         --  Growing fourfold bounds the work retries waste by a third of
+         --  the final decode.
          Capacity :=
-           (if Capacity > Buffer_Index'Last / 2
+           (if Capacity > Buffer_Index'Last / 4
             then Buffer_Index'Last
-            else 2 * Capacity);
+            else 4 * Capacity);
       end loop;
 
       if Status /= OK then

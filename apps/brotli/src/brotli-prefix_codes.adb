@@ -1,10 +1,15 @@
+with Interfaces;
 with Brotli.Bit_Readers; use Brotli.Bit_Readers;
 
 package body Brotli.Prefix_Codes
   with SPARK_Mode => On
 is
 
+   use type Interfaces.Unsigned_64;
+
    type Length_Array is array (Symbol) of Code_Length;
+
+   procedure Lemma_Empty_Valid (T : Tree; Limit : Alphabet_Size) is null;
 
    procedure Clear (T : in out Tree) is
    begin
@@ -26,6 +31,169 @@ is
       T.Symbols (0) := S;
       T.Counts (1) := 1;
    end Make_Single;
+
+   --  The low Width bits of Code in the opposite order: a canonical code is
+   --  numbered first bit highest, and the input delivers it first bit lowest.
+   function Reversed (Code : Natural; Width : Code_Length) return Natural
+   with Global => null, Post => Reversed'Result < Pow2 (Width);
+
+   function Reversed (Code : Natural; Width : Code_Length) return Natural is
+      C : Natural := Code;
+      R : Natural := 0;
+   begin
+      for K in 1 .. Width loop
+         pragma Loop_Invariant (R < Pow2 (K - 1));
+         R := 2 * R + C mod 2;
+         C := C / 2;
+      end loop;
+      return R;
+   end Reversed;
+
+   --  Fill the lookup table of a tree whose canonical form is built.
+   --
+   --  Codes are numbered as the walk numbers them, each length's first code
+   --  being twice one past the last code of the length before. A code no
+   --  longer than the root has its entry at every root index it begins. A
+   --  longer code goes in the second-level table its first Root_Bits bits
+   --  link to, which is made as wide as the longest code sharing those bits.
+   --
+   --  A code that does not fit in its length can only come from lengths over
+   --  the code space, which the readers reject; numbering stops there. A
+   --  second-level table that does not fit in what is left of Sub is not
+   --  made. Either way the entries not filled stay zero, for the walk.
+   procedure Fill_Table (T : in out Tree; Limit : Alphabet_Size)
+   with
+     Global => null,
+     Pre    => Canonical_OK (T, Limit),
+     Post   => Valid (T, Limit);
+
+   procedure Fill_Table (T : in out Tree; Limit : Alphabet_Size) is
+      --  The longest code each root index begins, among those longer than
+      --  the root.
+      Longest : array (Root_Index) of Code_Length := [others => 0];
+
+      Code       : Natural := 0;
+      Long_First : Natural;   --  where numbering resumes past the root
+      Numbered   : Boolean := True;
+      Next       : Natural := 0;   --  the first free entry of Sub
+      Rev        : Natural;
+      P          : Root_Index;
+      Bits       : Natural;
+      J          : Natural;
+   begin
+      T.Root := [others => 0];
+      T.Sub := [others => 0];
+
+      --  The short codes, straight into the root.
+      Short :
+      for L in 1 .. Root_Bits loop
+         pragma Loop_Invariant (Code <= Pow2 (L - 1));
+         pragma Loop_Invariant (Canonical_OK (T, Limit));
+         pragma Loop_Invariant (Root_OK (T, Limit) and then Sub_OK (T, Limit));
+         pragma
+           Loop_Invariant (for all K in Root_Index => T.Root (K) < Link_Base);
+         Code := 2 * Code;
+         for I in 0 .. T.Counts (L) - 1 loop
+            pragma Loop_Invariant (Code = Code'Loop_Entry + I);
+            pragma Loop_Invariant (Code <= Pow2 (L));
+            pragma Loop_Invariant (Canonical_OK (T, Limit));
+            pragma
+              Loop_Invariant (Root_OK (T, Limit) and then Sub_OK (T, Limit));
+            pragma
+              Loop_Invariant
+                (for all K in Root_Index => T.Root (K) < Link_Base);
+            if Code >= Pow2 (L) then
+               Numbered := False;
+               exit Short;
+            end if;
+            J := Reversed (Code, L);
+            while J < 2**Root_Bits loop
+               pragma Loop_Invariant (Canonical_OK (T, Limit));
+               pragma
+                 Loop_Invariant
+                   (Root_OK (T, Limit) and then Sub_OK (T, Limit));
+               pragma
+                 Loop_Invariant
+                   (for all K in Root_Index => T.Root (K) < Link_Base);
+               pragma Loop_Variant (Increases => J);
+               T.Root (J) := L * Entry_Scale + T.Symbols (T.Offsets (L) + I);
+               J := J + Pow2 (L);
+            end loop;
+            Code := Code + 1;
+         end loop;
+      end loop Short;
+
+      if not Numbered then
+         return;
+      end if;
+      Long_First := Code;
+
+      --  The long codes, a first time: which root index each begins.
+      Code := Long_First;
+      Scan :
+      for L in Root_Bits + 1 .. Max_Code_Length loop
+         pragma Loop_Invariant (Code <= Pow2 (L - 1));
+         Code := 2 * Code;
+         for I in 0 .. T.Counts (L) - 1 loop
+            pragma Loop_Invariant (Code = Code'Loop_Entry + I);
+            pragma Loop_Invariant (Code <= Pow2 (L));
+            exit Scan when Code >= Pow2 (L);
+            Longest (Reversed (Code, L) mod 2**Root_Bits) := L;
+            Code := Code + 1;
+         end loop;
+      end loop Scan;
+
+      --  A second-level table for each root index that begins a long code.
+      for K in Root_Index loop
+         pragma Loop_Invariant (Next <= Sub_Size);
+         pragma Loop_Invariant (Canonical_OK (T, Limit));
+         pragma Loop_Invariant (Root_OK (T, Limit) and then Sub_OK (T, Limit));
+         if Longest (K) > Root_Bits and then T.Root (K) = 0 then
+            Bits := Longest (K) - Root_Bits;
+            if Pow2 (Bits) <= Sub_Size - Next then
+               T.Root (K) := Link_Base + Bits * Entry_Scale + Next;
+               Next := Next + Pow2 (Bits);
+            end if;
+         end if;
+      end loop;
+
+      --  The long codes again, into the tables just made.
+      Code := Long_First;
+      Fill :
+      for L in Root_Bits + 1 .. Max_Code_Length loop
+         pragma Loop_Invariant (Code <= Pow2 (L - 1));
+         pragma Loop_Invariant (Canonical_OK (T, Limit));
+         pragma Loop_Invariant (Root_OK (T, Limit) and then Sub_OK (T, Limit));
+         Code := 2 * Code;
+         for I in 0 .. T.Counts (L) - 1 loop
+            pragma Loop_Invariant (Code = Code'Loop_Entry + I);
+            pragma Loop_Invariant (Code <= Pow2 (L));
+            pragma Loop_Invariant (Canonical_OK (T, Limit));
+            pragma
+              Loop_Invariant (Root_OK (T, Limit) and then Sub_OK (T, Limit));
+            exit Fill when Code >= Pow2 (L);
+            Rev := Reversed (Code, L);
+            P := Rev mod 2**Root_Bits;
+            if T.Root (P) >= Link_Base
+              and then L - Root_Bits <= Link_Bits (T.Root (P))
+            then
+               Bits := Link_Bits (T.Root (P));
+               J := Rev / 2**Root_Bits;
+               while J < Pow2 (Bits) loop
+                  pragma Loop_Invariant (Canonical_OK (T, Limit));
+                  pragma
+                    Loop_Invariant
+                      (Root_OK (T, Limit) and then Sub_OK (T, Limit));
+                  pragma Loop_Variant (Increases => J);
+                  T.Sub (Link_Offset (T.Root (P)) + J) :=
+                    L * Entry_Scale + T.Symbols (T.Offsets (L) + I);
+                  J := J + Pow2 (L - Root_Bits);
+               end loop;
+            end if;
+            Code := Code + 1;
+         end loop;
+      end loop Fill;
+   end Fill_Table;
 
    --  The canonical code with the given lengths: the symbols of each length
    --  in increasing order, the lengths in increasing order.
@@ -85,17 +253,38 @@ is
            Loop_Invariant (for all K in 0 .. I - 1 => T.Symbols (K) < Limit);
       end loop;
       T.Num := I;
+      Fill_Table (T, Limit);
    end Build;
 
-   procedure Read_Symbol
+   --  Decode one symbol with T by walking its canonical form a length at a
+   --  time, on the bits W holds from Position on: the single-symbol code, an
+   --  index the table left at zero, and the cleared tree.
+   procedure Walk_Symbol
      (Input    : Byte_Array;
       Position : in out Natural;
       T        : Tree;
       Limit    : Alphabet_Size;
+      W        : Interfaces.Unsigned_64;
+      Value    : out Symbol;
+      Status   : out Status_Type)
+   with
+     Global => null,
+     Pre    => Valid (T, Limit),
+     Post   =>
+       Status in OK | Truncated_Input | Invalid_Symbol
+       and then Value < Limit
+       and then Position >= Position'Old;
+
+   procedure Walk_Symbol
+     (Input    : Byte_Array;
+      Position : in out Natural;
+      T        : Tree;
+      Limit    : Alphabet_Size;
+      W        : Interfaces.Unsigned_64;
       Value    : out Symbol;
       Status   : out Status_Type)
    is
-      Code  : Natural := 0;   --  the bits read so far, first bit highest
+      Code  : Natural := 0;   --  the bits walked so far, first bit highest
       First : Natural := 0;   --  the first code of the current length
       Bit   : Natural;
 
@@ -112,22 +301,71 @@ is
       for Len in Nonzero_Length loop
          pragma Loop_Invariant (First <= Code);
          pragma Loop_Invariant (Code <= Pow2 (Len) - 2);
-         pragma Loop_Invariant (Position >= Position'Loop_Entry);
 
-         Read (Input, Position, 1, Bit, Status);
-         if Status /= OK then
-            return;
-         end if;
+         Bit := Natural (Interfaces.Shift_Right (W, Len - 1) and 1);
          Code := Code + Bit;
 
          if Code - First < T.Counts (Len) then
-            Value := T.Symbols (T.Offsets (Len) + (Code - First));
+            if Fits (Input, Position, Len) then
+               Value := T.Symbols (T.Offsets (Len) + (Code - First));
+               Position := Position + Len;
+               Status := OK;
+            else
+               Status := Truncated_Input;
+            end if;
             return;
          end if;
          First := 2 * (First + T.Counts (Len));
          Code := 2 * Code;
       end loop;
-      Status := Invalid_Symbol;
+
+      --  No code matched. Reading bit by bit would have run out of input
+      --  first if the fifteen bits are not all there.
+      Status :=
+        (if Fits (Input, Position, Max_Code_Length)
+         then Invalid_Symbol
+         else Truncated_Input);
+   end Walk_Symbol;
+
+   procedure Read_Symbol
+     (Input    : Byte_Array;
+      Position : in out Natural;
+      T        : Tree;
+      Limit    : Alphabet_Size;
+      Value    : out Symbol;
+      Status   : out Status_Type)
+   is
+      --  The bits the code is in, first bit lowest. Past the end of Input
+      --  they read as zero, so a code is accepted only once Fits says its
+      --  length is really there.
+      W : constant Interfaces.Unsigned_64 := Window (Input, Position);
+      E : Table_Entry;
+   begin
+      if T.Num > 0 and then not T.Single then
+         E := T.Root (Natural (W and (2**Root_Bits - 1)));
+         if E >= Link_Base then
+            declare
+               Mask  : constant Interfaces.Unsigned_64 :=
+                 Interfaces.Unsigned_64 (Pow2 (Link_Bits (E))) - 1;
+               Field : constant Interfaces.Unsigned_64 :=
+                 Interfaces.Shift_Right (W, Root_Bits) and Mask;
+            begin
+               pragma Assert (Field <= Mask);
+               E := T.Sub (Link_Offset (E) + Natural (Field));
+            end;
+         end if;
+         if E >= Entry_Scale then
+            Value := E mod Entry_Scale;
+            if Fits (Input, Position, E / Entry_Scale) then
+               Position := Position + E / Entry_Scale;
+               Status := OK;
+            else
+               Status := Truncated_Input;
+            end if;
+            return;
+         end if;
+      end if;
+      Walk_Symbol (Input, Position, T, Limit, W, Value, Status);
    end Read_Symbol;
 
    --  The fixed variable-length code of the code-length code lengths

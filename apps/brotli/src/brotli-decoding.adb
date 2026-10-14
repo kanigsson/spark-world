@@ -202,6 +202,11 @@ is
    Short_Offset : constant array (0 .. 15) of Integer range -3 .. 3 :=
      [0, 0, 0, 0, -1, 1, -2, 2, -3, 3, -1, 1, -2, 2, -3, 3];
 
+   --  An overlapping copy up to this long is made a byte at a time; a longer
+   --  one in block moves, whose fixed cost only pays off on a long run. The
+   --  threshold was measured.
+   Short_Copy : constant := 64;
+
    ---------------------------------------------------------------------------
    --  Decoder state
    ---------------------------------------------------------------------------
@@ -452,6 +457,7 @@ is
       Status   : out Status_Type)
    with
      Global => null,
+     Inline,
      Pre    => Block_OK (B),
      Post   =>
        Block_OK (B) and then B.N = B.N'Old and then Position >= Position'Old;
@@ -702,6 +708,63 @@ is
       end if;
    end Decode_Distance;
 
+   --  Write Length bytes at Pos, copied from Dist bytes back: a block move
+   --  where source and destination do not overlap, otherwise a repeat of the
+   --  last Dist bytes. Only short overlapping copies go a byte at a time; the
+   --  byte loop is slow because each load waits on the store before it. A
+   --  long overlapping copy moves everything from where the source began to
+   --  where the output has reached, which never overlaps its destination and
+   --  doubles each time.
+   procedure Copy_Back
+     (Output : in out Byte_Array;
+      Pos    : in out Natural;
+      Dist   : Positive;
+      Length : Natural)
+   with
+     Global => null,
+     Pre    =>
+       Dist <= Pos
+       and then Pos <= Output'Length
+       and then Length <= Output'Length - Pos,
+     Post   => Pos = Pos'Old + Length;
+
+   procedure Copy_Back
+     (Output : in out Byte_Array;
+      Pos    : in out Natural;
+      Dist   : Positive;
+      Length : Natural)
+   is
+      Left  : Natural := Length;
+      Src   : constant Natural := Pos - Dist;
+      Chunk : Natural;
+   begin
+      if Dist >= Length then
+         if Length > 0 then
+            Output (Output'First + Pos .. Output'First + Pos + Length - 1) :=
+              Output (Output'First + Src .. Output'First + Src + Length - 1);
+         end if;
+         Pos := Pos + Length;
+      elsif Length <= Short_Copy then
+         for K in 1 .. Length loop
+            pragma Loop_Invariant (Pos = Pos'Loop_Entry + (K - 1));
+            Output (Output'First + Pos) :=
+              Output (Output'First + (Pos - Dist));
+            Pos := Pos + 1;
+         end loop;
+      else
+         while Left > 0 loop
+            pragma Loop_Invariant (Src < Pos);
+            pragma Loop_Invariant (Pos + Left = Pos'Loop_Entry + Length);
+            pragma Loop_Variant (Decreases => Left);
+            Chunk := Natural'Min (Left, Pos - Src);
+            Output (Output'First + Pos .. Output'First + Pos + Chunk - 1) :=
+              Output (Output'First + Src .. Output'First + Src + Chunk - 1);
+            Pos := Pos + Chunk;
+            Left := Left - Chunk;
+         end loop;
+      end if;
+   end Copy_Back;
+
    ---------------------------------------------------------------------------
    --  The command loop (section 9.3)
    ---------------------------------------------------------------------------
@@ -726,16 +789,20 @@ is
       Window    : Window_Size;
       Ring      : in out Distance_Ring;
       Ring_Last : in out Ring_Slot;
-      Initial   : Block_States;
+      Blocks    : in out Block_States;
       Length    : Natural;
       NPostfix  : Postfix_Bits;
       NDirect   : Direct_Codes;
       Status    : out Status_Type)
    with
      Global => null,
+     --  Kept out of line. Inlined into its one caller, as GCC does with a
+     --  subprogram called once, the command loop measured about a quarter
+     --  slower, once the readers it calls are themselves inlined (-gnatn).
+     No_Inline,
      Pre    =>
        Groups_OK (Work, Distance_Alphabet (NPostfix, NDirect))
-       and then Blocks_OK (Initial)
+       and then Blocks_OK (Blocks)
        and then Pos <= Output'Length
        and then Length <= Output'Length - Pos,
      Post   => Pos <= Output'Length and then Position >= Position'Old;
@@ -749,7 +816,7 @@ is
       Window    : Window_Size;
       Ring      : in out Distance_Ring;
       Ring_Last : in out Ring_Slot;
-      Initial   : Block_States;
+      Blocks    : in out Block_States;
       Length    : Natural;
       NPostfix  : Postfix_Bits;
       NDirect   : Direct_Codes;
@@ -758,7 +825,6 @@ is
       Distance_Limit : constant Alphabet_Size :=
         Distance_Alphabet (NPostfix, NDirect);
 
-      Blocks     : Block_States := Initial;
       Remaining  : Natural := Length;
       Stalled    : Natural range 0 .. Max_Stalled_Commands := 0;
       Start_Bit  : Natural;
@@ -952,17 +1018,8 @@ is
                Status := Invalid_Command_Length;
                return;
             end if;
-            for K in 1 .. Copy_Len loop
-               pragma Loop_Invariant (Pos = Pos'Loop_Entry + (K - 1));
-               pragma
-                 Loop_Invariant (Remaining = Remaining'Loop_Entry - (K - 1));
-               pragma Loop_Invariant (Remaining <= Output'Length - Pos);
-               pragma Loop_Invariant (Dist <= Pos);
-               Output (Output'First + Pos) :=
-                 Output (Output'First + (Pos - Dist));
-               Pos := Pos + 1;
-               Remaining := Remaining - 1;
-            end loop;
+            Copy_Back (Output, Pos, Dist, Copy_Len);
+            Remaining := Remaining - Copy_Len;
          end if;
 
          if Position = Start_Bit and then Pos = Start_Pos then
@@ -1231,6 +1288,14 @@ is
          return;
       end if;
 
+      --  The block states are advanced in place rather than copied, and are
+      --  of no further use once the meta-block's commands are decoded.
+      pragma
+        Warnings
+          (GNATprove,
+           Off,
+           """Blocks"" is set by ""Decode_Commands"" but not used after the call",
+           Reason => "updated in place to avoid a copy; dead afterwards");
       Decode_Commands
         (Input,
          Output,
@@ -1245,6 +1310,11 @@ is
          NPostfix,
          NDirect,
          Status);
+      pragma
+        Warnings
+          (GNATprove,
+           On,
+           """Blocks"" is set by ""Decode_Commands"" but not used after the call");
    end Decode_Compressed;
 
    --  Empty every tree of the workspace, so that whatever an earlier decode

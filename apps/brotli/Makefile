@@ -13,7 +13,7 @@ PROVE_JOBS ?= 8
 #  Where the text of RFC 7932 is, for regenerating the tables.
 RFC7932 ?= rfc7932.txt
 
-.PHONY: build test test-diff flow prove tables
+.PHONY: build test test-diff bench flow prove tables
 build:
 	$(GPRBUILD) -P brotli.gpr -j$(JOBS)
 	$(GPRBUILD) -P brotli_cli.gpr -j$(JOBS)
@@ -30,6 +30,12 @@ FUZZ ?= 5000
 test-diff:
 	$(GPRBUILD) -P brotli_cli.gpr -XMODE=debug -j$(JOBS)
 	python3 tests/run_diff.py --fuzz $(FUZZ)
+
+#  Throughput against the reference `brotli` CLI, which must be on PATH. The
+#  harness is built with the release library, as bin/brotli is.
+bench: build
+	$(GPRBUILD) -P bench/bench.gpr -j$(JOBS)
+	python3 bench/run_bench.py
 
 flow:
 	$(GNATPROVE) -P brotli.gpr --mode=flow -j$(PROVE_JOBS)

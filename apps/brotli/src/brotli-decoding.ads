@@ -6,11 +6,11 @@ package Brotli.Decoding
   with SPARK_Mode => On
 is
 
-   --  The trees and context maps of a meta-block: about a megabyte, almost
-   --  all of it the 768 prefix codes the format allows. A caller allocates
-   --  one, wherever a megabyte is affordable, and passes it to every decode;
-   --  it carries nothing from one decode to the next. Never declare one on a
-   --  small stack.
+   --  The trees and context maps of a meta-block: about three megabytes,
+   --  almost all of it the 768 prefix codes the format allows, each with its
+   --  lookup table. A caller allocates one, wherever that is affordable, and
+   --  passes it to every decode; it carries nothing from one decode to the
+   --  next. Never declare one on a stack.
    type Workspace is limited private;
 
    --  Decode the stream at the start of Input into Output.

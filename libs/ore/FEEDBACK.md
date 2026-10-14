@@ -39,6 +39,21 @@ exactly the use the spec's "what this is not" paragraph warns about, and it is
 said here only to record that the warning was read and the trade made on
 purpose: the client's goal is the proof, not throughput.
 
+### Update, the same day -- the client now reads without Ore
+
+Once throughput became a goal, `apps/brotli` replaced `Take_Bits` with its own
+reader: one little-endian 64-bit load per field at the byte the position
+falls in, shifted and masked, with the position still the whole state. It
+keeps `Bit_Cursors.Fits` as its bounds check. So the gap above no longer shows
+in this client's proof output, and the spec's "what this is not" paragraph
+was the right advice.
+
+One finding for every client: `ore_lib.gpr` builds in its debug mode unless
+`ORE_BUILD_MODE=release` is passed, and no client passes it. A client's
+release build therefore links an Ore compiled with `-gnata` and without
+optimisation. While the decoder still called `Take_Bits`, that alone made it
+about seven times slower.
+
 ---
 
 ## The repository's own programs against 0.5.0 — 2026-09-18

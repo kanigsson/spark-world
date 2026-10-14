@@ -90,7 +90,7 @@ the check counts, not the status.
 | `fuzzy_matcher` | 1 unproved | 581 / 582 | 53s |
 | `spark_re` | 1 unproved | 4,039 / 4,040 | 285s |
 | `inflate` | 2 unproved | 7,763 / 7,765 | 960s |
-| `brotli` | all proved | 655 | 393s (pinned FSF 16, `-j8`; added 2026-10-14) |
+| `brotli` | all proved | 871 | 396s (pinned FSF 16, `-j8`; updated 2026-10-14) |
 | `term` (`tui_term`) | not applicable | — | — |
 
 `term` is `SPARK_Mode => Off` by design: it is the one crate that owns termios,
