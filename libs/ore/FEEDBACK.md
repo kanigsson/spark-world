@@ -11,6 +11,36 @@ better than leaving it to be rediscovered.
 
 ---
 
+## `apps/brotli` against 0.5.0 — 2026-10-14
+
+A new client: a Brotli decoder proved free of run-time errors, nothing more.
+It takes one thing from Ore beyond the byte types: `Bit_Cursors.Take_Bits`,
+LSB-first and low bit first, for every field and, one bit at a time, every
+prefix code. That was enough. The reader around it is a dozen lines, and
+`Bits_At'Result <= Low_Mask_32 (Count)` carried the field bound into the
+client's own `2 ** Width` table with one assertion.
+
+### Gap — no `Always_Terminates` on the cursor procedures
+
+The client proves termination, and proves with `--no-subprojects`, as
+`apps/inflate` does. GNATprove then does not analyse Ore, and on every call to
+`Take_Bits` it warns that it assumes the procedure terminates
+(`assumed-always-terminates`). The assumption is true -- `Take_Bits` has no
+loop -- but it sits in every client's proof output as a warning a reader has
+to check by hand. An `Always_Terminates` aspect on `Take_Bits`, `Put_Bits` and
+`Set_Bit`, proved in Ore's own run, would turn the assumption into a fact the
+client inherits.
+
+### Note -- the per-bit cost is the one stated, and it was the right trade here
+
+Prefix codes are decoded canonically, one `Take_Bits` of width 1 per code bit,
+because a decoder built that way has no table invariant to prove. This is
+exactly the use the spec's "what this is not" paragraph warns about, and it is
+said here only to record that the warning was read and the trade made on
+purpose: the client's goal is the proof, not throughput.
+
+---
+
 ## The repository's own programs against 0.5.0 — 2026-09-18
 
 Not one client but six, and the first entry that asks for something outside the
