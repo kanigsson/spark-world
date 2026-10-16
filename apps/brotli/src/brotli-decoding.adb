@@ -1,5 +1,4 @@
 with Brotli.Bit_Readers;  use Brotli.Bit_Readers;
-with Brotli.Dictionary;
 with Brotli.Prefix_Codes; use Brotli.Prefix_Codes;
 with Brotli.RFC_Tables;   use Brotli.RFC_Tables;
 with Ore;
@@ -192,8 +191,6 @@ is
       13,
       24];
 
-   Max_Block_Count : constant := 16_625 + 2**24 - 1;
-
    --  The sixteen short distance codes (section 4): which of the last four
    --  distances, counted back from the last, and what to add to it.
    Short_Ring_Back : constant array (0 .. 15) of Natural range 0 .. 3 :=
@@ -211,45 +208,14 @@ is
    --  Decoder state
    ---------------------------------------------------------------------------
 
-   --  The window is at most 2 ** 24 - 16 bytes, and only a distance within
-   --  it ever enters the ring of last distances.
-   Max_Window : constant := 2**24 - 16;
-
-   subtype Window_Size is Positive range 2**10 - 16 .. Max_Window;
-   subtype Ring_Value is Positive range 1 .. Max_Window;
-   subtype Ring_Slot is Natural range 0 .. 3;
-
-   type Distance_Ring is array (Ring_Slot) of Ring_Value;
-
    --  The longest distance a code can name: offset and extra bits at their
    --  largest, NPOSTFIX = 3 and NDIRECT = 120.
    Max_Distance : constant := (4 * 2**24 - 5) * 8 + 7 + 120 + 1;
-
-   subtype Postfix_Bits is Natural range 0 .. 3;
-   subtype Direct_Codes is Natural range 0 .. 120;
 
    --  The distance alphabet for a meta-block's NPOSTFIX and NDIRECT.
    function Distance_Alphabet
      (NPostfix : Postfix_Bits; NDirect : Direct_Codes) return Alphabet_Size
    is (16 + NDirect + 48 * Pow2 (NPostfix));
-
-   type Category is (Literal, Command, Distance);
-
-   subtype Type_Count is Positive range 1 .. Max_Trees;
-
-   --  One category's block switching: the number of block types, the
-   --  current and the previous type, how many more symbols the current
-   --  block covers, and the two codes that switch it.
-   type Block_State is record
-      N          : Type_Count := 1;
-      Last       : Tree_Index := 0;
-      Second     : Tree_Index := 1;
-      Count      : Natural range 0 .. Max_Block_Count := 0;
-      Type_Tree  : Tree;
-      Count_Tree : Tree;
-   end record;
-
-   type Block_States is array (Category) of Block_State;
 
    function Block_OK (B : Block_State) return Boolean
    is (B.Last < B.N
@@ -721,12 +687,17 @@ is
       Dist   : Positive;
       Length : Natural)
    with
-     Global => null,
-     Pre    =>
+     Global                 => null,
+     Relaxed_Initialization => Output,
+     Pre                    =>
        Dist <= Pos
        and then Pos <= Output'Length
-       and then Length <= Output'Length - Pos,
-     Post   => Pos = Pos'Old + Length;
+       and then Length <= Output'Length - Pos
+       and then Output (Output'First .. Output'First + Pos - 1)'Initialized,
+     Post                   =>
+       Pos = Pos'Old + Length
+       and then Output (Output'First .. Output'First + Pos - 1)'Initialized
+       and then (if Output'Old'Initialized then Output'Initialized);
 
    procedure Copy_Back
      (Output : in out Byte_Array;
@@ -747,6 +718,12 @@ is
       elsif Length <= Short_Copy then
          for K in 1 .. Length loop
             pragma Loop_Invariant (Pos = Pos'Loop_Entry + (K - 1));
+            pragma
+              Loop_Invariant
+                (if Output'Loop_Entry'Initialized then Output'Initialized);
+            pragma
+              Loop_Invariant
+                (Output (Output'First .. Output'First + Pos - 1)'Initialized);
             Output (Output'First + Pos) :=
               Output (Output'First + (Pos - Dist));
             Pos := Pos + 1;
@@ -754,6 +731,12 @@ is
       else
          while Left > 0 loop
             pragma Loop_Invariant (Src < Pos);
+            pragma
+              Loop_Invariant
+                (if Output'Loop_Entry'Initialized then Output'Initialized);
+            pragma
+              Loop_Invariant
+                (Output (Output'First .. Output'First + Pos - 1)'Initialized);
             pragma Loop_Invariant (Pos + Left = Pos'Loop_Entry + Length);
             pragma Loop_Variant (Decreases => Left);
             Chunk := Natural'Min (Left, Pos - Src);
@@ -1092,7 +1075,7 @@ is
    with
      Global => null,
      Pre    => Position mod 8 = 0 and then Input'Length <= Natural'Last / 8,
-     Post   => Position >= Position'Old;
+     Post   => Position >= Position'Old and then Position mod 8 = 0;
 
    procedure Skip_Bytes
      (Input    : Byte_Array;
@@ -1148,52 +1131,48 @@ is
       Status := OK;
    end Copy_Uncompressed;
 
-   --  The header and trees of a compressed meta-block, then its commands.
-   procedure Decode_Compressed
-     (Input     : Byte_Array;
-      Output    : in out Byte_Array;
-      Work      : in out Workspace;
-      Position  : in out Natural;
-      Pos       : in out Natural;
-      Window    : Window_Size;
-      Ring      : in out Distance_Ring;
-      Ring_Last : in out Ring_Slot;
-      Length    : Natural;
-      Status    : out Status_Type)
+   --  Transactional compressed header, shared by both APIs.
+   procedure Read_Compressed_Header
+     (Input    : Byte_Array;
+      Work     : in out Workspace;
+      Position : in out Natural;
+      Blocks   : out Block_States;
+      NPostfix : out Postfix_Bits;
+      NDirect  : out Direct_Codes;
+      Status   : out Status_Type)
    with
      Global => null,
      Pre    =>
        (for all K in Tree_Index => Valid (Work.Literal_Trees (K), 256))
        and then (for all K in Tree_Index =>
-                   Valid (Work.Command_Trees (K), Max_Alphabet))
-       and then Pos <= Output'Length
-       and then Length <= Output'Length - Pos,
+                   Valid (Work.Command_Trees (K), Max_Alphabet)),
      Post   =>
        (for all K in Tree_Index => Valid (Work.Literal_Trees (K), 256))
        and then (for all K in Tree_Index =>
                    Valid (Work.Command_Trees (K), Max_Alphabet))
-       and then Pos <= Output'Length
-       and then Position >= Position'Old;
+       and then Position >= Position'Old
+       and then (if Status = OK
+                 then
+                   Blocks_OK (Blocks)
+                   and then Groups_OK
+                              (Work, Distance_Alphabet (NPostfix, NDirect)));
 
-   procedure Decode_Compressed
-     (Input     : Byte_Array;
-      Output    : in out Byte_Array;
-      Work      : in out Workspace;
-      Position  : in out Natural;
-      Pos       : in out Natural;
-      Window    : Window_Size;
-      Ring      : in out Distance_Ring;
-      Ring_Last : in out Ring_Slot;
-      Length    : Natural;
-      Status    : out Status_Type)
+   procedure Read_Compressed_Header
+     (Input    : Byte_Array;
+      Work     : in out Workspace;
+      Position : in out Natural;
+      Blocks   : out Block_States;
+      NPostfix : out Postfix_Bits;
+      NDirect  : out Direct_Codes;
+      Status   : out Status_Type)
    is
-      Blocks         : Block_States;
       Bits           : Natural;
-      NPostfix       : Postfix_Bits;
-      NDirect        : Direct_Codes;
       Literal_Trees  : Type_Count;
       Distance_Trees : Type_Count;
    begin
+      NPostfix := 0;
+      NDirect := 0;
+      Blocks := [others => <>];
       for C in Category loop
          pragma
            Loop_Invariant
@@ -1288,6 +1267,55 @@ is
          return;
       end if;
 
+   end Read_Compressed_Header;
+
+   procedure Decode_Compressed
+     (Input     : Byte_Array;
+      Output    : in out Byte_Array;
+      Work      : in out Workspace;
+      Position  : in out Natural;
+      Pos       : in out Natural;
+      Window    : Window_Size;
+      Ring      : in out Distance_Ring;
+      Ring_Last : in out Ring_Slot;
+      Length    : Natural;
+      Status    : out Status_Type)
+   with
+     Global => null,
+     Pre    =>
+       (for all K in Tree_Index => Valid (Work.Literal_Trees (K), 256))
+       and then (for all K in Tree_Index =>
+                   Valid (Work.Command_Trees (K), Max_Alphabet))
+       and then Pos <= Output'Length
+       and then Length <= Output'Length - Pos,
+     Post   =>
+       (for all K in Tree_Index => Valid (Work.Literal_Trees (K), 256))
+       and then (for all K in Tree_Index =>
+                   Valid (Work.Command_Trees (K), Max_Alphabet))
+       and then Pos <= Output'Length
+       and then Position >= Position'Old;
+
+   procedure Decode_Compressed
+     (Input     : Byte_Array;
+      Output    : in out Byte_Array;
+      Work      : in out Workspace;
+      Position  : in out Natural;
+      Pos       : in out Natural;
+      Window    : Window_Size;
+      Ring      : in out Distance_Ring;
+      Ring_Last : in out Ring_Slot;
+      Length    : Natural;
+      Status    : out Status_Type)
+   is
+      Blocks   : Block_States;
+      NPostfix : Postfix_Bits;
+      NDirect  : Direct_Codes;
+   begin
+      Read_Compressed_Header
+        (Input, Work, Position, Blocks, NPostfix, NDirect, Status);
+      if Status /= OK then
+         return;
+      end if;
       --  The block states are advanced in place rather than copied, and are
       --  of no further use once the meta-block's commands are decoded.
       pragma
@@ -1353,28 +1381,33 @@ is
    --  here whole, padding and contents. Every header reads at least its
    --  ISLAST bit, which is the progress the meta-block loop counts on.
    procedure Read_Header
-     (Input    : Byte_Array;
-      Position : in out Natural;
-      Is_Last  : out Boolean;
-      Kind     : out Meta_Block_Kind;
-      Length   : out Natural;
-      Status   : out Status_Type)
+     (Input     : Byte_Array;
+      Position  : in out Natural;
+      Is_Last   : out Boolean;
+      Kind      : out Meta_Block_Kind;
+      Length    : out Natural;
+      Status    : out Status_Type;
+      Streaming : Boolean := False)
    with
      Global => null,
      Pre    => Input'Length <= Natural'Last / 8,
      Post   =>
-       Length in 1 .. Max_Meta_Block_Length
+       Length <= Max_Meta_Block_Length
+       and then (if Kind /= Metadata then Length >= 1)
+       and then (if Status = OK and then Kind = Metadata
+                 then Position mod 8 = 0)
        and then (if Status = OK
                  then Position > Position'Old
                  else Position >= Position'Old);
 
    procedure Read_Header
-     (Input    : Byte_Array;
-      Position : in out Natural;
-      Is_Last  : out Boolean;
-      Kind     : out Meta_Block_Kind;
-      Length   : out Natural;
-      Status   : out Status_Type)
+     (Input     : Byte_Array;
+      Position  : in out Natural;
+      Is_Last   : out Boolean;
+      Kind      : out Meta_Block_Kind;
+      Length    : out Natural;
+      Status    : out Status_Type;
+      Streaming : Boolean := False)
    is
       Bits        : Natural;
       Nibbles     : Natural;
@@ -1436,7 +1469,11 @@ is
          if Status /= OK then
             return;
          end if;
-         Skip_Bytes (Input, Position, Skip_Length, Status);
+         if Streaming then
+            Length := Skip_Length;
+         else
+            Skip_Bytes (Input, Position, Skip_Length, Status);
+         end if;
          return;
       end if;
 
@@ -1550,5 +1587,84 @@ is
       Produced := Pos;
       Consumed := Natural'Min (Position / 8, Input'Length);
    end Decompress;
+
+   function Valid_State (State : Decoder) return Boolean
+   is (State.History (1 .. State.Pos)'Initialized
+       and then (for all K in Tree_Index =>
+                   Valid (State.Work.Literal_Trees (K), 256))
+       and then (for all K in Tree_Index =>
+                   Valid (State.Work.Command_Trees (K), Max_Alphabet))
+       and then (if State.Step
+                    in Command_Header
+                     | Literals
+                     | Distance_Header
+                     | Back_Copy
+                     | Dictionary_Copy
+                 then
+                   Blocks_OK (State.Blocks)
+                   and then Groups_OK
+                              (State.Work,
+                               Distance_Alphabet
+                                 (State.NPostfix, State.NDirect)))
+       and then (if State.Step
+                    in Compressed_Header
+                     | Command_Header
+                     | Literals
+                     | Distance_Header
+                     | Back_Copy
+                     | Dictionary_Copy
+                     | Raw_Copy
+                     | Skip_Metadata
+                 then State.Remaining > 0)
+       and then (if State.Step = Literals
+                 then State.Insert_Len <= State.Remaining)
+       and then (if State.Step in Literals | Distance_Header
+                 then State.Copy_Len >= 2)
+       and then (if State.Step = Back_Copy
+                 then
+                   State.Dist <= State.Pos
+                   and then State.Dist <= State.Window
+                   and then State.Copy_Len <= State.Remaining)
+       and then (if State.Step = Dictionary_Copy
+                 then
+                   State.Word_Pos <= State.Word_Last
+                   and then State.Word_Last - State.Word_Pos
+                            <= State.Remaining)
+       and then (if State.Step in Raw_Copy | Skip_Metadata
+                 then State.Bit_Offset = 0));
+
+   procedure Reset (State : in out Decoder) is
+   begin
+      Clear_Trees (State.Work);
+      State.Pos := 0;
+      State.Bit_Offset := 0;
+      State.Step := Window_Header;
+      State.Error := OK;
+      State.Window := Window_Size'First;
+      State.Ring := [16, 15, 11, 4];
+      State.Ring_Last := 3;
+      State.Blocks := [others => <>];
+      State.NPostfix := 0;
+      State.NDirect := 0;
+      State.Remaining := 0;
+      State.Is_Last := False;
+      State.Insert_Len := 0;
+      State.Copy_Len := 2;
+      State.Implicit := False;
+      State.Dist := 1;
+      State.Word := [others => 0];
+      State.Word_Pos := 0;
+      State.Word_Last := 0;
+      State.Stalled := 0;
+   end Reset;
+
+   procedure Process
+     (State    : in out Decoder;
+      Input    : Byte_Array;
+      Output   : in out Byte_Array;
+      Consumed : out Natural;
+      Produced : out Natural;
+      Status   : out Status_Type)
+   is separate;
 
 end Brotli.Decoding;

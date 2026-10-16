@@ -10,7 +10,8 @@
 --    Brotli.RFC_Tables      -- the small constant tables (generated)
 --    Brotli.Dictionary_Data -- the static dictionary (generated)
 --
---  DESIGN: one-shot over caller-provided buffers. No heap, no access types,
+--  DESIGN: resumable and one-shot APIs over caller-provided buffers. No heap,
+--  no access types,
 --  no recursion, no OS. Malformed input is reported through Status_Type,
 --  never by an exception. What is proved is the absence of run-time errors
 --  and termination; agreement with the reference decoder is tested.
@@ -29,9 +30,12 @@ is
    subtype Buffer_Index is Ore.Index;
 
    --  Every way a decode can end. OK means the stream was well-formed and
-   --  complete; everything else names the first violation encountered.
+   --  complete; Need_Input/Need_Output request streaming buffers; other
+   --  values name the first violation encountered.
    type Status_Type is
      (OK,
+      Need_Input,               --  streaming: retain suffix and append input
+      Need_Output,              --  streaming: provide another output buffer
       Truncated_Input,          --  input ended in the middle of the stream
       Input_Too_Large,          --  more bit positions than a Natural counts
       Output_Too_Small,         --  a meta-block does not fit in Output

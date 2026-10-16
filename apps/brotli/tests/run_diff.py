@@ -109,6 +109,47 @@ def matrix(checks: clitest.Checks, work: Path, quick: bool) -> None:
         print(f"matrix {name}: ok", flush=True)
 
 
+def streaming_large(checks: clitest.Checks, work: Path) -> None:
+    """Cross output chunks, meta-blocks, the largest window and compaction.
+
+    Keep these out of the quality/window Cartesian product: each output is
+    larger than the decoder's entire bounded history buffer.
+    """
+    rng = random.Random(7932)
+    block = rng.randbytes(8_000_000)
+    for name, data, quality, window in (
+        ("long-run", bytes(40_000_000), 5, 24),
+        ("long-distance", block * 5, 1, 24),
+        ("raw", rng.randbytes(36_000_000), 0, 24),
+        ("small-window", block[:100_000] * 400, 1, 10),
+    ):
+        stream = compress(data, quality, window)
+        ok, out, err = ours(stream, work)
+        checks.ok(ok and out == data, f"streaming {name}: {err}")
+        # EOF and trailing-data decisions after many successful writes.
+        ok, _, _ = ours(stream[:-1], work)
+        checks.ok(not ok, f"streaming {name}: truncated tail")
+        ok, _, _ = ours(stream + b"trailing", work)
+        checks.ok(not ok, f"streaming {name}: trailing bytes")
+        print(f"streaming {name}: ok", flush=True)
+
+    # Metadata can exceed the caller's maximum header buffer, but its payload
+    # must be skipped incrementally. WBITS=16, a 3-byte MSKIPLEN, zero padding,
+    # then an empty last meta-block. This is not emitted by the encoder.
+    size = 3_000_000
+    header = ((3 << 2) | (3 << 5) | ((size - 1) << 7)).to_bytes(4, "little")
+    stream = header + bytes(size) + b"\x03"
+    rok, rout = reference(stream)
+    checks.ok(rok and rout == b"", "reference accepts large metadata fixture")
+    ok, out, err = ours(stream, work)
+    checks.ok(ok and out == b"", f"streaming metadata: {err}")
+    ok, _, _ = ours(stream[:-2], work)
+    checks.ok(not ok, "streaming metadata: truncated payload")
+    ok, _, _ = ours(stream + b"trailing", work)
+    checks.ok(not ok, "streaming metadata: trailing bytes")
+    print("streaming metadata: ok", flush=True)
+
+
 def mutate(rng: random.Random, stream: bytes) -> bytes:
     b = bytearray(stream)
     kind = rng.randrange(5)
@@ -168,6 +209,7 @@ def main() -> None:
         work = Path(tmp)
         failures = 0
         for part in (lambda: matrix(checks, work, a.quick),
+                     lambda: streaming_large(checks, work),
                      lambda: fuzz(checks, work, a.fuzz, a.seed)):
             try:
                 part()

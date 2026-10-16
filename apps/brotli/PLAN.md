@@ -1,5 +1,18 @@
 # Brotli decoder: implementation plan
 
+## Streaming update (2026-10-16)
+
+Streaming is now implemented and Silver proofs restored: 1,496 checks, all
+proved under pinned GNATprove FSF 16. `Reset` / `Process` complement the
+unchanged one-shot API; the CLI uses bounded buffers. See `README.md` for the
+current API and its retained-input protocol. Tests cover tiny chunks and
+history compaction, with 1,649 unit checks and 6,168 differential checks.
+
+Reference performance parity remains unfinished for streaming: the CLI is
+about 1.8–2.4 times slower on text/structured binary, though faster on raw data
+and long runs. The scope and implementation plan below describe the original
+one-shot work, not the current streaming API.
+
 ## Status (2026-10-14)
 
 All phases are done. The decoder is complete and proves clean under the

@@ -1,4 +1,4 @@
---  Unit tests of the Brotli decoder through its one entry point.
+--  Unit tests of the one-shot and streaming Brotli APIs.
 --
 --  The streams are built here, bit by bit, so that each one reaches one
 --  rule of the format; agreement with the reference decoder on real streams
@@ -15,8 +15,9 @@ with Brotli.Decoding; use Brotli.Decoding;
 procedure Test_Brotli is
 
    use type Ore.Byte;
+   use type Ore.Byte_Array;
 
-   --  The workspace is a megabyte: on the heap, as the library asks.
+   --  The workspace is about three megabytes: allocate it off the stack.
    type Workspace_Access is access Workspace;
    Work : constant Workspace_Access := new Workspace;
 
@@ -127,6 +128,82 @@ procedure Test_Brotli is
       Status   : Status_Type;
    end record;
 
+   type Decoder_Access is access Decoder;
+   Streaming : constant Decoder_Access := new Decoder;
+
+   procedure Verify_Streaming (Input : Byte_Array; Expected : Result) is
+      type Sizes is array (Positive range <>) of Positive;
+      Input_Sizes                          : constant Sizes :=
+        [1, 2, 3, 7, 31];
+      Output_Sizes                         : constant Sizes := [1, 2, 7, 64];
+      Buffer                               : Byte_Array (11 .. 74);
+      Got                                  : Byte_Array (1 .. 4096);
+      First, Available, Total, C, P, Calls : Natural;
+      Status                               : Status_Type;
+   begin
+      if Expected.Status = Output_Too_Small then
+         return;
+      end if;
+      for In_Size of Input_Sizes loop
+         for Out_Size of Output_Sizes loop
+            Reset (Streaming.all);
+            First := 0;
+            Available := 0;
+            Total := 0;
+            Calls := 0;
+            Status := Need_Input;
+            loop
+               if Status = Need_Input then
+                  Available := Natural'Min (Input'Length, Available + In_Size);
+               end if;
+               --  Non-one array bounds, empty input and an initial empty
+               --  output exercise the cursor/suffix protocol as well.
+               Process
+                 (Streaming.all,
+                  Input (Input'First + First .. Input'First + Available - 1),
+                  Buffer (11 .. 10 + (if Calls = 0 then 0 else Out_Size)),
+                  C,
+                  P,
+                  Status);
+               First := First + C;
+               if Total + P <= Got'Length then
+                  Got (Total + 1 .. Total + P) := Buffer (11 .. 10 + P);
+               end if;
+               Total := Total + P;
+               Calls := Calls + 1;
+               exit when Status not in Need_Input | Need_Output;
+               if Status = Need_Input and then Available = Input'Length then
+                  Status := Truncated_Input;
+                  exit;
+               end if;
+               exit when Calls > 100_000 or else Total > Got'Length;
+            end loop;
+            Check
+              (Status = Expected.Status,
+               "streaming status "
+               & Status'Image
+               & " expected "
+               & Expected.Status'Image);
+            if Status = OK then
+               Check
+                 (First = Expected.Consumed
+                  and then Total = Expected.Produced
+                  and then Got (1 .. Total) = Expected.Output (1 .. Total),
+                  "streaming bytes and exact consumption");
+               Process (Streaming.all, Input, Buffer, C, P, Status);
+               Check
+                 (Status = OK and then C = 0 and then P = 0,
+                  "finished decoder is stable");
+            elsif Status /= Truncated_Input then
+               Process (Streaming.all, Input, Buffer, C, P, Status);
+               Check
+                 (Status = Expected.Status and then C = 0 and then P = 0,
+                  "failed decoder is stable");
+            end if;
+         end loop;
+      end loop;
+   end Verify_Streaming;
+
    function Decode
      (Input : Byte_Array; Capacity : Natural := 1024) return Result is
    begin
@@ -134,6 +211,7 @@ procedure Test_Brotli is
          R.Output := [others => 0];
          Decompress
            (Input, R.Output, Work.all, R.Consumed, R.Produced, R.Status);
+         Verify_Streaming (Input, R);
       end return;
    end Decode;
 
@@ -408,6 +486,40 @@ begin
         (Character'Val (Output (7)) = 'h'
          and then Character'Val (Output (Output'Last)) = '!',
          "offset bounds: output");
+   end;
+
+   --  Completion must leave trailing bytes untouched even when a whole
+   --  input buffer is offered at once, with offset bounds on both arrays.
+   declare
+      Input  : Byte_Array (101 .. 100 + Hello'Length + 3) :=
+        [others => 16#AA#];
+      Output : Byte_Array (7 .. 6 + Hello_Text'Length);
+      C, P   : Natural;
+      Status : Status_Type;
+   begin
+      Input (101 .. 100 + Hello'Length) := Hello;
+      Reset (Streaming.all);
+      Process (Streaming.all, Input, Output, C, P, Status);
+      Check
+        (Status = OK and then C = Hello'Length and then P = Output'Length,
+         "streaming offset buffers and trailing suffix");
+      Check
+        (Character'Val (Output (7)) = 'h'
+         and then Character'Val (Output (Output'Last)) = '!',
+         "streaming offset output bytes");
+   end;
+
+   --  Zero-length metadata is a header, not an output stall.
+   declare
+      S : Stream;
+   begin
+      Window_16 (S);
+      Put (S, 0, 1);
+      Put (S, 3, 2);
+      Put (S, 0, 3);
+      Align (S);
+      Last_Empty (S);
+      Expect_Text ("empty metadata", Bytes (S), "");
    end;
 
    --  A workspace serves one decode after another.

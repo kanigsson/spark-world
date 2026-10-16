@@ -1,7 +1,6 @@
---  Benchmark: one-shot Brotli decompression with the library, in-process, so
---  that file I/O and the CLI's output-buffer retries are not in the time.
+--  Benchmark library decoding in-process, excluding file I/O.
 --
---  usage: bench_brotli INPUT OUT_CAP ITERS
+--  usage: bench_brotli INPUT OUT_CAP ITERS [stream]
 --  prints: produced bytes, best wall time per iteration, MB/s of output
 
 with Ada.Command_Line; use Ada.Command_Line;
@@ -16,6 +15,7 @@ with Brotli.Decoding;
 procedure Bench_Brotli is
    type Byte_Array_Access is access Byte_Array;
    type Workspace_Access is access Brotli.Decoding.Workspace;
+   type Decoder_Access is access Brotli.Decoding.Decoder;
 
    function Load (Name : String) return Byte_Array_Access is
       use Ada.Streams.Stream_IO;
@@ -40,10 +40,14 @@ procedure Bench_Brotli is
    Input              : constant Byte_Array_Access := Load (Argument (1));
    Out_Cap            : constant Natural := Natural'Value (Argument (2));
    Iters              : constant Positive := Positive'Value (Argument (3));
+   Streaming          : constant Boolean :=
+     Argument_Count = 4 and then Argument (4) = "stream";
    Output             : constant Byte_Array_Access :=
-     new Byte_Array (1 .. Out_Cap);
+     new Byte_Array (1 .. (if Streaming then 65_536 else Out_Cap));
    Work               : constant Workspace_Access :=
-     new Brotli.Decoding.Workspace;
+     (if Streaming then null else new Brotli.Decoding.Workspace);
+   State              : constant Decoder_Access :=
+     (if Streaming then new Brotli.Decoding.Decoder else null);
    Consumed, Produced : Natural := 0;
    Status             : Status_Type := OK;
    Watch              : Bench_Timing.Stopwatch;
@@ -52,8 +56,41 @@ procedure Bench_Brotli is
 begin
    for I in 1 .. Iters loop
       Watch := Bench_Timing.Started;
-      Brotli.Decoding.Decompress
-        (Input.all, Output.all, Work.all, Consumed, Produced, Status);
+      if Streaming then
+         Brotli.Decoding.Reset (State.all);
+         declare
+            First, Available, C, P : Natural := 0;
+         begin
+            Produced := 0;
+            Status := Need_Input;
+            loop
+               if Status = Need_Input then
+                  if Available = Input'Length then
+                     Status := Truncated_Input;
+                     exit;
+                  end if;
+                  Available :=
+                    Natural'Min
+                      (Input'Length,
+                       Available + Natural'Max (65_536, Available - First));
+               end if;
+               Brotli.Decoding.Process
+                 (State.all,
+                  Input (1 + First .. Available),
+                  Output.all,
+                  C,
+                  P,
+                  Status);
+               First := First + C;
+               Produced := Produced + P;
+               exit when Status not in Need_Input | Need_Output;
+            end loop;
+            Consumed := First;
+         end;
+      else
+         Brotli.Decoding.Decompress
+           (Input.all, Output.all, Work.all, Consumed, Produced, Status);
+      end if;
       Lap := Bench_Timing.Elapsed (Watch);
       if Status /= OK then
          Put_Line ("error: " & Status'Image);

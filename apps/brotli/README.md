@@ -1,7 +1,7 @@
 # brotli - a Brotli decoder in SPARK
 
-A one-shot, no-heap decoder for Brotli streams (RFC 7932), and a CLI that
-decompresses `.br` files.
+A bounded-memory, no-heap Brotli decoder (RFC 7932), with streaming and
+one-shot APIs and a streaming `.br` CLI.
 
 The library is SPARK throughout, and GNATprove proves it free of run-time
 errors: no overflow, no out-of-range index, no uninitialized read, and every
@@ -9,7 +9,50 @@ loop terminates, whatever bytes it is given. That is the whole proof claim.
 That the bytes it produces are the right ones is **tested**, against the
 reference decoder, not proved.
 
-## Library
+## Streaming library
+
+```ada
+with Brotli; use Brotli;
+with Brotli.Decoding;
+
+type Decoder_Access is access Brotli.Decoding.Decoder;
+State : Decoder_Access := new Brotli.Decoding.Decoder;
+...
+Brotli.Decoding.Reset (State.all);
+loop
+   Brotli.Decoding.Process
+     (State.all, Input, Output, Consumed, Produced, Status);
+   --  Deliver Output's first Produced bytes, even on error.
+   --  Remove Input's first Consumed bytes, retaining the suffix.
+   --  Need_Input: append input to that suffix; at EOF this means truncation.
+   --  Need_Output: provide another output buffer and pass the same suffix.
+   exit when Status not in Need_Input | Need_Output;
+end loop;
+--  OK means the stream ended. Any unconsumed input is trailing data.
+```
+
+Call `Reset` before first use and to reuse a decoder after completion or an
+error. `Process` does not allocate or keep references to caller buffers.
+Output buffers can be arbitrarily small (even empty); bytes already delivered
+never need to be passed back. Partial commands, dictionary transforms, window
+history and distance rings survive calls. Finished and failed states are stable
+until reset.
+
+Input consumption is byte-granular. Retain **all** unconsumed bytes, including
+any partial byte; do not discard the suffix on `Need_Input`. Fields and
+compressed headers are transactional, so `Need_Input` can consume zero bytes.
+Grow the accumulated suffix geometrically to avoid quadratic header retries;
+2 MiB accommodates every header allowed by the format. Metadata and raw
+payloads are skipped/copied incrementally, not buffered as headers.
+
+The decoder occupies about 35 MiB regardless of stream length: the tables and
+two maximum-size windows. The second window amortizes linear history
+compaction and permits fast bulk LZ copies. History is initialized only as it
+is written, not cleared on allocation or reset. Put the decoder on the heap
+or at library level, **not on a task stack**. A caller can use, for example,
+64 KiB output chunks and a geometrically growing input buffer capped at 2 MiB.
+
+## One-shot library (compatible API)
 
 ```ada
 with Brotli;          use Brotli;
@@ -35,7 +78,7 @@ There is no heap, no access type, no I/O and no package state in the library.
 Its one dependency is `../../libs/ore`.
 
 Not supported: the large-window extension (rejected as
-`Invalid_Window_Bits`), shared dictionaries, and streaming.
+`Invalid_Window_Bits`) and shared dictionaries.
 
 `Decompress` itself needs about 40 KB of stack.
 
@@ -44,6 +87,12 @@ decodes about as fast as the reference CLI on text: 260 to 410 MB/s of output,
 against its 300 to 400, on this repository's sources (`make bench`). Binary
 data with many literals is slower, at 125 MB/s against 150 to 175.
 
+Streaming has not yet recovered that parity. On the fixed benchmark corpus,
+its in-process throughput is about 184–281 MB/s on sources and 83–90 MB/s on
+structured binary. The streaming CLI is about 1.8–2.4 times slower than the
+reference on text and structured binary, but faster on raw data and long runs.
+`make bench` reports one-shot, streaming, CLI and reference results separately.
+
 ## CLI
 
 ```sh
@@ -51,6 +100,8 @@ bin/brotli -d INPUT OUTPUT
 ```
 
 Like the reference `brotli -d`, it rejects data after the end of the stream.
+It reads and writes bounded chunks, without output-size guesses or retries.
+On decoding failure the partially written output file is removed.
 
 ## Build, test, prove
 

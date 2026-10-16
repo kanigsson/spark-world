@@ -1,9 +1,10 @@
 #!/usr/bin/env python3
 """Benchmark this decoder against the reference `brotli` CLI.
 
-Each payload is compressed by the reference encoder, then decoded three ways:
+Each payload is compressed by the reference encoder, then decoded four ways:
 
-  lib   the library alone, in-process (bench_brotli), best of ITERS runs;
+  lib   one-shot library, in-process (bench_brotli), best of ITERS runs;
+  str   streaming library, 64 KiB buffers, including Reset, best of ITERS;
   cli   bin/brotli -d, wall clock of the whole process, best of REPS runs;
   ref   the reference `brotli -d`, the same way.
 
@@ -116,7 +117,7 @@ def main() -> int:
     src, ours, theirs = WORK / "in.br", WORK / "out", WORK / "ref"
 
     print(f"{'payload':<14}{'in':>10}{'out':>11}"
-          f"{'lib MB/s':>10}{'cli MB/s':>10}{'ref MB/s':>10}{"slowdown":>9}")
+          f"{'lib MB/s':>10}{'str MB/s':>10}{'cli MB/s':>10}{'ref MB/s':>10}{'slowdown':>9}")
     for label, data, q, w in payloads(a.quick):
         stream = subprocess.run(
             [REFERENCE, "-c", "-q", str(q), "-w", str(w)],
@@ -128,7 +129,15 @@ def main() -> int:
         if r.returncode != 0:
             print(f"{label}: library failed: {r.stdout}{r.stderr}")
             return 1
+        assert int(r.stdout.split()[0]) == len(data), "one-shot output length"
         lib = float(r.stdout.split()[2])
+        r = subprocess.run([str(LIB), str(src), str(len(data) + 64), str(ITERS), "stream"],
+                           capture_output=True, text=True)
+        if r.returncode != 0:
+            print(f"{label}: streaming library failed: {r.stdout}{r.stderr}")
+            return 1
+        assert int(r.stdout.split()[0]) == len(data), "streaming output length"
+        streaming = float(r.stdout.split()[2])
 
         cli_t = best_wall([str(CLI), "-d", str(src), str(ours)])
         ref_t = best_wall([REFERENCE, "-d", "-f", "-o", str(theirs), str(src)])
@@ -137,7 +146,7 @@ def main() -> int:
             return 1
         mb = len(data) / 1e6
         print(f"{label:<14}{len(stream):>10}{len(data):>11}"
-              f"{lib:>10.1f}{mb / cli_t:>10.1f}{mb / ref_t:>10.1f}"
+              f"{lib:>10.1f}{streaming:>10.1f}{mb / cli_t:>10.1f}{mb / ref_t:>10.1f}"
               f"{cli_t / ref_t:>9.2f}")
     return 0
 

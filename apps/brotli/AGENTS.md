@@ -1,7 +1,7 @@
 # brotli
 
-A one-shot Brotli (RFC 7932) decoder in SPARK and a CLI around it. `src/` is
-SPARK; `cli/`, `tests/` and `scripts/` are ordinary Ada and Python.
+A streaming and one-shot Brotli (RFC 7932) decoder in SPARK and a streaming
+CLI. `src/` is SPARK; `cli/`, `tests/` and `scripts/` are ordinary Ada and Python.
 
 ## What is proved, and what only the tests cover
 
@@ -62,6 +62,17 @@ long as that is so.
   meta-block did not read is harmless for the proof, because every tree in a
   group is valid, read or not. Do not narrow that to "only the trees read are
   valid" without adding the map invariant that would then be needed.
+- Streaming lives in the `Process` subunit. `Advance` has both a validity
+  and a lexicographic progress contract; keep the format case separate from
+  the driver's compaction/flush loop, or proof paths multiply dramatically.
+- History uses `Relaxed_Initialization`, with the initialized prefix in
+  `Valid_State`. This avoids clearing 32 MiB at startup. `Copy_Back` proves
+  prefix initialization AND preserves full initialization when its input was
+  fully initialized (needed by the one-shot caller). Neither is a suppression.
+- Incomplete headers roll back their bit position, not their workspace.
+  Retried readers overwrite the relevant tables, and failed trees remain
+  valid. Command/distance reads roll back mutable block counters too; batched
+  literals commit completed symbols and roll back only the last failed one.
 - Each loop that reads input carries `Position >= Position'Loop_Entry`, and
   every reader states the same as a postcondition. The meta-block loop's
   variant rests on `Read_Header` reading at least one bit.
@@ -85,6 +96,12 @@ these was measured, and undoing it costs a visible share:
   only short overlapping copies byte by byte. The byte loop is slow because
   each load waits on the store before it.
 
+Streaming additionally batches literals, defers output copies until a flush,
+and keeps the CLI's retained input in place until refill. Keeping `Advance`
+out of line was measured and rejected (roughly 30% slower). The streaming CLI
+is still about 1.8–2.4 times slower than the reference on text/structured binary;
+do not quote the one-shot parity claim as a streaming result.
+
 Two proof-side consequences. `Copy_Back` is a subprogram of its own so that
 the command loop's proof reasons with its contract only: written inline in the
 loop, the copy doubled the time to prove `Brotli.Decoding`. And `Valid` is
@@ -101,8 +118,11 @@ make bench        # needs the reference `brotli` CLI on PATH
 make prove        # --level=2, -j8, --no-subprojects
 ```
 
-`make prove` runs the pinned GNATprove (FSF 16): 871 checks, all proved, in
-about 400 s at `-j8`.
+`make prove` runs the pinned GNATprove (FSF 16), at level 2 and `-j8`:
+1,496 checks, all proved, no justifications.
+`make test` also exercises tiny input/output chunks, offset buffers, reset and
+stable terminal states. `make test-diff` uses the streaming CLI, including
+outputs exceeding the history buffer and metadata exceeding the header buffer.
 
 ## Dependencies
 

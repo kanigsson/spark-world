@@ -1,6 +1,7 @@
---  Brotli.Decoding -- one-shot decoding of a Brotli stream (RFC 7932).
+--  Brotli.Decoding -- streaming and one-shot Brotli decoding (RFC 7932).
 
 with Brotli.Prefix_Codes;
+with Brotli.Dictionary;
 
 package Brotli.Decoding
   with SPARK_Mode => On
@@ -35,6 +36,40 @@ is
      Global => null,
      Post   => Consumed <= Input'Length and then Produced <= Output'Length;
 
+   --  Resumable decoder. Allocate off the task stack (about 36 MB).
+   --  Storage is bounded independently of stream length. Call Reset before
+   --  first use; subsequent resets reuse storage without clearing history.
+   type Decoder is limited private with Relaxed_Initialization;
+
+   function Valid_State (State : Decoder) return Boolean
+   with Ghost, Global => null;
+
+   procedure Reset (State : in out Decoder)
+   with Global => null, Post => Valid_State (State);
+
+   --  Process as much as possible. OK means end of stream, Need_Input and
+   --  Need_Output are resumable; every other status is terminal until Reset.
+   --  Retain Input (Input'First + Consumed .. Input'Last), append more bytes
+   --  on Need_Input, and pass that suffix again. A partial byte is deliberately
+   --  NOT consumed. Headers are transactional: a caller may need to accumulate
+   --  up to 2 MB of input, but never a whole stream or meta-block payload.
+   --  On Need_Input at EOF the stream is truncated. Output bytes are final,
+   --  including on error. No bytes after the stream are consumed.
+   procedure Process
+     (State    : in out Decoder;
+      Input    : Byte_Array;
+      Output   : in out Byte_Array;
+      Consumed : out Natural;
+      Produced : out Natural;
+      Status   : out Status_Type)
+   with
+     Global => null,
+     Pre    => Valid_State (State),
+     Post   =>
+       Valid_State (State)
+       and then Consumed <= Input'Length
+       and then Produced <= Output'Length;
+
 private
 
    Max_Trees : constant := 256;
@@ -63,6 +98,71 @@ private
       Distance_Map   : Context_Map (0 .. Distance_Map_Size - 1) :=
         [others => 0];
       Modes          : Mode_Array := [others => 0];
+   end record;
+
+   Max_Window      : constant := 2**24 - 16;
+   subtype Window_Size is Positive range 2**10 - 16 .. Max_Window;
+   subtype Ring_Value is Positive range 1 .. Max_Window;
+   subtype Ring_Slot is Natural range 0 .. 3;
+   type Distance_Ring is array (Ring_Slot) of Ring_Value;
+   subtype Postfix_Bits is Natural range 0 .. 3;
+   subtype Direct_Codes is Natural range 0 .. 120;
+   type Category is (Literal, Command, Distance);
+   subtype Type_Count is Positive range 1 .. Max_Trees;
+   Max_Block_Count : constant := 16_625 + 2**24 - 1;
+   type Block_State is record
+      N          : Type_Count := 1;
+      Last       : Tree_Index := 0;
+      Second     : Tree_Index := 1;
+      Count      : Natural range 0 .. Max_Block_Count := 0;
+      Type_Tree  : Prefix_Codes.Tree;
+      Count_Tree : Prefix_Codes.Tree;
+   end record;
+   type Block_States is array (Category) of Block_State;
+
+   type Phase is
+     (Window_Header,
+      Meta_Header,
+      Compressed_Header,
+      Command_Header,
+      Literals,
+      Distance_Header,
+      Back_Copy,
+      Dictionary_Copy,
+      Raw_Copy,
+      Skip_Metadata,
+      Final_Padding,
+      Finished,
+      Failed);
+
+   --  Linear history makes bulk copies possible, including overlapping LZ
+   --  copies. Compact only when full; retaining one window in a two-window
+   --  buffer amortizes the move instead of moving a window on every call.
+   History_Size : constant := 2 * Max_Window;
+   type History_Array is new Byte_Array with Relaxed_Initialization;
+   type Decoder is limited record
+      Work       : Workspace;
+      History    : History_Array (1 .. History_Size);
+      Pos        : Natural range 0 .. History_Size := 0;
+      Bit_Offset : Natural range 0 .. 7 := 0;
+      Step       : Phase := Window_Header;
+      Error      : Status_Type := OK;
+      Window     : Window_Size := Window_Size'First;
+      Ring       : Distance_Ring := [16, 15, 11, 4];
+      Ring_Last  : Ring_Slot := 3;
+      Blocks     : Block_States;
+      NPostfix   : Postfix_Bits := 0;
+      NDirect    : Direct_Codes := 0;
+      Remaining  : Natural range 0 .. 2**24 := 0;
+      Is_Last    : Boolean := False;
+      Insert_Len : Natural := 0;
+      Copy_Len   : Natural := 2;
+      Implicit   : Boolean := False;
+      Dist       : Positive := 1;
+      Word       : Dictionary.Word_Buffer := [others => 0];
+      Word_Pos   : Natural := 0;
+      Word_Last  : Dictionary.Transformed_Length := 0;
+      Stalled    : Natural range 0 .. 2**16 := 0;
    end record;
 
 end Brotli.Decoding;
