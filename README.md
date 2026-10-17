@@ -11,6 +11,7 @@ at various stages of completion. A more or less complete list:
 - apps/spark_diff: A differ tool
 - apps/inflate: A decompression tool
 - apps/brotli: A Brotli decompressor
+- apps/display: Render binary Amazon Ion streams as readable text
 
 ## Libraries
 
@@ -19,6 +20,7 @@ at various stages of completion. A more or less complete list:
 - ore: grab-bag utilities
 - tui: TUI helpers
 - unicode_text: A unicode string library
+- ion: Binary Amazon Ion 1.0 codec and text writer, with SPARK Silver proofs
 
 ## Experiments
 

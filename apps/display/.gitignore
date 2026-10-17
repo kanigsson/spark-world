@@ -1,0 +1,4 @@
+obj/
+bin/
+local.mk
+tests/__pycache__/
