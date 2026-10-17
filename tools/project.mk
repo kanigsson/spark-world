@@ -13,6 +13,9 @@
 #  comment beside it says which claim, so it stays where it is made. Proof
 #  level and switches are per-project for the same reason.
 
+#  Save this include's directory before local.mk changes MAKEFILE_LIST.
+SPARK_WORLD_PROJECT_MK_DIR := $(dir $(lastword $(MAKEFILE_LIST)))
+
 #  Optional, untracked, per-developer tool locations. The project states
 #  which tools it needs and never where they live; a developer whose
 #  environment offers several toolchains pins the choice here.
@@ -20,7 +23,7 @@
 
 #  Tool versions are pinned for the whole repository; the formatter in
 #  particular, because an unpinned one reformats every source it sees.
-include $(dir $(lastword $(MAKEFILE_LIST)))toolchain.mk
+include $(SPARK_WORLD_PROJECT_MK_DIR)toolchain.mk
 
 GPRBUILD ?= gprbuild
 JOBS ?= 4
