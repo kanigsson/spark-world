@@ -13,7 +13,7 @@ PROVE_JOBS ?= 8
 #  Where the text of RFC 7932 is, for regenerating the tables.
 RFC7932 ?= rfc7932.txt
 
-.PHONY: build test test-diff bench flow prove tables
+.PHONY: build test test-diff bench bench-lib flow prove tables
 build:
 	$(GPRBUILD) -P brotli.gpr -j$(JOBS)
 	$(GPRBUILD) -P brotli_cli.gpr -j$(JOBS)
@@ -36,6 +36,11 @@ test-diff:
 bench: build
 	$(GPRBUILD) -P bench/bench.gpr -j$(JOBS)
 	python3 bench/run_bench.py
+
+#  In-process streaming versus one-shot throughput, without CLI/I/O timings.
+bench-lib:
+	$(GPRBUILD) -P bench/bench.gpr -j$(JOBS)
+	python3 bench/run_bench.py --library-only
 
 flow:
 	$(GNATPROVE) -P brotli.gpr --mode=flow -j$(PROVE_JOBS)

@@ -1263,10 +1263,6 @@ is
          Distance_Trees,
          Distance_Alphabet (NPostfix, NDirect),
          Status);
-      if Status /= OK then
-         return;
-      end if;
-
    end Read_Compressed_Header;
 
    procedure Decode_Compressed
@@ -1588,74 +1584,48 @@ is
       Consumed := Natural'Min (Position / 8, Input'Length);
    end Decompress;
 
-   function Valid_State (State : Decoder) return Boolean
-   is (State.History (1 .. State.Pos)'Initialized
+   function Valid_Cursor
+     (Work    : Workspace;
+      History : History_Array;
+      Blocks  : Block_States;
+      C       : Stream_Cursor) return Boolean
+   is (History'First = 1
+       and then History'Length = History_Size
+       and then History (1 .. C.Pos)'Initialized
        and then (for all K in Tree_Index =>
-                   Valid (State.Work.Literal_Trees (K), 256))
+                   Valid (Work.Literal_Trees (K), 256))
        and then (for all K in Tree_Index =>
-                   Valid (State.Work.Command_Trees (K), Max_Alphabet))
-       and then (if State.Step
-                    in Command_Header
-                     | Literals
-                     | Distance_Header
-                     | Back_Copy
-                     | Dictionary_Copy
+                   Valid (Work.Command_Trees (K), Max_Alphabet))
+       and then (if C.Step in Command_Header .. Dictionary_Copy
                  then
-                   Blocks_OK (State.Blocks)
+                   Blocks_OK (Blocks)
                    and then Groups_OK
-                              (State.Work,
-                               Distance_Alphabet
-                                 (State.NPostfix, State.NDirect)))
-       and then (if State.Step
-                    in Compressed_Header
-                     | Command_Header
-                     | Literals
-                     | Distance_Header
-                     | Back_Copy
-                     | Dictionary_Copy
-                     | Raw_Copy
-                     | Skip_Metadata
-                 then State.Remaining > 0)
-       and then (if State.Step = Literals
-                 then State.Insert_Len <= State.Remaining)
-       and then (if State.Step in Literals | Distance_Header
-                 then State.Copy_Len >= 2)
-       and then (if State.Step = Back_Copy
+                              (Work,
+                               Distance_Alphabet (C.NPostfix, C.NDirect)))
+       and then (if C.Step in Compressed_Header .. Skip_Metadata
+                 then C.Remaining > 0)
+       and then (if C.Step = Literals then C.Insert_Len <= C.Remaining)
+       and then (if C.Step in Literals | Distance_Header then C.Copy_Len >= 2)
+       and then (if C.Step = Back_Copy
                  then
-                   State.Dist <= State.Pos
-                   and then State.Dist <= State.Window
-                   and then State.Copy_Len <= State.Remaining)
-       and then (if State.Step = Dictionary_Copy
+                   C.Dist <= C.Pos
+                   and then C.Dist <= C.Window
+                   and then C.Copy_Len <= C.Remaining)
+       and then (if C.Step = Dictionary_Copy
                  then
-                   State.Word_Pos <= State.Word_Last
-                   and then State.Word_Last - State.Word_Pos
-                            <= State.Remaining)
-       and then (if State.Step in Raw_Copy | Skip_Metadata
-                 then State.Bit_Offset = 0));
+                   C.Word_Pos <= C.Word_Last
+                   and then C.Word_Last - C.Word_Pos <= C.Remaining)
+       and then (if C.Step in Raw_Copy | Skip_Metadata then C.Bit_Offset = 0))
+   with Ghost;
+
+   function Valid_State (State : Decoder) return Boolean
+   is (Valid_Cursor (State.Work, State.History, State.Blocks, State.Cursor));
 
    procedure Reset (State : in out Decoder) is
    begin
       Clear_Trees (State.Work);
-      State.Pos := 0;
-      State.Bit_Offset := 0;
-      State.Step := Window_Header;
-      State.Error := OK;
-      State.Window := Window_Size'First;
-      State.Ring := [16, 15, 11, 4];
-      State.Ring_Last := 3;
       State.Blocks := [others => <>];
-      State.NPostfix := 0;
-      State.NDirect := 0;
-      State.Remaining := 0;
-      State.Is_Last := False;
-      State.Insert_Len := 0;
-      State.Copy_Len := 2;
-      State.Implicit := False;
-      State.Dist := 1;
-      State.Word := [others => 0];
-      State.Word_Pos := 0;
-      State.Word_Last := 0;
-      State.Stalled := 0;
+      State.Cursor := (others => <>);
    end Reset;
 
    procedure Process

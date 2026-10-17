@@ -1,5 +1,15 @@
 # Brotli decoder: implementation plan
 
+## Library-throughput follow-up (2026-10-16)
+
+The next target was streaming versus one-shot **library** throughput, not CLI
+throughput. A constant-phase command batch, a local control cursor separate
+from the dictionary buffer, and a complete-copy specialization improve text /
+structured-binary throughput by about 18–28% over the first streaming version.
+It reaches about 90–94% of one-shot throughput; exact parity remains unfinished.
+`make bench-lib` isolates this comparison. Silver remains clean: 1,578 checks,
+all proved, with the existing boundary/differential tests still passing.
+
 ## Streaming update (2026-10-16)
 
 Streaming is now implemented and Silver proofs restored: 1,496 checks, all

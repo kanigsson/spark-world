@@ -87,11 +87,16 @@ decodes about as fast as the reference CLI on text: 260 to 410 MB/s of output,
 against its 300 to 400, on this repository's sources (`make bench`). Binary
 data with many literals is slower, at 125 MB/s against 150 to 175.
 
-Streaming has not yet recovered that parity. On the fixed benchmark corpus,
-its in-process throughput is about 184–281 MB/s on sources and 83–90 MB/s on
-structured binary. The streaming CLI is about 1.8–2.4 times slower than the
-reference on text and structured binary, but faster on raw data and long runs.
-`make bench` reports one-shot, streaming, CLI and reference results separately.
+Streaming batches complete commands through the same handlers used to resume
+partial ones. On the fixed benchmark corpus, it now reaches about **90–94% of
+one-shot throughput** on text/structured binary, roughly **18–28% faster** than
+the first streaming implementation. Exact parity is not reached: the remaining
+gap is about 6–10%, and memory-bandwidth-bound long runs remain further behind.
+Raw uncompressed data is much faster than the one-shot byte-copy loop.
+
+`make bench-lib` measures just the libraries, with 64 KiB input/output chunks
+and reset included in streaming time. `make bench` also measures CLI/reference
+throughput; CLI optimization was not part of this library-throughput follow-up.
 
 ## CLI
 
@@ -110,6 +115,7 @@ make build        # library and bin/brotli
 make test         # unit tests on hand-built streams
 make test-diff    # differential tests and fuzzing; needs `brotli` on PATH
 make bench        # throughput against the reference CLI; needs `brotli`
+make bench-lib    # streaming versus one-shot, no CLI timings; needs encoder
 make prove
 ```
 

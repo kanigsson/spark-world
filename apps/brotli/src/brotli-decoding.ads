@@ -140,9 +140,10 @@ private
    --  buffer amortizes the move instead of moving a window on every call.
    History_Size : constant := 2 * Max_Window;
    type History_Array is new Byte_Array with Relaxed_Initialization;
-   type Decoder is limited record
-      Work       : Workspace;
-      History    : History_Array (1 .. History_Size);
+   --  Scalar/pending-command state is separate from the large arrays so a
+   --  command batch can keep a local cursor, committing it only on return.
+   --  History writes then cannot alias its counters in the generated code.
+   type Stream_Cursor is record
       Pos        : Natural range 0 .. History_Size := 0;
       Bit_Offset : Natural range 0 .. 7 := 0;
       Step       : Phase := Window_Header;
@@ -150,7 +151,6 @@ private
       Window     : Window_Size := Window_Size'First;
       Ring       : Distance_Ring := [16, 15, 11, 4];
       Ring_Last  : Ring_Slot := 3;
-      Blocks     : Block_States;
       NPostfix   : Postfix_Bits := 0;
       NDirect    : Direct_Codes := 0;
       Remaining  : Natural range 0 .. 2**24 := 0;
@@ -159,10 +159,17 @@ private
       Copy_Len   : Natural := 2;
       Implicit   : Boolean := False;
       Dist       : Positive := 1;
-      Word       : Dictionary.Word_Buffer := [others => 0];
       Word_Pos   : Natural := 0;
       Word_Last  : Dictionary.Transformed_Length := 0;
       Stalled    : Natural range 0 .. 2**16 := 0;
+   end record;
+
+   type Decoder is limited record
+      Work    : Workspace;
+      History : History_Array (1 .. History_Size);
+      Blocks  : Block_States;
+      Word    : Dictionary.Word_Buffer := [others => 0];
+      Cursor  : Stream_Cursor;
    end record;
 
 end Brotli.Decoding;

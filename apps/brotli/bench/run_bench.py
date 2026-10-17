@@ -19,7 +19,10 @@ they do not drift as the repository grows.
 
 Needs `brotli` on PATH.
 
-Usage: run_bench.py [--quick]
+With --library-only, omit CLI timings and compare streaming with one-shot.
+Byte-for-byte validation is then the responsibility of `make test-diff`.
+
+Usage: run_bench.py [--quick] [--library-only]
 Environment: ITERS (default 10), REPS (default 5).
 """
 
@@ -110,14 +113,18 @@ def best_wall(args: list[str]) -> float:
 def main() -> int:
     ap = argparse.ArgumentParser()
     ap.add_argument("--quick", action="store_true")
+    ap.add_argument("--library-only", action="store_true",
+                    help="compare streaming and one-shot libraries without CLI timings")
     a = ap.parse_args()
     if REFERENCE is None:
         sys.exit("run_bench.py: needs the reference `brotli` CLI on PATH")
     WORK.mkdir(exist_ok=True)
     src, ours, theirs = WORK / "in.br", WORK / "out", WORK / "ref"
 
+    columns = (f"{'stream/lib':>12}" if a.library_only else
+               f"{'cli MB/s':>10}{'ref MB/s':>10}{'slowdown':>9}")
     print(f"{'payload':<14}{'in':>10}{'out':>11}"
-          f"{'lib MB/s':>10}{'str MB/s':>10}{'cli MB/s':>10}{'ref MB/s':>10}{'slowdown':>9}")
+          f"{'lib MB/s':>10}{'str MB/s':>10}{columns}")
     for label, data, q, w in payloads(a.quick):
         stream = subprocess.run(
             [REFERENCE, "-c", "-q", str(q), "-w", str(w)],
@@ -138,6 +145,11 @@ def main() -> int:
             return 1
         assert int(r.stdout.split()[0]) == len(data), "streaming output length"
         streaming = float(r.stdout.split()[2])
+
+        if a.library_only:
+            print(f"{label:<14}{len(stream):>10}{len(data):>11}"
+                  f"{lib:>10.1f}{streaming:>10.1f}{streaming / lib:>11.1%}")
+            continue
 
         cli_t = best_wall([str(CLI), "-d", str(src), str(ours)])
         ref_t = best_wall([REFERENCE, "-d", "-f", "-o", str(theirs), str(src)])

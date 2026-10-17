@@ -65,8 +65,18 @@ long as that is so.
 - Streaming lives in the `Process` subunit. `Advance` has both a validity
   and a lexicographic progress contract; keep the format case separate from
   the driver's compaction/flush loop, or proof paths multiply dramatically.
+  Its explicit `Step` parameter and `Inline_Always` let `Commands` specialize
+  the shared handlers to constant phases, eliminating the hot jump table.
+- `Stream_Cursor` separates control state from history, tables and the pending
+  dictionary word. `Commands` works on a local cursor, committed once on return,
+  including errors/input/output pauses. Do not put the word buffer back in it:
+  its escaping byte-array address costs the compiler's scalar optimizations.
+  The distance ring stays in the cursor; moving it out was measured and lost.
+- `Complete_Copy` specializes a whole back-reference fitting the output chunk;
+  it still calls the shared `Copy_Back`. Oversized/partial copies use `Advance`.
 - History uses `Relaxed_Initialization`, with the initialized prefix in
-  `Valid_State`. This avoids clearing 32 MiB at startup. `Copy_Back` proves
+  `Valid_Cursor` (wrapped by `Valid_State`). This avoids clearing 32 MiB at
+  startup. `Copy_Back` proves
   prefix initialization AND preserves full initialization when its input was
   fully initialized (needed by the one-shot caller). Neither is a suppression.
 - Incomplete headers roll back their bit position, not their workspace.
@@ -98,9 +108,14 @@ these was measured, and undoing it costs a visible share:
 
 Streaming additionally batches literals, defers output copies until a flush,
 and keeps the CLI's retained input in place until refill. Keeping `Advance`
-out of line was measured and rejected (roughly 30% slower). The streaming CLI
-is still about 1.8–2.4 times slower than the reference on text/structured binary;
-do not quote the one-shot parity claim as a streaming result.
+out of line was measured and rejected (roughly 30% slower); the new `Commands`
+hot loop, conversely, benefits from `No_Inline`. Keep the literal reader inlined.
+
+`make bench-lib` compares the libraries without CLI timings. On the fixed
+corpus, the streaming library is now about 18–28% faster than its first version
+and reaches about 90–94% of one-shot throughput on text/structured binary.
+Long runs remain memory-bandwidth limited; raw data is faster than one-shot.
+Do not quote one-shot/reference or streaming/one-shot results as CLI parity.
 
 Two proof-side consequences. `Copy_Back` is a subprogram of its own so that
 the command loop's proof reasons with its contract only: written inline in the
@@ -119,7 +134,7 @@ make prove        # --level=2, -j8, --no-subprojects
 ```
 
 `make prove` runs the pinned GNATprove (FSF 16), at level 2 and `-j8`:
-1,496 checks, all proved, no justifications.
+1,578 checks, all proved, no justifications.
 `make test` also exercises tiny input/output chunks, offset buffers, reset and
 stable terminal states. `make test-diff` uses the streaming CLI, including
 outputs exceeding the history buffer and metadata exceeding the header buffer.
