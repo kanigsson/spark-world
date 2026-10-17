@@ -1,4 +1,5 @@
 with Ion.Binary;
+with Ion.Builders;
 with Ion.Buffers;
 with Ion.Numbers;
 with Ion.Reader;
@@ -19,6 +20,7 @@ procedure Unit_Tests is
    A      : Annotation_Array := [1 => 4, others => 0];
    SID    : Symbol_ID;
    Other  : Reader.State;
+   Build  : Builders.State;
 begin
    Start ("ion units");
    Buffers.Append (Buffer, Used, "abc", Status);
@@ -93,5 +95,42 @@ begin
    Check
      (Status = Invalid_UTF8 and P.Symbol_Table.Count = 1,
       "intern validates UTF-8");
+   Status := OK;
+   Builders.Open (Buffer, Build, Struct_Kind, Status);
+   Builders.Open (Buffer, Build, List_Kind, Status, "items", "a", "b");
+   Builders.Unsigned_Value (Buffer, Build, Word'Last, Status);
+   Builders.Boolean_Value (Buffer, Build, True, Status);
+   Builders.Blob_Value (Buffer, Build, [Character'Val (255)], Status);
+   Builders.Close (Buffer, Build, Status);
+   Builders.String_Value (Buffer, Build, "empty name", Status);
+   Builders.Close (Buffer, Build, Status);
+   Check
+     (Status = OK and Build.Depth = 0,
+      "nested builder with annotations and empty field");
+   declare
+      Count : constant Natural := Build.Table.Count;
+   begin
+      Builders.Clear (Build);
+      Check
+        (Build.Used = 0 and Build.Depth = 0 and Build.Table.Count = Count,
+         "clear retains the symbol context");
+   end;
+   Builders.Close (Buffer, Build, Status);
+   Check (Status = Invalid_Data, "reject closing an unopened container");
+   for Capacity in 0 .. 16 loop
+      declare
+         Tiny : String (1 .. Capacity) := [others => ' '];
+      begin
+         Builders.Clear (Build);
+         Status := OK;
+         Builders.Open (Tiny, Build, Struct_Kind, Status);
+         Builders.String_Value
+           (Tiny, Build, "a value longer than sixteen bytes", Status, "field");
+         Builders.Close (Tiny, Build, Status);
+         Check
+           (Status = Resource_Limit and Builders.Valid (Build, Tiny'Length),
+            "small builder buffers fail safely");
+      end;
+   end loop;
    Report;
 end Unit_Tests;

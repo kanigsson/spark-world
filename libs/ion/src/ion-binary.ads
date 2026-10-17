@@ -89,7 +89,7 @@ is
      Global => null,
      Always_Terminates,
      Pre    => Buffer'Last < Positive'Last and then Used <= Buffer'Length,
-     Post   => Used <= Buffer'Length;
+     Post   => Used <= Buffer'Length and Used >= Used'Old;
    procedure Annotate
      (Annotations   : Annotation_Array;
       Count         : Natural;
@@ -101,5 +101,5 @@ is
      Global => null,
      Always_Terminates,
      Pre    => Count <= Max_Annotations and then Used <= Buffer'Length,
-     Post   => Used <= Buffer'Length;
+     Post   => Used <= Buffer'Length and Used >= Used'Old;
 end Ion.Binary;

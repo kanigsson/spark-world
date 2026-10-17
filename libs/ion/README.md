@@ -45,6 +45,13 @@ Ion.Buffers.Append (Buffer, Used, Ion.Version_Marker, Status);
 Ion.Binary.Write (Ion.String_Kind, "hello", Buffer, Used, Status);
 ```
 
+`Ion.Builders` adds a convenience writer for nested containers and ordinary
+string/blob/symbol/unsigned-integer/boolean values. The caller provides the
+buffer and state; field names and symbols are interned automatically. Open and
+Close containers, then write the state's symbol table before values using new
+SIDs. Clear retains symbols between records. The lower-level binary API remains
+available for every scalar representation and arbitrary annotation sequences.
+
 `Ion.Text.Write_Event` converts reader events to readable, valid Ion text.
 Strings and symbols escape controls and non-ASCII scalars, and clobs escape raw
 bytes. Floats are rendered through an exact integer calculation, preserving
@@ -56,8 +63,10 @@ The core has no heap, recursion, OS dependency or mutable package state.
 The caller owns input/output buffers and parser state. The input stays stable
 while a value is being walked; offsets are zero based. Stop after any error.
 After End_Stream at depth zero, `Reader.Refill` accepts a new top-level encoding
-while retaining symbols and the active version. The writer rolls back Used on
-failure; bytes past Used are scratch space.
+while retaining symbols and the active version. Binary.Write and Binary.Annotate
+roll back Used on failure; bytes past Used are scratch space. Builder clients
+stop after an error and Clear before restarting a record, retaining the symbol
+context.
 
 `Binary.Encoded_Length` incrementally recognizes a top-level header before the
 body is available. The display adapter uses it to buffer one top-level value
@@ -97,9 +106,9 @@ unicode_text's proof target. A whole-dependency analysis currently includes
 three unproved range checks in SPARKlib's own floating-point lemmas; these are
 outside this library's Silver claim.
 
-Validated on 2026-10-18: all 715 checks in the Ion sources proved, including
+Validated on 2026-10-18: all 781 checks in the Ion sources proved, including
 termination, with no assumptions or justifications. The scoped aggregate run
-reported 3,077 proved checks and no unproved checks. The flow target passed.
+reported 3,163 proved checks and no unproved checks. The flow target passed.
 
 The ordinary suite needs Python's standard library only. It includes Ada API
 checks, writer/framing checks and hashes for 183 vendored official binary
