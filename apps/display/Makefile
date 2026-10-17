@@ -11,5 +11,7 @@ test-reference: build
 	$(PYTHON) tests/test_display.py --reference $(if $(ION_TEST_CORPUS),--corpus "$(ION_TEST_CORPUS)")
 prove:
 	$(MAKE) -C ../../libs/ion prove
+	$(MAKE) -C ../../libs/command_protocol prove
 flow:
 	$(MAKE) -C ../../libs/ion flow
+	$(MAKE) -C ../../libs/command_protocol flow

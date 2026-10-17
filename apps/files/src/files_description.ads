@@ -1,0 +1,42 @@
+with Command_Protocol; use Command_Protocol;
+
+package Files_Description
+  with SPARK_Mode
+is
+   Help_Option     : constant := 1;
+   Type_Option     : constant := 2;
+   All_Option      : constant := 3;
+   Metadata_Option : constant := 4;
+   Options         : constant Option_Array :=
+     [(T ("help"), 'h', T ("Emit structured help in Ion."), False, False),
+      (T ("type"),
+       Character'Val (0),
+       T ("Describe normal input/output types without filesystem access."),
+       False,
+       False),
+      (T ("all"),
+       'a',
+       T ("Include hidden entries; omit the . and .. directory entries."),
+       False,
+       False),
+      (T ("metadata"),
+       Character'Val (0),
+       T
+         ("Include available regular-file sizes in bytes; changes the output type."),
+       False,
+       True)];
+   Info            : constant Command_Descriptor :=
+     (T ("files"),
+      T ("List directory entries as a stream of structured Ion records."),
+      T ("files [--all] [--metadata] [--help | --type] [--] [PATH ...]"),
+      T ("PATH"),
+      T
+        ("List a directory's direct children, or report a single non-directory entry."),
+      T ("."),
+      True);
+   Examples        : constant Text_Array :=
+     [T ("files | display"),
+      T ("files --metadata . | display"),
+      T ("files --help | display"),
+      T ("files --metadata --type | display")];
+end Files_Description;

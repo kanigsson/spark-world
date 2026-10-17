@@ -9,8 +9,17 @@ bin/display --type | bin/display
 ```
 
 Without a filename, or with `-`, display reads stdin. `--help` prints plain-text
-help. `--type` emits a binary Ion record describing the normal input/output
-encodings; the shared schema-based command contract is milestone 2.
+help. `--type` emits the shared command_type_v1 envelope, including an ISL 2.0
+schema for a document containing arbitrary Ion values. Its stdout description
+states text_utf8, since normal rendering is plain text. See the
+[command protocol](../../libs/command_protocol/README.md).
+
+Options may appear before or after the optional filename; -- ends option
+processing. --help and --type are mutually exclusive. Introspection validates
+arguments without reading stdin or opening a named file. For --type with a
+filename, the contract reports file_input and unused stdin; an omitted filename
+or - reports Ion input from stdin. Thus argument-dependent type discovery also
+accounts for the input source. No filesystem observation is needed to describe it.
 
 The renderer handles all supported Ion value kinds, mixed streams and
 unfamiliar annotations. Struct fields, repeated names, annotations and numeric
@@ -33,7 +42,7 @@ are in the SPARK Silver proof boundary of libs/ion.
 ```sh
 make build
 make test
-make prove       # delegates to libs/ion
+make prove       # delegates to libs/ion and libs/command_protocol
 make flow
 make format-check
 ```
@@ -42,6 +51,8 @@ Use a matching toolchain for the app and library; local choices go in the
 ignored local.mk. Tests cover the official binary fixtures, errors, limits,
 files, version resets and byte-fragmented pipe input. The pipe test verifies
 that a value appears while stdin remains open.
+[files' protocol tests](../../apps/files/tests/test_files.py) additionally check
+both tools' discovery behavior and validate their ISL with the independent oracle.
 
 For independent round-trip comparisons, install
 [the reference dependency](../../libs/ion/tests/requirements.txt) in a venv, then:

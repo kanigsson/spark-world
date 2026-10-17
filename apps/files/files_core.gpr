@@ -1,0 +1,19 @@
+with "../../libs/command_protocol/command_protocol.gpr";
+
+library project Files_Core is
+   for Library_Name use "files_core";
+   for Library_Kind use "static";
+   for Source_Dirs use ("src");
+   for Object_Dir use "obj/core";
+   for Library_Dir use "lib";
+   package Compiler is
+      for Default_Switches ("Ada") use ("-gnat2022", "-gnata", "-O2");
+      for Local_Configuration_Pragmas use "gnat.adc";
+   end Compiler;
+   package Prove is
+      for Proof_Dir use "proof";
+      for Proof_Switches ("Ada") use
+        ("--mode=all", "--level=2", "--timeout=30", "--report=statistics",
+         "--checks-as-errors=on");
+   end Prove;
+end Files_Core;

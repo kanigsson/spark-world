@@ -4,7 +4,11 @@ with Ada.Text_IO;
 with GNAT.OS_Lib;
 with Ion.Binary;
 with Ion.Buffers;
-with Ion.Numbers;
+with Ion.Builders;
+with Ion.Symbols;
+with Command_Protocol;
+with Display_Description;
+with Ada.Strings.Unbounded; use Ada.Strings.Unbounded;
 with Ion.Reader;
 with Ion.Text;
 
@@ -58,73 +62,92 @@ procedure Display is
       Ada.Command_Line.Set_Exit_Status (Ada.Command_Line.Failure);
    end Fail;
 
+   Input_Name                        : Unbounded_String;
+   Has_Input                         : Boolean := False;
+   End_Options, Want_Help, Want_Type : Boolean := False;
+
    procedure Type_Info is
-      --  The command signature is Ion; ISL constraints will accompany the
-      --  shared command protocol in milestone 2. This already states the
-      --  normal execution's accepted and emitted encodings unambiguously.
-      B, Fields, Strings, Table, Wrapped : String (1 .. 4096) :=
-        [others => ' '];
-      U, F, S, T, W                      : Natural := 0;
-      St                                 : Status_Type := OK;
-      A                                  : Annotation_Array :=
-        [1 => 3, others => 0];
+      B, Table : String (1 .. 65_536) := [others => ' '];
+      Build    : Ion.Builders.State;
+      St       : Status_Type := OK;
+      N        : Natural := 0;
    begin
-      Binary.Write (String_Kind, "stdin", Strings, S, St);
-      Binary.Write (String_Kind, "stdout", Strings, S, St);
-      Numbers.Write_Var_UInt (7, Fields, F, St);
-      Binary.Write (List_Kind, Strings (1 .. S), Fields, F, St);
-      Binary.Write (Struct_Kind, Fields (1 .. F), Table, T, St);
-      Binary.Annotate (A, 1, Table (1 .. T), Wrapped, W, St);
-      Send (Version_Marker & Wrapped (1 .. W));
-      F := 0;
-      Numbers.Write_Var_UInt (10, Fields, F, St);
-      Binary.Write
-        (String_Kind,
-         "Ion binary 1.0 stream, any supported Ion value",
-         Fields,
-         F,
+      Command_Protocol.Begin_Contract
+        ("display",
+         True,
+         Has_Input and then To_String (Input_Name) /= "-",
+         False,
+         B,
+         Build,
          St);
-      Numbers.Write_Var_UInt (11, Fields, F, St);
-      Binary.Write
-        (String_Kind, "text/plain; escaped, indented Ion text", Fields, F, St);
-      Binary.Write (Struct_Kind, Fields (1 .. F), B, U, St);
-      if St /= OK then
-         raise Program_Error with "cannot encode type contract";
+      Command_Protocol.Stream_Type ("input", "$any", B, Build, St);
+      Command_Protocol.End_Contract (B, Build, St);
+      Ion.Symbols.Write_Table (Build.Table, Table, N, St);
+      if St /= OK or Build.Depth /= 0 then
+         raise Input_Error with "cannot encode type contract";
       end if;
-      Send (B (1 .. U));
+      Send (Version_Marker & Table (1 .. N) & B (1 .. Build.Used));
    end Type_Info;
+
+   procedure Help is
+      use Command_Protocol;
+      use Display_Description;
+   begin
+      Ada.Text_IO.Put_Line ("Usage: " & Image (Info.Usage));
+      Ada.Text_IO.Put_Line (Image (Info.Summary));
+      Ada.Text_IO.Put_Line (Image (Info.Argument_Summary));
+      for Item of Options loop
+         Ada.Text_IO.Put_Line
+           ("  --"
+            & Image (Item.Long_Name)
+            & (if Item.Short_Name = Character'Val (0)
+               then ""
+               else ", -" & Item.Short_Name)
+            & "  "
+            & Image (Item.Summary));
+      end loop;
+   end Help;
 begin
-   if Ada.Command_Line.Argument_Count = 1
-     and then Ada.Command_Line.Argument (1) = "--help"
-   then
-      Ada.Text_IO.Put_Line ("Usage: display [FILE|-]");
-      Ada.Text_IO.Put_Line
-        ("Render a binary Ion 1.0 stream as readable Ion text.");
-      Ada.Text_IO.Put_Line
-        ("Without FILE, read stdin. Text Ion input is not supported yet.");
-      Ada.Text_IO.Put_Line
-        ("--help  Show this help.  --type  Emit the command contract in Ion.");
+   for J in 1 .. Ada.Command_Line.Argument_Count loop
+      declare
+         Arg   : constant String := Ada.Command_Line.Argument (J);
+         Found : Natural;
+      begin
+         if not End_Options and Arg = "--" then
+            End_Options := True;
+         elsif not End_Options
+           and then Arg'Length > 1
+           and then Arg (Arg'First) = '-'
+         then
+            Found := Command_Protocol.Find (Display_Description.Options, Arg);
+            if Found = Display_Description.Help_Option then
+               Want_Help := True;
+            elsif Found = Display_Description.Type_Option then
+               Want_Type := True;
+            else
+               Fail ("unknown option; see --help");
+               return;
+            end if;
+         elsif Has_Input then
+            Fail ("expected at most one input file; see --help");
+            return;
+         else
+            Input_Name := To_Unbounded_String (Arg);
+            Has_Input := True;
+         end if;
+      end;
+   end loop;
+   if Want_Help and Want_Type then
+      Fail ("--help and --type are mutually exclusive");
       return;
-   elsif Ada.Command_Line.Argument_Count = 1
-     and then Ada.Command_Line.Argument (1) = "--type"
-   then
+   elsif Want_Help then
+      Help;
+      return;
+   elsif Want_Type then
       Type_Info;
       return;
-   elsif Ada.Command_Line.Argument_Count > 1 then
-      Fail ("expected at most one input file; see --help");
-      return;
-   elsif Ada.Command_Line.Argument_Count = 1
-     and then Ada.Command_Line.Argument (1) /= "-"
-   then
-      if Ada.Command_Line.Argument (1)'Length > 0
-        and then Ada.Command_Line.Argument (1) (1) = '-'
-      then
-         Fail ("unknown option; see --help");
-         return;
-      end if;
-      FD :=
-        GNAT.OS_Lib.Open_Read
-          (Ada.Command_Line.Argument (1), GNAT.OS_Lib.Binary);
+   elsif Has_Input and then To_String (Input_Name) /= "-" then
+      FD := GNAT.OS_Lib.Open_Read (To_String (Input_Name), GNAT.OS_Lib.Binary);
       if FD = GNAT.OS_Lib.Invalid_FD then
          Fail ("cannot open input file");
          return;
