@@ -5,6 +5,7 @@ package body Ion.Builders
   with SPARK_Mode
 is
    use type Word;
+   use type Binary.Event_Kind;
    procedure Clear (P : in out State) is
    begin
       P.Used := 0;
@@ -66,9 +67,38 @@ is
          return;
       end if;
       P.Depth := P.Depth + 1;
-      P.Stack (P.Depth) := (P.Used, Value_Kind, A, B);
+      P.Stack (P.Depth) :=
+        (First => P.Used, Value_Kind => Value_Kind, others => <>);
+      if A /= 0 then
+         P.Stack (P.Depth).Annotations (1) := A;
+         P.Stack (P.Depth).Annotation_Count := 1;
+      end if;
+      if B /= 0 then
+         P.Stack (P.Depth).Annotations (2) := B;
+         P.Stack (P.Depth).Annotation_Count := 2;
+      end if;
    end Open;
 
+   procedure Open_Event
+     (Buffer : in out String;
+      P      : in out State;
+      Item   : Binary.Event;
+      Status : in out Status_Type;
+      Field  : String := "") is
+   begin
+      if Status /= OK then
+         return;
+      end if;
+      if Item.Value_Kind not in Container_Kind or Item.Is_Null then
+         Status := Invalid_Data;
+         return;
+      end if;
+      Open (Buffer, P, Item.Value_Kind, Status, Field);
+      if Status = OK and P.Depth > 0 then
+         P.Stack (P.Depth).Annotations := Item.Annotations;
+         P.Stack (P.Depth).Annotation_Count := Item.Annotation_Count;
+      end if;
+   end Open_Event;
    procedure Close
      (Buffer : in out String; P : in out State; Status : in out Status_Type)
    is
@@ -96,15 +126,11 @@ is
          P.Depth := P.Depth - 1;
          Binary.Write (F.Value_Kind, Payload, Buffer, P.Used, Status);
       end;
-      if Status /= OK or F.Annotation_1 = 0 then
+      if Status /= OK or F.Annotation_Count = 0 then
          return;
       end if;
-      Count := 1;
-      A (1) := F.Annotation_1;
-      if F.Annotation_2 /= 0 then
-         Count := 2;
-         A (2) := F.Annotation_2;
-      end if;
+      Count := F.Annotation_Count;
+      A := F.Annotations;
       declare
          Payload : constant String :=
            Slice (Buffer, F.First, P.Used - F.First);
@@ -188,6 +214,49 @@ is
       Symbols.Intern (P.Table, Value, SID, Status);
       Write_Unsigned (Buffer, P, Word (SID), Symbol_Kind, Status, Field);
    end Symbol_Value;
+   procedure Event_Value
+     (Data   : String;
+      Item   : Binary.Event;
+      Buffer : in out String;
+      P      : in out State;
+      Status : in out Status_Type;
+      Field  : String := "")
+   is
+      Start : Natural;
+   begin
+      if Status /= OK then
+         return;
+      end if;
+      if Item.Event_Type not in Binary.Scalar | Binary.Container_Start then
+         Status := Invalid_Data;
+         return;
+      end if;
+      Prefix (Buffer, P, Field, Status);
+      Start := P.Used;
+      Binary.Write
+        (Item.Value_Kind,
+         Slice (Data, Item.First, Item.Length),
+         Buffer,
+         P.Used,
+         Status,
+         Item.Is_Null,
+         Item.Negative,
+         Item.Bool);
+      if Status = OK and Item.Annotation_Count /= 0 then
+         declare
+            Encoded : constant String := Slice (Buffer, Start, P.Used - Start);
+         begin
+            P.Used := Start;
+            Binary.Annotate
+              (Item.Annotations,
+               Item.Annotation_Count,
+               Encoded,
+               Buffer,
+               P.Used,
+               Status);
+         end;
+      end if;
+   end Event_Value;
    procedure Boolean_Value
      (Buffer : in out String;
       P      : in out State;

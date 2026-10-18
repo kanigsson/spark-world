@@ -57,6 +57,13 @@ Strings and symbols escape controls and non-ASCII scalars, and clobs escape raw
 bytes. Floats are rendered through an exact integer calculation, preserving
 their value without an unchecked conversion or a decimal precision guess.
 
+`Ion.Documents` indexes one stable top-level binary value for bounded field and
+subtree navigation. It retains offsets into caller-owned bytes. Its typed
+profile option recursively rejects duplicate field-name text and unknown field
+names. `Copy_Value` preserves scalar payloads and annotations while translating
+symbol IDs into another builder's symbol context, including unknown local slots.
+The index holds at most 8,192 nodes; malformed input and exhaustion are statuses.
+
 ## Streaming and limits
 
 The core has no heap, recursion, OS dependency or mutable package state.
@@ -106,9 +113,9 @@ unicode_text's proof target. A whole-dependency analysis currently includes
 three unproved range checks in SPARKlib's own floating-point lemmas; these are
 outside this library's Silver claim.
 
-Validated on 2026-10-18: all 789 checks in the Ion sources proved, including
+Validated on 2026-10-18: all checks in the Ion sources proved, including
 termination, with no assumptions or justifications. The scoped aggregate run
-reported 3,171 proved checks and no unproved checks. The flow target passed.
+reported 3,304 proved checks and no unproved checks. The flow target passed.
 
 The ordinary suite needs Python's standard library only. It includes Ada API
 checks, writer/framing checks and hashes for 183 vendored official binary

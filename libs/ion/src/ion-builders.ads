@@ -1,4 +1,5 @@
 with Ion.Symbols;
+with Ion.Binary;
 
 --  Convenience writer over a caller's buffer. Fields and symbol values are
 --  interned automatically. Emit Write_Table before values using new symbols.
@@ -7,9 +8,10 @@ package Ion.Builders
   with SPARK_Mode
 is
    type Frame is record
-      First                      : Natural := 0;
-      Value_Kind                 : Container_Kind := List_Kind;
-      Annotation_1, Annotation_2 : Symbol_ID := 0;
+      First            : Natural := 0;
+      Value_Kind       : Container_Kind := List_Kind;
+      Annotations      : Annotation_Array := [others => 0];
+      Annotation_Count : Natural range 0 .. Max_Annotations := 0;
    end record;
    type Frames is array (1 .. Max_Depth) of Frame;
    type State is record
@@ -38,6 +40,17 @@ is
       Field        : String := "";
       Annotation_1 : String := "";
       Annotation_2 : String := "")
+   with
+     Global => null,
+     Always_Terminates,
+     Pre    => Valid (P, Buffer'Length),
+     Post   => Valid (P, Buffer'Length);
+   procedure Open_Event
+     (Buffer : in out String;
+      P      : in out State;
+      Item   : Binary.Event;
+      Status : in out Status_Type;
+      Field  : String := "")
    with
      Global => null,
      Always_Terminates,
@@ -93,6 +106,24 @@ is
      Global => null,
      Always_Terminates,
      Pre    => Buffer'Last < Positive'Last and then Valid (P, Buffer'Length),
+     Post   => Valid (P, Buffer'Length);
+   --  Copy a decoded value using the same symbol context. Interning new
+   --  names may append to P.Table but must preserve the input SID prefix.
+   procedure Event_Value
+     (Data   : String;
+      Item   : Binary.Event;
+      Buffer : in out String;
+      P      : in out State;
+      Status : in out Status_Type;
+      Field  : String := "")
+   with
+     Global => null,
+     Always_Terminates,
+     Pre    =>
+       Buffer'Last < Positive'Last
+       and then Valid (P, Buffer'Length)
+       and then Item.First <= Data'Length
+       and then Item.Length <= Data'Length - Item.First,
      Post   => Valid (P, Buffer'Length);
    procedure Boolean_Value
      (Buffer : in out String;

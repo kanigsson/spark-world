@@ -1,4 +1,5 @@
 with Ion.Binary;
+with Ion.Documents;
 with Ion.Builders;
 with Ion.Buffers;
 with Ion.Numbers;
@@ -10,6 +11,7 @@ with Test_Checks;
 procedure Unit_Tests is
    use Ion;
    use Test_Checks;
+   use type Documents.Error_Kind;
    Buffer : String (11 .. 110) := [others => ' '];
    Empty  : String (1 .. 0);
    Used   : Natural := 0;
@@ -149,5 +151,86 @@ begin
             "small builder buffers fail safely");
       end;
    end loop;
+   declare
+      Source_Table : Symbols.Table;
+      Doc, Copied  : Documents.Document;
+      Target       : Builders.State;
+      Source       : String (11 .. 110) := [others => ' '];
+      Output       : String (21 .. 1020) := [others => ' '];
+      Count        : Natural := 0;
+      Event        : Binary.Event;
+      Names        : Annotation_Array := [others => 10];
+      Payload      : constant String :=
+        [Character'Val (16#71#), Character'Val (10)];
+      Duplicate    : constant String (17 .. 22) :=
+        [Character'Val (16#d5#),
+         Character'Val (16#8a#),
+         Character'Val (16#20#),
+         Character'Val (16#8b#),
+         Character'Val (16#21#),
+         Character'Val (1)];
+   begin
+      Status := OK;
+      Symbols.Add (Source_Table, "x", True, Status);
+      Symbols.Add (Source_Table, "x", True, Status);
+      Documents.Read (Duplicate, Source_Table, Doc, Status);
+      Check
+        (Status = OK and Doc.Count = 3,
+         "general index retains duplicate fields");
+      Documents.Read
+        (Duplicate, Source_Table, Doc, Status, Unique_Fields => True);
+      Check
+        (Status = Invalid_Data and Doc.Error = Documents.Duplicate_Field,
+         "typed profile compares duplicate text across distinct SIDs");
+      Symbols.Reset (Source_Table);
+      Status := OK;
+      Symbols.Add (Source_Table, "", False, Status);
+      Documents.Read
+        (Duplicate, Source_Table, Doc, Status, Unique_Fields => True);
+      Check
+        (Status = Invalid_Data and Doc.Error = Documents.Unknown_Field,
+         "typed profile rejects unknown field text");
+      Status := OK;
+      Binary.Annotate (Names, Max_Annotations, Payload, Source, Count, Status);
+      Documents.Read
+        (Source (11 .. 10 + Count),
+         Source_Table,
+         Doc,
+         Status,
+         Unique_Fields => True);
+      Check
+        (Status = OK
+         and Doc.Nodes (1).Value.Annotation_Count = Max_Annotations,
+         "index keeps all annotations and unknown symbol values");
+      Symbols.Intern (Target.Table, "different", SID, Status);
+      Builders.Open (Output, Target, Struct_Kind, Status);
+      Documents.Copy_Value
+        (Source (11 .. 10 + Count),
+         Doc,
+         1,
+         Source_Table,
+         Output,
+         Target,
+         Status,
+         "value");
+      Builders.Close (Output, Target, Status);
+      Documents.Read
+        (Output (21 .. 20 + Target.Used),
+         Target.Table,
+         Copied,
+         Status,
+         Unique_Fields => True);
+      Check
+        (Status = OK and Copied.Count = 2,
+         "copy into a different symbol context");
+      Event := Copied.Nodes (2).Value;
+      Check
+        (Event.Annotation_Count = Max_Annotations
+         and (for all J in 1 .. Max_Annotations => Event.Annotations (J) = 11)
+         and Slice (Output (21 .. 20 + Target.Used), Event.First, Event.Length)
+             = [Character'Val (11)]
+         and not Symbols.Known (Target.Table, 11),
+         "copy remaps every unknown annotation and symbol without inventing text");
+   end;
    Report;
 end Unit_Tests;
