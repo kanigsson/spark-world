@@ -106,9 +106,9 @@ unicode_text's proof target. A whole-dependency analysis currently includes
 three unproved range checks in SPARKlib's own floating-point lemmas; these are
 outside this library's Silver claim.
 
-Validated on 2026-10-18: all 781 checks in the Ion sources proved, including
+Validated on 2026-10-18: all 789 checks in the Ion sources proved, including
 termination, with no assumptions or justifications. The scoped aggregate run
-reported 3,163 proved checks and no unproved checks. The flow target passed.
+reported 3,171 proved checks and no unproved checks. The flow target passed.
 
 The ordinary suite needs Python's standard library only. It includes Ada API
 checks, writer/framing checks and hashes for 183 vendored official binary

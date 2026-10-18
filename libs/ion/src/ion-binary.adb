@@ -151,16 +151,28 @@ is
             Fail;
             return;
          end if;
+         --  Array slices are bounded views here; a Slice function result
+         --  would copy the enclosing container for every field/header.
          if P.Depth > 0 and then P.Stack (P.Depth).Value_Kind = Struct_Kind
          then
-            Numbers.Var_UInt (Slice (Data, 0, Limit), P.Pos, Field, Status);
+            Numbers.Var_UInt
+              (Data (Data'First .. Data'First + Limit - 1),
+               P.Pos,
+               Field,
+               Status);
             if Status /= OK then
                return;
             end if;
             Item.Field := Field;
             Item.Has_Field := True;
          end if;
-         Header (Slice (Data, 0, Limit), P.Pos, Code, Low, N, Status);
+         Header
+           (Data (Data'First .. Data'First + Limit - 1),
+            P.Pos,
+            Code,
+            Low,
+            N,
+            Status);
          if Status /= OK then
             return;
          end if;
@@ -171,7 +183,11 @@ is
          Wrapped := Code = 14;
          if Wrapped then
             Limit := P.Pos + N;
-            Numbers.Var_UInt (Slice (Data, 0, Limit), P.Pos, A_Size, Status);
+            Numbers.Var_UInt
+              (Data (Data'First .. Data'First + Limit - 1),
+               P.Pos,
+               A_Size,
+               Status);
             if Status /= OK then
                return;
             end if;
@@ -190,14 +206,24 @@ is
                   Fail (Resource_Limit);
                   return;
                end if;
-               Numbers.Var_UInt (Slice (Data, 0, A_End), P.Pos, SID, Status);
+               Numbers.Var_UInt
+                 (Data (Data'First .. Data'First + A_End - 1),
+                  P.Pos,
+                  SID,
+                  Status);
                if Status /= OK then
                   return;
                end if;
                Item.Annotation_Count := Item.Annotation_Count + 1;
                Item.Annotations (Item.Annotation_Count) := SID;
             end loop;
-            Header (Slice (Data, 0, Limit), P.Pos, Code, Low, N, Status);
+            Header
+              (Data (Data'First .. Data'First + Limit - 1),
+               P.Pos,
+               Code,
+               Low,
+               N,
+               Status);
             if Status /= OK then
                return;
             end if;
@@ -336,18 +362,21 @@ is
          Buffers.Append (Buffer, Used, Data, Status);
       end if;
       if Status = OK then
-         loop
-            pragma
-              Loop_Invariant
-                (Used <= Buffer'Length
-                   and then Start <= Used
-                   and then Valid (P, Used - Start));
-            pragma
-              Loop_Variant
-                (Decreases => Used - Start - P.Pos, Decreases => P.Depth);
-            Next (Slice (Buffer, Start, Used - Start), P, E, Status);
-            exit when Status /= OK;
-         end loop;
+         --  Take the snapshot once. Returning Slice inside the event loop
+         --  copies the complete container for every child, making validation
+         --  quadratic in the size of a wide container.
+         declare
+            Encoded : constant String := Slice (Buffer, Start, Used - Start);
+         begin
+            loop
+               pragma Loop_Invariant (Valid (P, Encoded'Length));
+               pragma
+                 Loop_Variant
+                   (Decreases => Encoded'Length - P.Pos, Decreases => P.Depth);
+               Next (Encoded, P, E, Status);
+               exit when Status /= OK;
+            end loop;
+         end;
          if Status = End_Stream then
             Status := OK;
          end if;

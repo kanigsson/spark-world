@@ -23,6 +23,23 @@ procedure Unit_Tests is
    Build  : Builders.State;
 begin
    Start ("ion units");
+   declare
+      Shifted : constant String (21 .. 31) :=
+        Version_Marker
+        & [Character'Val (16#e6#),
+           Character'Val (16#81#),
+           Character'Val (16#84#),
+           Character'Val (16#d3#),
+           Character'Val (16#84#),
+           Character'Val (16#81#),
+           'a'];
+   begin
+      Binary.Validate (Shifted, Status);
+      Check (Status = OK, "non-one-based annotated struct with a field");
+      Binary.Validate (Shifted (21 .. 30), Status);
+      Check (Status /= OK, "truncated non-one-based container");
+      Status := OK;
+   end;
    Buffers.Append (Buffer, Used, "abc", Status);
    Check (Used = 3 and Buffer (11 .. 13) = "abc", "non-one-based append");
    Buffers.Append (Buffer, Used, String'(1 .. 100 => 'x'), Status);
