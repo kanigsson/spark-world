@@ -1,3 +1,4 @@
+with Stream_Types;
 with Command_Protocol;
 with Unicode_Text.UTF_8;
 
@@ -93,6 +94,44 @@ is
       end if;
       Close (Buffer, P, Status);
    end Close_Node;
+   procedure Signature
+     (Metadata, Tree : Boolean;
+      A              : in out Stream_Types.Arena;
+      S              : out Stream_Types.Scheme;
+      Status         : in out Status_Type)
+   is
+      use Stream_Types;
+      Path, Entry_Record, Value, Alias : Type_ID;
+   begin
+      New_Type (A, Record_Type, Path, Status);
+      New_Type (A, Blob_Type, Value, Status);
+      Add_Field (A, Path, "raw", Value, Status);
+      New_Type (A, String_Type, Value, Status);
+      Add_Field (A, Path, "text", Value, Status, Optional);
+      New_Type (A, Record_Type, Entry_Record, Status);
+      Add_Field (A, Entry_Record, "path", Path, Status);
+      New_Type (A, Symbol_Type, Value, Status);
+      Add_Field (A, Entry_Record, "kind", Value, Status);
+      if Metadata then
+         New_Type (A, Int_Type, Value, Status);
+         Add_Field (A, Entry_Record, "size", Value, Status, Optional);
+      end if;
+      S := (Input => 0, Output => Entry_Record);
+      if Tree then
+         New_Type
+           (A,
+            Named_Type,
+            Alias,
+            Status,
+            Child => Entry_Record,
+            Name  => Record_Name (Metadata, True));
+         New_Type (A, List_Type, Value, Status, Child => Alias);
+         Add_Field (A, Entry_Record, "children", Value, Status, Optional);
+         New_Type (A, Bool_Type, Value, Status);
+         Add_Field (A, Entry_Record, "complete", Value, Status, Optional);
+         S.Output := Alias;
+      end if;
+   end Signature;
    procedure Describe
      (Metadata, Tree : Boolean;
       Buffer         : in out String;
@@ -100,8 +139,12 @@ is
       Status         : in out Status_Type)
    is
       use Command_Protocol;
+      Types : Stream_Types.Arena;
+      Sig   : Stream_Types.Scheme;
    begin
-      Begin_Contract ("files", False, False, True, Buffer, P, Status);
+      Signature (Metadata, Tree, Types, Sig, Status);
+      Begin_Typed_Contract
+        ("files", False, False, True, Types, Sig, Buffer, P, Status);
       Begin_Type ("filesystem_path_v1", "struct", Buffer, P, Status);
       Begin_Fields (Buffer, P, Status);
       Field ("raw", "blob", Buffer, P, Status);

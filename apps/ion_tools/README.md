@@ -1,0 +1,74 @@
+# Ion manipulation tools
+
+Small streaming programs share one expression and type engine:
+`require`, `where`, `project`, `map`, `fold`, and `ion-check`.
+The [type-system and protocol specification](../../docs/ION_TYPES.md) is the
+cross-project reference. It records the implemented syntax and finite limits.
+
+Build the clients, then put their binaries on the command search path:
+
+```sh
+make build
+make -C ../../apps/files build
+make -C ../../apps/display build
+export PATH="$PWD/bin:$PWD/../../apps/files/bin:$PWD/../../apps/display/bin:$PATH"
+```
+
+These commands are not installed automatically. In particular, the local
+`fold` name also names an existing text-formatting utility on many systems.
+Use this project's bin path explicitly when selecting the Ion command.
+
+```sh
+files --metadata . | require size | where 'size > 1048576' | project path,size | display
+files --metadata . | require size | map '{path:path, bytes:size + 1}' | display
+files --metadata . | require size | fold --init '{bytes:0,count:0}' \
+  '{bytes:acc.bytes + size,count:acc.count + 1}' | display
+```
+
+`require` discards missing fields but keeps present nulls. `project` preserves
+optional fields by omitting them when absent and creates unannotated records.
+`where --not` provides rejection. Filters and copied values preserve original
+annotations, raw bytes and numeric precision. New records and lists are built
+from expressions. Arithmetic is checked signed 64-bit; integer comparison is
+arbitrary precision. Exceeding a working limit is an error, never truncation.
+
+Use `--help | display` for structured usage and `--type EXPR | display` for a
+quantified signature. `fold` also needs `--init INIT` for type discovery.
+Neither mode reads stdin. `display --ion` inspects the underlying Ion values.
+
+```sh
+ion-check files --metadata . :: require size :: where 'size > 1048576' :: display
+ion-check --run files --metadata . :: require size :: project path,size :: display
+```
+
+Checking alone emits a structured result with the composed scheme. `--run`
+checks every stage before executing any normal command. It preserves shell
+pipeline failure status through Bash pipefail. `ion-check --type --run ...`
+describes the composed pipeline without running it. An optional size cannot
+satisfy a required integer comparison until a stage establishes presence.
+
+The typed profile rejects duplicate field-name text recursively. Each value is
+indexed and checked before evaluation. Input/output and accumulator buffers
+are bounded to 16 MiB, with at most 8,192 indexed nodes. Empty input emits no
+values for filters/mapping and emits the initializer once for folding. Errors
+produce failure status and escaped stderr; completed earlier values remain
+valid. Process I/O, allocation, argument parsing and spawning are ordinary Ada.
+
+src/ contains the SPARK parser, inference adapter and evaluator. Silver covers
+runtime safety, initialization, data flow and termination. Semantic tests and
+independent Ion decoding check behavior; logical type-system soundness is a
+separate assurance obligation.
+
+```sh
+make test
+make test-reference PYTHON=/path/to/reference/venv/bin/python
+make prove
+make flow
+make format-check
+```
+
+The reference target uses the same Amazon Ion Python dependency as
+[libs/ion](../../libs/ion/tests/requirements.txt). Unit and protocol tests cover
+row preservation, presence, type errors before execution, arbitrary precision,
+annotation preservation, nested duplicates, empty streams, accumulator contexts,
+arithmetic failures, argument quoting and output before EOF.

@@ -10,7 +10,7 @@ producing output. Keep malformed input, EOF and resource limits distinct.
 Never emit input strings as terminal escape sequences. Text input is deferred.
 
 Use make build, test, prove and flow. Proof checks display_core.gpr, then
-delegates to libs/ion and libs/command_protocol. Help is text; --type emits the shared command_type_v1
+delegates to libs/ion and libs/command_protocol. Help is text; --type emits the shared command_type_v2
 contract with ISL 2.0 input types. Named files select file_input and unused stdin;
 introspection never opens the file. Validate an entire known value (including
 SIDs) before pretty output. Unknown/extended shapes fall back as a whole;

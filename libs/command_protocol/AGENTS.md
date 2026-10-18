@@ -1,8 +1,9 @@
 # command_protocol
 
-The shared command-description and discovery protocol used by files and display.
+The shared command-description and discovery protocol used by files, display and ion_tools.
 Option lookup and help consume the same descriptors. This library emits ISL 2.0
-schemas; it does not validate schemas or enforce shell pipeline compatibility.
+schemas and quantified v2 signatures. Inference and scheme semantics belong to
+libs/stream_types; checked execution belongs to apps/ion_tools.
 
 Pure SPARK with caller-owned buffers. Silver covers runtime safety, flow and
 termination. OS I/O and filesystem enumeration belong to the apps. Generic Ion

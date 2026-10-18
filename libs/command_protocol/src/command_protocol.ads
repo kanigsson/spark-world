@@ -1,4 +1,5 @@
 with Ion;
+with Stream_Types;
 with Ion.Builders;
 
 package Command_Protocol
@@ -20,6 +21,7 @@ is
       Summary      : Text;
       Default      : Boolean := False;
       Changes_Type : Boolean := False;
+      Value_Name   : Text;
    end record;
    type Option_Array is array (Positive range <>) of Option_Descriptor;
    --  Full long or single-letter short spelling, without option bundling.
@@ -55,6 +57,21 @@ is
       Buffer        : in out String;
       P             : in out Builders.State;
       Status        : in out Status_Type)
+   with
+     Global => null,
+     Always_Terminates,
+     Pre    =>
+       Buffer'Last < Positive'Last and then Builders.Valid (P, Buffer'Length),
+     Post   => Builders.Valid (P, Buffer'Length);
+   --  Version 2 adds a quantified scheme; concrete ISL remains alongside it.
+   procedure Begin_Typed_Contract
+     (Command                                   : String;
+      Consumes_Ion, Input_Is_File, Produces_Ion : Boolean;
+      Types                                     : Stream_Types.Arena;
+      Signature                                 : Stream_Types.Scheme;
+      Buffer                                    : in out String;
+      P                                         : in out Builders.State;
+      Status                                    : in out Status_Type)
    with
      Global => null,
      Always_Terminates,

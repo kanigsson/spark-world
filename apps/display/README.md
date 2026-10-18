@@ -10,7 +10,7 @@ bin/display --type | bin/display
 ```
 
 Without a filename, or with `-`, display reads stdin. `--help` prints plain-text
-help. `--type` emits the shared command_type_v1 envelope, including an ISL 2.0
+help. `--type` emits the shared command_type_v2 envelope, including a quantified scheme and an ISL 2.0
 schema for a document containing arbitrary Ion values. Its stdout description
 states text_utf8, since normal rendering is plain text. See the
 [command protocol](../../libs/command_protocol/README.md).

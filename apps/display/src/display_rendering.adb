@@ -97,28 +97,30 @@ is
       Multiple_F,
       Long_F,
       Short_F,
-      Changes_F);
+      Changes_F,
+      Value_Name_F);
    function Name (F : Field_ID) return String
    is (case F is
-         when Path_F      => "path",
-         when Raw_F       => "raw",
-         when Text_F      => "text",
-         when Kind_F      => "kind",
-         when Size_F      => "size",
-         when Children_F  => "children",
-         when Complete_F  => "complete",
-         when Command_F   => "command",
-         when Summary_F   => "summary",
-         when Usage_F     => "usage",
-         when Arguments_F => "arguments",
-         when Options_F   => "options",
-         when Examples_F  => "examples",
-         when Name_F      => "name",
-         when Default_F   => "default",
-         when Multiple_F  => "multiple",
-         when Long_F      => "long",
-         when Short_F     => "short",
-         when Changes_F   => "changes_type");
+         when Path_F       => "path",
+         when Raw_F        => "raw",
+         when Text_F       => "text",
+         when Kind_F       => "kind",
+         when Size_F       => "size",
+         when Children_F   => "children",
+         when Complete_F   => "complete",
+         when Command_F    => "command",
+         when Summary_F    => "summary",
+         when Usage_F      => "usage",
+         when Arguments_F  => "arguments",
+         when Options_F    => "options",
+         when Examples_F   => "examples",
+         when Name_F       => "name",
+         when Default_F    => "default",
+         when Multiple_F   => "multiple",
+         when Long_F       => "long",
+         when Short_F      => "short",
+         when Changes_F    => "changes_type",
+         when Value_Name_F => "value_name");
    type Mask is array (Field_ID) of Boolean;
    type Events is array (Field_ID) of Event;
    type Fields is record
@@ -516,10 +518,13 @@ is
                      [Name_F | Summary_F | Default_F | Multiple_F => True,
                       others                                      => False]
                    else
-                     [Long_F | Short_F | Summary_F | Default_F | Changes_F =>
-                        True,
-                      others                                               =>
-                        False]),
+                     [Long_F
+                      | Short_F
+                      | Summary_F
+                      | Default_F
+                      | Changes_F
+                      | Value_Name_F => True,
+                      others         => False]),
                   Item,
                   St);
                if not St
@@ -549,6 +554,10 @@ is
                      return;
                   end if;
                   Write (Item.Values (Long_F));
+                  if Item.Seen (Value_Name_F) then
+                     Append (Buffer, Used, " ", Status);
+                     Write (Item.Values (Value_Name_F));
+                  end if;
                   if Item.Seen (Short_F) then
                      Append (Buffer, Used, ", ", Status);
                      Write (Item.Values (Short_F));

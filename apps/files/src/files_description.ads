@@ -9,28 +9,37 @@ is
    Metadata_Option : constant := 4;
    Tree_Option     : constant := 5;
    Options         : constant Option_Array :=
-     [(T ("help"), 'h', T ("Emit structured help in Ion."), False, False),
+     [(T ("help"),
+       'h',
+       T ("Emit structured help in Ion."),
+       False,
+       False,
+       T ("")),
       (T ("type"),
        Character'Val (0),
        T ("Describe normal input/output types without filesystem access."),
        False,
-       False),
+       False,
+       T ("")),
       (T ("all"),
        'a',
        T ("Include hidden entries; omit the . and .. directory entries."),
        False,
-       False),
+       False,
+       T ("")),
       (T ("metadata"),
        Character'Val (0),
        T
          ("Include available regular-file sizes in bytes; changes the output type."),
        False,
-       True),
+       True,
+       T ("")),
       (T ("tree"),
        Character'Val (0),
        T ("Emit nested directory trees; changes the output type."),
        False,
-       True)];
+       True,
+       T (""))];
    Info            : constant Command_Descriptor :=
      (T ("files"),
       T ("List directory entries as a stream of structured Ion records."),

@@ -251,8 +251,8 @@ def reference(directory, oracle):
     for contract, data, annotation in [(default_contract, plain_data, "filesystem_entry_v1"),
                                        (metadata_contract, rich_data, "filesystem_entry_metadata_v1")]:
         signature, = values(contract)
-        CHECKS.ok([a.text for a in signature.ion_annotations] == ["command_type_v1"])
-        CHECKS.ok(signature["protocol_version"] == 1 and signature["stdin"]["mode"].text == "unused")
+        CHECKS.ok([a.text for a in signature.ion_annotations] == ["command_type_v2"])
+        CHECKS.ok(signature["protocol_version"] == 2 and signature["stdin"]["mode"].text == "unused")
         CHECKS.ok(signature["stdout"]["encoding"].text == "ion_binary_1_0")
         CHECKS.ok(signature["schemas"][0].text == "$ion_schema_2_0")
         rows = values(data)

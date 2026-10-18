@@ -1,3 +1,4 @@
+with Stream_Types;
 with Ada.Command_Line;
 with Ada.Exceptions;
 with Ada.Text_IO;
@@ -71,12 +72,19 @@ procedure Display is
       Build    : Ion.Builders.State;
       St       : Status_Type := OK;
       N        : Natural := 0;
+      Types    : Stream_Types.Arena;
+      Sig      : Stream_Types.Scheme;
    begin
-      Command_Protocol.Begin_Contract
+      if not Has_Input or else To_String (Input_Name) = "-" then
+         Stream_Types.New_Type (Types, Stream_Types.Any_Type, Sig.Input, St);
+      end if;
+      Command_Protocol.Begin_Typed_Contract
         ("display",
          True,
          Has_Input and then To_String (Input_Name) /= "-",
          False,
+         Types,
+         Sig,
          B,
          Build,
          St);

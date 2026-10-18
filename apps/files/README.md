@@ -68,8 +68,10 @@ entry is omitted. complete describes traversal; a failed optional size lookup
 still reports an error and omits size. The type schema describes recursive
 children and requires children/complete on directories only.
 
---help/-h emits structured command_help_v1 data. --type emits a command_type_v1
-contract with ISL 2.0 schemas for exactly the selected normal output mode.
+--help/-h emits structured command_help_v1 data. --type emits a command_type_v2
+contract with a structural type scheme and ISL 2.0 schemas for the selected
+normal output mode. See the [type-system specification](../../docs/ION_TYPES.md)
+for row and presence polymorphism.
 --all changes values but not the schema; --metadata and --tree change the
 schema. Their combination has its own node type.
 Introspection validates every argument and never accesses operands or stdin.

@@ -7,18 +7,25 @@ is
    Type_Option : constant := 2;
    Ion_Option  : constant := 3;
    Options     : constant Option_Array :=
-     [(T ("help"), 'h', T ("Show this help in plain text."), False, False),
+     [(T ("help"),
+       'h',
+       T ("Show this help in plain text."),
+       False,
+       False,
+       T ("")),
       (T ("type"),
        Character'Val (0),
        T
          ("Emit the normal input/output contract as binary Ion without reading input."),
        False,
-       False),
+       False,
+       T ("")),
       (T ("ion"),
        Character'Val (0),
        T ("Render every value as generic Ion text."),
        False,
-       False)];
+       False,
+       T (""))];
    Info        : constant Command_Descriptor :=
      (T ("display"),
       T

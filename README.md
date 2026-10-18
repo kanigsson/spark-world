@@ -12,6 +12,7 @@ at various stages of completion. A more or less complete list:
 - apps/inflate: A decompression tool
 - apps/brotli: A Brotli decompressor
 - apps/display: Render binary Amazon Ion streams as readable text
+- apps/ion_tools: Typed Ion filtering, projection, mapping, folding and pipeline checking
 - apps/files: List filesystem entries and nested trees as typed Amazon Ion records
 
 ## Libraries
@@ -22,9 +23,13 @@ at various stages of completion. A more or less complete list:
 - tui: TUI helpers
 - unicode_text: A unicode string library
 - ion: Binary Amazon Ion 1.0 codec and text writer, with SPARK Silver proofs
-- command_protocol: Shared structured help and Ion Schema command contracts
+- command_protocol: Shared structured help and quantified Ion command contracts
+- stream_types: Bounded row/presence-polymorphic types and scheme unification
 
 ## Experiments
 
 - BWT: implementation and complete proof of Burrows-Wheeler transform, including
        bijective form.
+
+The structured-shell ecosystem and its type system are documented in
+[docs/ION_TYPES.md](docs/ION_TYPES.md).

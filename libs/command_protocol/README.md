@@ -1,61 +1,69 @@
 # command_protocol
 
-The shared discovery protocol for [files](../../apps/files) and
-[display](../../apps/display). The library encodes command descriptions and
+The shared discovery protocol for [files](../../apps/files),
+[display](../../apps/display), and the [manipulation commands](../../apps/ion_tools).
+It encodes help, quantified type schemes and optional
 [Ion Schema Language 2.0](https://amazon-ion.github.io/ion-schema/docs/isl-2-0/spec)
-contracts. It is pure SPARK, with caller-owned buffers and Silver proofs of
-runtime safety, initialization/data flow and termination. Generic value writing
-belongs to [ion](../../libs/ion); OS I/O belongs to the apps.
+validation schemas. The [ecosystem specification](../../docs/ION_TYPES.md)
+defines the type calculus and wire vocabulary.
 
-The two apps are the library's clients from its introduction. Command-specific
-descriptors and schemas stay in each app. Find and Help use the same option
-descriptors, including spellings, defaults and whether an option changes the
-normal output type.
+The library is pure SPARK with caller-owned buffers. Silver covers runtime
+safety, initialization/data flow and termination. Generic value writing belongs
+to [ion](../../libs/ion), inference and schemes to
+[stream_types](../../libs/stream_types), and OS I/O to the apps.
+Command-specific descriptors and schemas stay in each app. Find and Help use
+the same option descriptors, including spellings, defaults and whether an
+option changes the normal output type.
 
 ## Type discovery
 
---type emits one binary Ion record, annotated command_type_v1. It describes
-normal execution under the other supplied arguments, including argument-driven
-type changes. It does not describe introspection's own output.
+`--type` emits one binary Ion `command_type_v2` record describing normal
+execution under the supplied arguments. Discovery validates arguments without
+accessing filesystem inputs or stdin.
 
 ```ion
-command_type_v1::{
-  protocol_version: 1,
+command_type_v2::{
+  protocol_version: 2,
   command: "files",
   stdin: {mode: unused},
-  stdout: {encoding: ion_binary_1_0, type: output},
-  schemas: [
-    $ion_schema_2_0,
-    // ... type definitions for filesystem entries ...
-    type::{name: output, type: document, element: filesystem_entry_v1}
-  ]
+  stdout: {encoding: ion_binary_1_0, scheme: output},
+  scheme: type_scheme_v1::{
+    forall: [], aliases: [], stdin: unused,
+    stdout: stream::{element: record::{
+      fields: [{name:"path",value:record::{
+        fields:[{name:"raw",value:blob,presence:required},
+                {name:"text",value:string,presence:optional}],rest:closed},presence:required},
+        {name:"kind",value:symbol,presence:required}],rest:closed}}
+  },
+  schemas: [$ion_schema_2_0 /* optional concrete ISL definitions */]
 }
 ```
 
-schemas contains an entire ISL schema document as an Ion list. Extracting its
-elements in order yields a standalone schema, beginning with $ion_schema_2_0.
-The type symbols in stdin/stdout/file_input refer to named definitions there.
-ISL's document type describes a stream of zero or more top-level values; it is
-distinct from one enclosing Ion list. No network schema imports are needed.
+`stdin.scheme` and `stdout.scheme` refer to the corresponding sides of the
+quantified `scheme`, which is authoritative for composition. `stdin.mode` is
+`stream` or `unused`; stream transport is `ion_binary_1_0`. A text renderer has
+`stdout.encoding:text_utf8` and no Ion output scheme reference. A named display
+input sets stdin unused and adds `file_input` with an encoding and concrete
+ISL `type:input` reference. Every `--type` result, including display's, is Ion.
+Binary output stays stable on terminals.
 
-The stdin mode is stream with an encoding and type, or unused. display's
-stdout has encoding text_utf8, with no Ion-value type. Its default/- input has
-stdin mode stream; an explicit filename instead adds file_input with the Ion
-encoding and input type, and sets stdin to unused. All --type output, including
-display --type, remains Ion. Argument validation precedes discovery, and no
-filesystem input or stdin is accessed. Binary encoding stays stable on terminals.
+`schemas` contains a standalone ISL schema document as list elements, beginning
+with `$ion_schema_2_0`. Existing files/display schemas describe concrete streams
+using ISL's document type. A polymorphic command may provide only the marker:
+ISL has no quantification over shared input/output type variables. The original
+`Begin_Contract` v1 encoder remains available, but `ion-check` requires v2.
 
-The protocol advertises shapes; it does not impose a general schema validator
-inside the commands or add pipeline checking to the user's shell. Transport
-resource limits and unsupported shared catalogs retain their normal error
-behavior. Closed record fields and exact version annotations make changes to
-those record shapes explicit protocol-version decisions.
+The protocol advertises contracts; arbitrary external programs must honor them.
+`ion-check` validates schemes and transport declarations before composition.
+There is no general ISL validator inside the commands. Resource limits and
+unsupported shared catalogs retain their normal error behavior.
 
 ## Help discovery
 
 --help emits command_help_v1 with command, summary, usage, arguments, options
 and examples. Every option contains its long spelling, optional short spelling,
-summary, default boolean and changes_type boolean. Argument descriptors include
+summary, default boolean and changes_type boolean. Options taking a value also
+include `value_name`, rendered after the option spelling by display. Argument descriptors include
 their name, summary, default and whether multiple operands are accepted.
 The help envelope shape is fixed by protocol version 1; --type describes the
 normal operation rather than this help envelope.
@@ -76,10 +84,6 @@ make test
 The proof target uses the pinned prover and externally built SPARKlib, leaving
 dependencies to their own proof targets. make test runs both clients' integration
 tests. No general ISL validator is shipped with this library.
-
-Validated on 2026-10-18: all 109 checks in this library's sources proved with
-no assumptions or justifications; the scoped aggregate reported 3,290 proved
-checks. The flow target passed.
 
 For independent conformance tests, install
 [Amazon Ion Python](../../libs/ion/tests/requirements.txt) in a venv. The optional

@@ -1,3 +1,5 @@
+with Stream_Types.Wire;
+
 package body Command_Protocol
   with SPARK_Mode
 is
@@ -54,6 +56,10 @@ is
             String_Value (Buffer, P, "-" & Item.Short_Name, Status, "short");
          end if;
          String_Value (Buffer, P, Image (Item.Summary), Status, "summary");
+         if Item.Value_Name.Length /= 0 then
+            String_Value
+              (Buffer, P, Image (Item.Value_Name), Status, "value_name");
+         end if;
          Boolean_Value (Buffer, P, Item.Default, Status, "default");
          Boolean_Value (Buffer, P, Item.Changes_Type, Status, "changes_type");
          Close (Buffer, P, Status);
@@ -68,17 +74,30 @@ is
       Close (Buffer, P, Status);
    end Help;
 
-   procedure Begin_Contract
+   procedure Begin_Envelope
      (Command       : String;
       Consumes_Ion  : Boolean;
       Input_Is_File : Boolean;
       Produces_Ion  : Boolean;
       Buffer        : in out String;
       P             : in out State;
-      Status        : in out Status_Type) is
+      Status        : in out Status_Type;
+      Version       : Positive)
+   with
+     Pre  =>
+       Buffer'Last < Positive'Last
+       and then Ion.Builders.Valid (P, Buffer'Length),
+     Post => Ion.Builders.Valid (P, Buffer'Length)
+   is
    begin
-      Open (Buffer, P, Struct_Kind, Status, Annotation_1 => "command_type_v1");
-      Unsigned_Value (Buffer, P, 1, Status, "protocol_version");
+      Open
+        (Buffer,
+         P,
+         Struct_Kind,
+         Status,
+         Annotation_1 =>
+           (if Version = 1 then "command_type_v1" else "command_type_v2"));
+      Unsigned_Value (Buffer, P, Word (Version), Status, "protocol_version");
       String_Value (Buffer, P, Command, Status, "command");
       Open (Buffer, P, Struct_Kind, Status, "stdin");
       Symbol_Value
@@ -89,7 +108,12 @@ is
          "mode");
       if Consumes_Ion and not Input_Is_File then
          Symbol_Value (Buffer, P, "ion_binary_1_0", Status, "encoding");
-         Symbol_Value (Buffer, P, "input", Status, "type");
+         Symbol_Value
+           (Buffer,
+            P,
+            "input",
+            Status,
+            (if Version = 1 then "type" else "scheme"));
       end if;
       Close (Buffer, P, Status);
       if Consumes_Ion and Input_Is_File then
@@ -106,12 +130,56 @@ is
          Status,
          "encoding");
       if Produces_Ion then
-         Symbol_Value (Buffer, P, "output", Status, "type");
+         Symbol_Value
+           (Buffer,
+            P,
+            "output",
+            Status,
+            (if Version = 1 then "type" else "scheme"));
       end if;
       Close (Buffer, P, Status);
+   end Begin_Envelope;
+   procedure Begin_Contract
+     (Command                                   : String;
+      Consumes_Ion, Input_Is_File, Produces_Ion : Boolean;
+      Buffer                                    : in out String;
+      P                                         : in out State;
+      Status                                    : in out Status_Type) is
+   begin
+      Begin_Envelope
+        (Command,
+         Consumes_Ion,
+         Input_Is_File,
+         Produces_Ion,
+         Buffer,
+         P,
+         Status,
+         1);
       Open (Buffer, P, List_Kind, Status, "schemas");
       Symbol_Value (Buffer, P, "$ion_schema_2_0", Status);
    end Begin_Contract;
+   procedure Begin_Typed_Contract
+     (Command                                   : String;
+      Consumes_Ion, Input_Is_File, Produces_Ion : Boolean;
+      Types                                     : Stream_Types.Arena;
+      Signature                                 : Stream_Types.Scheme;
+      Buffer                                    : in out String;
+      P                                         : in out State;
+      Status                                    : in out Status_Type) is
+   begin
+      Begin_Envelope
+        (Command,
+         Consumes_Ion,
+         Input_Is_File,
+         Produces_Ion,
+         Buffer,
+         P,
+         Status,
+         2);
+      Stream_Types.Wire.Encode (Types, Signature, Buffer, P, Status);
+      Open (Buffer, P, List_Kind, Status, "schemas");
+      Symbol_Value (Buffer, P, "$ion_schema_2_0", Status);
+   end Begin_Typed_Contract;
    procedure End_Contract
      (Buffer : in out String; P : in out State; Status : in out Status_Type) is
    begin

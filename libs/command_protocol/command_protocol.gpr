@@ -1,4 +1,5 @@
 with "../../libs/ion/ion.gpr";
+with "../../libs/stream_types/stream_types.gpr";
 
 library project Command_Protocol is
    for Library_Name use "command_protocol";
