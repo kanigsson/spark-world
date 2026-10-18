@@ -62,6 +62,7 @@ def basic():
     CHECKS.ok(run(b"", "--help", "--type").returncode != 0)
     CHECKS.ok(run(b"", "--type", "/nonexistent/ion/input").returncode == 0)
     CHECKS.ok(run(b"", "--type", "-").stdout == run(b"", "--type").stdout)
+    CHECKS.ok(run(b"", "--ion", "--type").stdout == run(b"", "--type").stdout)
     CHECKS.ok(run(b"", "/nonexistent/ion/input").returncode != 0)
     contract = run(b"", "--type")
     CHECKS.ok(contract.returncode == 0 and contract.stdout.startswith(BVM))
@@ -100,6 +101,69 @@ def basic():
             p.kill(); p.wait()
 
 
+def presentation_reference():
+    from amazon.ion import simpleion
+    def binary(text):
+        return simpleion.dumps(simpleion.loads(text, single_value=False), sequence_as_stream=True)
+    def same(text):
+        data = binary(text)
+        result = run(data)
+        generic = run(data, "--ion")
+        CHECKS.ok(result.returncode == 0 and result.stdout == generic.stdout, result)
+    for text in [
+        'unknown::{path:{raw:{{YQ==}}},kind:file}',
+        'extra::filesystem_entry_v1::{path:{raw:{{YQ==}}},kind:file}',
+        'filesystem_entry_v1::{path:{raw:{{YQ==}}},kind:file,extra:true}',
+        'filesystem_entry_v1::{path:{raw:{{YQ==}},text:"different"},kind:file}',
+        'filesystem_entry_v1::{path:{raw:{{YQ==}}},kind:file,kind:file}',
+        'filesystem_entry_v1::{path:{raw:{{YQ==}}},kind:weird}',
+        'filesystem_tree_v1::{path:{raw:{{Lg==}}},kind:directory,children:[]}',
+        'filesystem_tree_v1::{path:{raw:{{Lg==}}},kind:directory,children:[unknown::{}],complete:true}',
+        'command_help_v1::{usage:"oops"}',
+    ]:
+        same(text)
+    # Struct field order is not significant; a child list may precede the path.
+    source = ('filesystem_tree_v1::{children:['
+              'filesystem_tree_v1::{kind:file,path:{raw:{{YQ==}}}}],'
+              'complete:false,kind:directory,path:{raw:{{Lg==}}}} 123')
+    result = run(binary(source))
+    CHECKS.ok(result.returncode == 0 and result.stdout == b'[directory] "." [incomplete]\n`-- [file] "a"\n123\n', result)
+    result = run(binary('filesystem_entry_v1::{kind:file,path:{raw:{{G/8K}}}}'))
+    CHECKS.ok(result.returncode == 0 and result.stdout == b'[file] "\\x1b\\xff\\x0a"\n', result)
+    # Whole-value validation precedes pretty output, even on a shape that could
+    # otherwise hide malformed nested values or an invalid symbol identifier.
+    data = binary('filesystem_tree_v1::{path:{raw:{{Lg==}}},kind:directory,children:[],complete:true}')
+    CHECKS.ok(run(data[:-1]).returncode != 0 and run(data[:-1]).stdout == b"")
+    data = binary('filesystem_tree_v1::{path:{raw:{{Lg==}}},kind:directory,children:[filesystem_tree_v1::{path:{raw:{{YQ==}}},kind:file}],complete:true}')
+    # The final one-byte symbol is the child's kind. Change its SID to one
+    # outside the local table without damaging the enclosing lengths.
+    index = data.rfind(b"\x71")
+    CHECKS.ok(index >= 0)
+    corrupted = data[:index + 1] + b"\xff" + data[index + 2:]
+    result = run(corrupted)
+    CHECKS.ok(result.returncode != 0 and result.stdout == b"" and b"INVALID_DATA" in result.stderr, result)
+    # Complete specialized values must appear before the producer closes.
+    data = binary('filesystem_entry_v1::{path:{raw:{{YQ==}}},kind:file}')
+    p = subprocess.Popen([EXE], stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+    try:
+        for byte in data:
+            p.stdin.write(bytes([byte])); p.stdin.flush()
+        with selectors.DefaultSelector() as selector:
+            selector.register(p.stdout, selectors.EVENT_READ)
+            CHECKS.ok(bool(selector.select(timeout=3)), "specialized display waited for EOF")
+        CHECKS.ok(p.stdout.read(11) == b'[file] "a"\n')
+        p.stdin.close()
+        CHECKS.ok(p.wait(timeout=3) == 0)
+    finally:
+        if p.poll() is None:
+            p.kill(); p.wait()
+    # Help prose also escapes terminal controls and bidirectional Unicode.
+    text = ('command_help_v1::{command:"x",summary:"safe\\x1b\\u202e",usage:"x",'
+            'arguments:[],options:[],examples:[]}')
+    result = run(binary(text))
+    CHECKS.ok(result.returncode == 0 and b"\x1b" not in result.stdout and b"\xe2\x80\xae" not in result.stdout, result)
+    CHECKS.ok(b"\\x1b" in result.stdout)
+
 def reference(corpus):
     from amazon.ion import simpleion
     from amazon.ion.equivalence import ion_equals
@@ -118,7 +182,7 @@ def reference(corpus):
 
     def compare(binary):
         expected = loads(binary)
-        result = run(binary)
+        result = run(binary, "--ion")
         CHECKS.ok(result.returncode == 0, result.stderr)
         actual = loads(result.stdout)
         CHECKS.ok(ion_equals(expected, actual), (expected, actual, result.stdout))
@@ -161,5 +225,6 @@ if __name__ == "__main__":
     args = parser.parse_args()
     basic()
     if args.reference:
+        presentation_reference()
         reference(args.corpus)
     CHECKS.passed("display checks" + (" including independent reference" if args.reference else ""))

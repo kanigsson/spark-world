@@ -1,11 +1,12 @@
 # files
 
-List direct directory children as a stream of binary Amazon Ion records:
+List filesystem entries or nested trees as binary Amazon Ion:
 
 ```sh
 make build
 make -C ../../apps/display build
 bin/files --metadata . | ../../apps/display/bin/display
+bin/files --tree --metadata . | ../../apps/display/bin/display
 bin/files --help | ../../apps/display/bin/display
 bin/files --metadata --type | ../../apps/display/bin/display
 ```
@@ -14,7 +15,8 @@ No operands means `.`. A directory operand lists its direct children; a file,
 symlink or special-file operand reports that entry itself. Directory entries are
 sorted by raw name bytes. Multiple operands keep their supplied order. Paths
 retain operand spelling: listing `.` produces `./name`; an explicit `name`
-operand produces `name`. Traversal is flat in this milestone; --tree is deferred.
+operand produces `name`. The default listing stays flat; --tree includes each
+operand as a nested root.
 
 Symlinks, including dangling links and links to directories, are reported without
 descending. By default hidden directory children are omitted. --all/-a includes
@@ -41,9 +43,35 @@ does not open file contents. Directories, symlinks and special files omit size.
 If size lookup fails, the field is absent and the command reports an error.
 Results are observations of a changing filesystem, not a consistent snapshot.
 
+--tree emits filesystem_tree_v1 nodes, or filesystem_tree_metadata_v1 with
+--metadata. Every node carries the same path/kind fields as a flat entry.
+Directories also carry children (a list of nodes of the same type) and complete
+(a boolean). Leaves have neither field. Each directory sorts its children by
+raw name bytes; an empty directory has children:[] and complete:true.
+Symlinks remain leaves, including a link back to an ancestor.
+
+```ion
+filesystem_tree_v1::{
+  path: {raw: {{Lg==}}, text: "."}, kind: directory,
+  children: [
+    filesystem_tree_v1::{
+      path: {raw: {{Li9h}}, text: "./a"}, kind: file
+    }
+  ],
+  complete: true
+}
+```
+
+A read/inspection error or traversal limit makes affected directories and their
+ancestors complete:false, with a diagnostic and nonzero exit status. A missing
+entry is omitted. complete describes traversal; a failed optional size lookup
+still reports an error and omits size. The type schema describes recursive
+children and requires children/complete on directories only.
+
 --help/-h emits structured command_help_v1 data. --type emits a command_type_v1
 contract with ISL 2.0 schemas for exactly the selected normal output mode.
---all changes values but not the schema; --metadata changes the schema.
+--all changes values but not the schema; --metadata and --tree change the
+schema. Their combination has its own node type.
 Introspection validates every argument and never accesses operands or stdin.
 --help and --type are mutually exclusive. See the
 [shared protocol](../../libs/command_protocol/README.md) for the wire format.
@@ -53,8 +81,16 @@ Failures set a nonzero exit status while processing continues with other entries
 or operands where possible. Even an empty successful listing is a valid binary
 Ion stream. Directory sorting buffers at most 1,000,000 names; directory names
 use a 4 KiB read buffer and a full buffer is rejected to prevent truncation.
-Each encoded record and its symbol table have a 64 KiB output buffer. Resource
-limits are errors, never silent truncation.
+Flat records and symbol tables have 64 KiB output buffers. Tree output buffers
+one operand at a time, since binary Ion container lengths precede their contents.
+Each tree is limited to 16 MiB, 100,000 discovered nodes and 48 levels including
+its root. Pending sibling names share the same node budget as visited entries.
+At the depth limit a directory is emitted with empty children and complete:false.
+If a directory's names exceed the remaining node budget, its children are empty
+and incomplete; already buffered siblings continue.
+If encoding exceeds the byte budget, the entire operand's tree is omitted; later
+operands continue. No partial encoded value reaches stdout. Resource limits
+always produce diagnostics and failure status.
 
 src/ contains the SPARK Silver record/schema encoder and option descriptors.
 cli/ contains ordinary Ada for filesystem access, sorting, argument parsing and
@@ -62,9 +98,9 @@ I/O. Proof covers runtime safety, initialization/data flow and termination of
 the core, while integration/reference tests check filesystem and protocol
 behavior. The shared dependencies have separate proof targets.
 
-Validated on 2026-10-18: all 57 checks in this app's SPARK sources proved with
-no assumptions or justifications; the scoped aggregate reported 3,353 proved
-checks. The flow target passed.
+The proof target checks only this app's SPARK sources and uses installed
+SPARKlib contracts. Filesystem traversal, including its bounded recursion,
+is outside the Silver claim.
 
 ```sh
 make test
@@ -79,3 +115,7 @@ independent Ion decoding, then use make test-reference PYTHON=/path/to/python.
 Set ION_SCHEMA_ORACLE to the
 [official-schema test helper](../../libs/command_protocol/README.md) to validate
 whole output streams against their advertised types, including negative cases.
+
+Run `python3 tests/test_files.py --limits` after building to exercise the real
+node, encoded-tree and display-output limits; it creates over 100,000 temporary
+files. The normal suite includes depth and directory-permission failures.

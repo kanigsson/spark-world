@@ -1,9 +1,10 @@
 # display
 
-Render an Amazon Ion binary 1.0 stream as escaped, indented Ion text:
+Render Amazon Ion binary 1.0 with readable filesystem and help views:
 
 ```sh
 bin/display data.ion
+bin/display --ion data.ion
 producer | bin/display
 bin/display --type | bin/display
 ```
@@ -21,28 +22,51 @@ filename, the contract reports file_input and unused stdin; an omitted filename
 or - reports Ion input from stdin. Thus argument-dependent type discovery also
 accounts for the input source. No filesystem observation is needed to describe it.
 
-The renderer handles all supported Ion value kinds, mixed streams and
-unfamiliar annotations. Struct fields, repeated names, annotations and numeric
-precision survive rendering. Controls are escaped, so input data cannot inject
-terminal escape sequences. Non-ASCII text is escaped too. Output is readable
-Ion, not a table or a filesystem-specific view; specialized renderers come later.
-Ion text input is not yet supported.
+Default rendering recognizes exactly these versioned top-level shapes:
+
+- filesystem_entry_v1 and filesystem_entry_metadata_v1: one row per entry,
+  with kind, quoted path and available size in bytes.
+- filesystem_tree_v1 and filesystem_tree_metadata_v1: an ASCII tree, showing
+  the operand path at the root and basenames below it. Incomplete directories
+  carry an explicit [incomplete] marker.
+- command_help_v1: usage, summary, arguments, options and examples.
+
+```text
+[directory] "."
+|-- [directory] "src"
+|   `-- [file] "main.adb"  123 B
+`-- [symlink] "link"
+```
+
+Unknown annotations, extensions, duplicate fields or incompatible shapes fall
+back to escaped, indented Ion text for the complete value. Struct field order
+is not significant. Mixed streams can combine all views and arbitrary Ion.
+--ion forces generic Ion text for every value, preserving fields, repeated
+names, annotations and numeric precision. Use it for inspection or round trips.
+Raw filename bytes are authoritative in filesystem views. Paths are quoted;
+controls, non-ASCII bytes and help prose controls are escaped, so input cannot
+inject terminal escape sequences. Ion text input is not yet supported.
 
 Values appear before stdin closes. The adapter buffers one top-level value at
-a time, with a 16 MiB limit per encoding and a 1 MiB limit per rendered event.
-The stream can contain arbitrarily many values. These are explicit resource
-limits, in addition to the [codec limits](../../libs/ion/README.md).
+a time, with a 16 MiB limit per encoding. Specialized views are fully validated
+and rendered before any text for that value is sent, with a 1 MiB output limit.
+Generic Ion rendering retains its 1 MiB per-event limit and can produce more
+than 1 MiB for a large container. The stream can contain arbitrarily many values.
+These limits supplement the [codec limits](../../libs/ion/README.md).
 
 Errors go to stderr and produce a nonzero exit status. Already rendered values
 remain on stdout; a rendering error may leave a partial final value. An external
 shared symbol table requiring a catalog produces MISSING_SYMBOL_TABLE. File
-I/O, allocation and argument parsing are ordinary Ada; the parser and renderer
-are in the SPARK Silver proof boundary of libs/ion.
+I/O, allocation and argument parsing are ordinary Ada; the generic parser and
+renderer are in libs/ion. The app's src/ contains the pure
+SPARK specialized renderer and command descriptors; cli/ owns the OS adapter.
+Silver proves runtime safety, initialization/data flow and termination; it
+does not prove presentation fidelity or filesystem behavior.
 
 ```sh
 make build
 make test
-make prove       # delegates to libs/ion and libs/command_protocol
+make prove       # proves this core, then libs/ion and libs/command_protocol
 make flow
 make format-check
 ```

@@ -7,6 +7,7 @@ is
    Type_Option     : constant := 2;
    All_Option      : constant := 3;
    Metadata_Option : constant := 4;
+   Tree_Option     : constant := 5;
    Options         : constant Option_Array :=
      [(T ("help"), 'h', T ("Emit structured help in Ion."), False, False),
       (T ("type"),
@@ -24,19 +25,26 @@ is
        T
          ("Include available regular-file sizes in bytes; changes the output type."),
        False,
+       True),
+      (T ("tree"),
+       Character'Val (0),
+       T ("Emit nested directory trees; changes the output type."),
+       False,
        True)];
    Info            : constant Command_Descriptor :=
      (T ("files"),
       T ("List directory entries as a stream of structured Ion records."),
-      T ("files [--all] [--metadata] [--help | --type] [--] [PATH ...]"),
+      T
+        ("files [--all] [--metadata] [--tree] [--help | --type] [--] [PATH ...]"),
       T ("PATH"),
       T
-        ("List a directory's direct children, or report a single non-directory entry."),
+        ("List a directory's children by default; --tree reports each operand and its descendants."),
       T ("."),
       True);
    Examples        : constant Text_Array :=
      [T ("files | display"),
       T ("files --metadata . | display"),
+      T ("files --tree . | display"),
       T ("files --help | display"),
       T ("files --metadata --type | display")];
 end Files_Description;

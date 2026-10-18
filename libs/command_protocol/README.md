@@ -61,9 +61,8 @@ The help envelope shape is fixed by protocol version 1; --type describes the
 normal operation rather than this help envelope.
 
 display --help is the plain-text presentation exception. Its text comes from
-the same descriptors used to recognize options. Structured help from files can
-already be read through display's generic renderer; specialized help rendering
-is deferred with the other presentation work.
+the same descriptors used to recognize options. Structured help from files is rendered as readable usage, arguments, options
+and examples by display. Use display --ion to inspect the original structure.
 
 ## Verification
 

@@ -3,7 +3,7 @@ with Ada.Exceptions;
 with Ada.Text_IO;
 with GNAT.OS_Lib;
 with Ion.Binary;
-with Ion.Buffers;
+with Display_Rendering;
 with Ion.Builders;
 with Ion.Symbols;
 with Command_Protocol;
@@ -62,9 +62,9 @@ procedure Display is
       Ada.Command_Line.Set_Exit_Status (Ada.Command_Line.Failure);
    end Fail;
 
-   Input_Name                        : Unbounded_String;
-   Has_Input                         : Boolean := False;
-   End_Options, Want_Help, Want_Type : Boolean := False;
+   Input_Name                                  : Unbounded_String;
+   Has_Input                                   : Boolean := False;
+   End_Options, Want_Help, Want_Type, Ion_Only : Boolean := False;
 
    procedure Type_Info is
       B, Table : String (1 .. 65_536) := [others => ' '];
@@ -122,6 +122,8 @@ begin
             Found := Command_Protocol.Find (Display_Description.Options, Arg);
             if Found = Display_Description.Help_Option then
                Want_Help := True;
+            elsif Found = Display_Description.Ion_Option then
+               Ion_Only := True;
             elsif Found = Display_Description.Type_Option then
                Want_Type := True;
             else
@@ -189,9 +191,46 @@ begin
          end if;
       end loop;
       exit when Used = 0;
-      loop
-         Reader.Next (Input (1 .. Used), P, E, Status);
-         exit when Status = End_Stream;
+      Reader.Next (Input (1 .. Used), P, E, Status);
+      if Status = OK
+        and then not Ion_Only
+        and then Display_Rendering.Recognized (E, P.Symbol_Table)
+      then
+         declare
+            Saved   : constant Reader.State := P;
+            Root    : constant Binary.Event := E;
+            Handled : Boolean;
+         begin
+            --  Validate the complete value, including every SID, before a
+            --  specialized renderer may hide its wire representation.
+            loop
+               Reader.Next (Input (1 .. Used), P, E, Status);
+               exit when Status /= OK;
+            end loop;
+            if Status /= End_Stream then
+               raise Input_Error with Status_Type'Image (Status);
+            end if;
+            Display_Rendering.Render
+              (Input (1 .. Used),
+               Root,
+               P.Symbol_Table,
+               Output.all,
+               Written,
+               Handled,
+               Status);
+            if Status /= OK then
+               raise Input_Error with Status_Type'Image (Status);
+            end if;
+            if Handled then
+               Send (Output (1 .. Written));
+               Status := End_Stream;
+            else
+               P := Saved;
+               E := Root;
+            end if;
+         end;
+      end if;
+      while Status /= End_Stream loop
          if Status /= OK then
             raise Input_Error with Status_Type'Image (Status);
          end if;
@@ -208,6 +247,7 @@ begin
             raise Input_Error with Status_Type'Image (Status);
          end if;
          Send (Output (1 .. Written));
+         Reader.Next (Input (1 .. Used), P, E, Status);
       end loop;
       if P.Position.Depth /= 0 then
          raise Input_Error with "truncated container";

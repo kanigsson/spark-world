@@ -30,6 +30,12 @@ procedure Files is
    Last_Symbol_Count    : Natural := 0;
    Status               : Status_Type := OK;
    Started              : Boolean := False;
+   Max_Tree_Depth       : constant := 48; -- Includes the operand root.
+   Max_Tree_Nodes       : constant := 100_000;
+   Max_Tree_Bytes       : constant := 16 * 1024 * 1024;
+   type Buffer_Access is access String;
+   Tree_Buffer          : Buffer_Access;
+   Node_Budget_Used     : Natural := 1;
    Broken_Pipe          : exception;
    Output_Error         : exception;
 
@@ -72,7 +78,7 @@ procedure Files is
          & ": "
          & Message);
    end Path_Error;
-   procedure Emit is
+   procedure Emit (Data : String) is
       N : Natural := 0;
    begin
       if Status = OK and P.Depth /= 0 then
@@ -95,15 +101,33 @@ procedure Files is
          Send (Table_Buffer (1 .. N));
          Last_Symbol_Count := P.Table.Count;
       end if;
-      Send (Buffer (1 .. P.Used));
+      Send (Data (Data'First .. Data'First + P.Used - 1));
    end Emit;
 
-   procedure Emit_Entry (Path : String) is
-      K     : Entry_Kind;
-      Size  : Word := 0;
-      Known : Boolean := False;
+   function Is_Link (Path : String) return Boolean is
+      Last : Natural := Path'Last;
    begin
-      if GNAT.OS_Lib.Is_Symbolic_Link (Path) then
+      if Path'Length = 0 then
+         return False;
+      end if;
+      --  A trailing separator must not turn a symlink operand into an
+      --  implicit request to follow it. Keep the original spelling on wire.
+      while Last > Path'First and then Path (Last) = '/' loop
+         Last := Last - 1;
+      end loop;
+      return GNAT.OS_Lib.Is_Symbolic_Link (Path (Path'First .. Last));
+   end Is_Link;
+
+   procedure Inspect
+     (Path         : String;
+      K            : out Entry_Kind;
+      Size         : out Word;
+      Known, Found : out Boolean) is
+   begin
+      Size := 0;
+      Known := False;
+      Found := True;
+      if Is_Link (Path) then
          K := Symlink;
       elsif GNAT.OS_Lib.Is_Directory (Path) then
          K := Directory;
@@ -112,6 +136,8 @@ procedure Files is
       elsif Ada.Directories.Exists (Path) then
          K := Special;
       else
+         K := Special;
+         Found := False;
          Path_Error (Path, "entry does not exist or cannot be accessed");
          return;
       end if;
@@ -124,62 +150,147 @@ procedure Files is
                Path_Error (Path, "cannot read file size");
          end;
       end if;
+   exception
+      when Ada.Directories.Name_Error | Ada.Directories.Use_Error =>
+         K := Special;
+         Found := False;
+         Path_Error (Path, "cannot inspect entry");
+   end Inspect;
+
+   procedure Emit_Entry (Path : String) is
+      K            : Entry_Kind;
+      Size         : Word;
+      Known, Found : Boolean;
+   begin
+      Inspect (Path, K, Size, Known, Found);
+      if not Found then
+         return;
+      end if;
       Builders.Clear (P);
       Status := OK;
       Files_Records.Encode
         (Path, K, Enabled (Metadata_Option), Known, Size, Buffer, P, Status);
-      Emit;
-   exception
-      when Ada.Directories.Name_Error | Ada.Directories.Use_Error =>
-         Path_Error (Path, "cannot inspect entry");
+      Emit (Buffer);
    end Emit_Entry;
 
-   procedure List (Path : String) is
+   function Join (Parent, Child : String) return String
+   is (Parent
+       & (if Parent'Length > 0 and then Parent (Parent'Last) = '/'
+          then ""
+          else "/")
+       & Child);
+
+   procedure Read_Children
+     (Path     : String;
+      Limit    : Natural;
+      Children : out Names.Vector;
+      Complete : out Boolean)
+   is
       use GNAT.Directory_Operations;
-      Dir      : Dir_Type;
-      Children : Names.Vector;
-      Name     : String (1 .. 4096);
-      Last     : Natural;
-      function Join (Child : String) return String
-      is (Path
-          & (if Path'Length > 0 and then Path (Path'Last) = '/'
-             then ""
-             else "/")
-          & Child);
+      Dir  : Dir_Type;
+      Name : String (1 .. 4096);
+      Last : Natural;
    begin
-      if GNAT.OS_Lib.Is_Symbolic_Link (Path)
-        or else not GNAT.OS_Lib.Is_Directory (Path)
-      then
-         Emit_Entry (Path);
-         return;
-      end if;
+      Complete := False;
       Open (Dir, Path);
       loop
          Read (Dir, Name, Last);
          exit when Last = 0;
-         if Last = Name'Length or Children.Length >= 1_000_000 then
+         if Last = Name'Length then
             Close (Dir);
-            Path_Error (Path, "RESOURCE_LIMIT: directory listing");
+            Children.Clear;
+            Path_Error (Path, "RESOURCE_LIMIT: directory name");
             return;
          end if;
          if Name (1 .. Last) /= "."
            and then Name (1 .. Last) /= ".."
            and then (Enabled (All_Option) or Name (1) /= '.')
          then
+            if Children.Length >= Ada.Containers.Count_Type (Limit) then
+               Close (Dir);
+               Children.Clear;
+               Path_Error (Path, "RESOURCE_LIMIT: directory listing");
+               return;
+            end if;
             Children.Append (Name (1 .. Last));
          end if;
       end loop;
       Close (Dir);
       Sort_Names.Sort (Children);
-      for Child of Children loop
-         Emit_Entry (Join (Child));
-      end loop;
+      Complete := True;
    exception
       when Directory_Error =>
          if Is_Open (Dir) then
             Close (Dir);
          end if;
+         Children.Clear;
          Path_Error (Path, "cannot read directory");
+   end Read_Children;
+
+   --  Bounded recursion belongs to the ordinary-Ada OS adapter. The pure
+   --  encoding operations it calls remain inside the Silver boundary.
+   procedure Tree_Entry
+     (Path : String; Depth : Positive; Complete : out Boolean)
+   is
+      K                            : Entry_Kind;
+      Size                         : Word;
+      Known, Found, Child_Complete : Boolean;
+      Children                     : Names.Vector;
+   begin
+      Complete := False;
+      Inspect (Path, K, Size, Known, Found);
+      if not Found then
+         return;
+      end if;
+      Files_Records.Open_Node
+        (Path,
+         K,
+         Enabled (Metadata_Option),
+         Known,
+         Size,
+         Tree_Buffer.all,
+         P,
+         Status);
+      Complete := True;
+      if K = Directory and Status = OK then
+         if Depth = Max_Tree_Depth then
+            Complete := False;
+            Path_Error (Path, "RESOURCE_LIMIT: tree depth");
+         else
+            --  Reserve all discovered names, including pending siblings in
+            --  ancestor frames. This bounds retained name storage as well
+            --  as the number of emitted nodes.
+            Read_Children
+              (Path, Max_Tree_Nodes - Node_Budget_Used, Children, Complete);
+            Node_Budget_Used := Node_Budget_Used + Natural (Children.Length);
+            for Child of Children loop
+               exit when Status /= OK;
+               Tree_Entry (Join (Path, Child), Depth + 1, Child_Complete);
+               Complete := Complete and Child_Complete;
+            end loop;
+         end if;
+      end if;
+      Files_Records.Close_Node (K, Complete, Tree_Buffer.all, P, Status);
+   end Tree_Entry;
+
+   procedure List (Path : String) is
+      Children : Names.Vector;
+      Complete : Boolean;
+   begin
+      if Enabled (Tree_Option) then
+         Builders.Clear (P);
+         Status := OK;
+         Node_Budget_Used := 1;
+         Tree_Entry (Path, 1, Complete);
+         Emit (Tree_Buffer.all);
+      elsif Is_Link (Path) or else not GNAT.OS_Lib.Is_Directory (Path) then
+         Emit_Entry (Path);
+      else
+         Read_Children (Path, 1_000_000, Children, Complete);
+         for Child of Children loop
+            Emit_Entry (Join (Path, Child));
+         end loop;
+      end if;
    end List;
 begin
    for J in Options'Range loop
@@ -212,11 +323,15 @@ begin
       return;
    elsif Enabled (Help_Option) then
       Command_Protocol.Help (Info, Options, Examples, Buffer, P, Status);
-      Emit;
+      Emit (Buffer);
    elsif Enabled (Type_Option) then
-      Files_Records.Describe (Enabled (Metadata_Option), Buffer, P, Status);
-      Emit;
+      Files_Records.Describe
+        (Enabled (Metadata_Option), Enabled (Tree_Option), Buffer, P, Status);
+      Emit (Buffer);
    else
+      if Enabled (Tree_Option) then
+         Tree_Buffer := new String'(1 .. Max_Tree_Bytes => ' ');
+      end if;
       Send (Version_Marker);
       Started := True;
       if Operands.Is_Empty then

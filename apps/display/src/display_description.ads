@@ -1,8 +1,11 @@
 with Command_Protocol; use Command_Protocol;
 
-package Display_Description is
+package Display_Description
+  with SPARK_Mode
+is
    Help_Option : constant := 1;
    Type_Option : constant := 2;
+   Ion_Option  : constant := 3;
    Options     : constant Option_Array :=
      [(T ("help"), 'h', T ("Show this help in plain text."), False, False),
       (T ("type"),
@@ -10,11 +13,17 @@ package Display_Description is
        T
          ("Emit the normal input/output contract as binary Ion without reading input."),
        False,
+       False),
+      (T ("ion"),
+       Character'Val (0),
+       T ("Render every value as generic Ion text."),
+       False,
        False)];
    Info        : constant Command_Descriptor :=
      (T ("display"),
-      T ("Render a binary Ion 1.0 stream as escaped, indented Ion text."),
-      T ("display [--help | --type] [--] [FILE|-]"),
+      T
+        ("Render binary Ion with file, tree and help views; other values use Ion text."),
+      T ("display [--ion] [--help | --type] [--] [FILE|-]"),
       T ("FILE"),
       T
         ("Read binary Ion from this file, or stdin when omitted or -. Text Ion input is deferred."),

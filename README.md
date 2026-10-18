@@ -12,7 +12,7 @@ at various stages of completion. A more or less complete list:
 - apps/inflate: A decompression tool
 - apps/brotli: A Brotli decompressor
 - apps/display: Render binary Amazon Ion streams as readable text
-- apps/files: List filesystem entries as typed Amazon Ion records
+- apps/files: List filesystem entries and nested trees as typed Amazon Ion records
 
 ## Libraries
 

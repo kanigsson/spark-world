@@ -2,3 +2,5 @@ obj/
 bin/
 local.mk
 tests/__pycache__/
+lib/
+proof/
