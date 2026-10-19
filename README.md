@@ -14,6 +14,7 @@ at various stages of completion. A more or less complete list:
 - apps/display: ion-display renders binary Amazon Ion streams as readable text
 - apps/ion_tools: ion-require, ion-where, ion-project, ion-map, ion-fold and ion-check
 - apps/files: ion-files lists filesystem entries and nested trees as typed Amazon Ion records
+- apps/system_info: ion-env and ion-proc emit typed environment and Linux process records
 
 ## Libraries
 

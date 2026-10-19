@@ -254,3 +254,26 @@ A failed transformation does not emit a fragment of its current output value.
 Previously emitted values remain valid Ion. Folding emits its final accumulator
 only after successful EOF. Process I/O, allocation and execution are ordinary
 Ada adapters outside the Silver boundary.
+
+### Environment and process sources
+
+[apps/system_info](../apps/system_info/README.md) adds two sources with unused
+stdin and complete concrete ISL schemas alongside their structural schemes:
+
+- `ion-env [NAME ...]` emits `{name:String,value:String}` records. `--raw`
+  changes both value types to Blob for byte-preserving Unix environments.
+- `ion-proc [PID ...]` emits Linux process records with required numeric fields
+  such as `pid`, `ppid` and `resident_bytes`, plus optional UTF-8 `name` and real
+  `uid`. `--args` adds optional argument records with required raw blobs and
+  optional UTF-8 text. Neither flag depends on reading input during discovery.
+
+```sh
+ion-check --run ion-env PATH :: ion-project name,value :: ion-display
+ion-check --run ion-proc :: ion-where 'resident_bytes > 104857600' :: ion-display
+ion-check ion-proc --args :: ion-require args :: ion-project pid,args :: ion-display
+```
+
+Process snapshots are observational and subject to exits, permission limits and
+PID reuse. `ion-require` establishes optional-field presence; it does not make
+an unavailable process attribute measurable. These sources preserve numeric
+counters and raw byte values rather than guessing types from presentation text.
