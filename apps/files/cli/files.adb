@@ -64,7 +64,8 @@ procedure Files is
    end Send;
    procedure Error (Message : String) is
    begin
-      Ada.Text_IO.Put_Line (Ada.Text_IO.Standard_Error, "files: " & Message);
+      Ada.Text_IO.Put_Line
+        (Ada.Text_IO.Standard_Error, "ion-files: " & Message);
       Ada.Command_Line.Set_Exit_Status (Ada.Command_Line.Failure);
    end Error;
    procedure Path_Error (Path, Message : String) is

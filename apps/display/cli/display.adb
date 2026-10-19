@@ -59,7 +59,8 @@ procedure Display is
 
    procedure Fail (Message : String) is
    begin
-      Ada.Text_IO.Put_Line (Ada.Text_IO.Standard_Error, "display: " & Message);
+      Ada.Text_IO.Put_Line
+        (Ada.Text_IO.Standard_Error, "ion-display: " & Message);
       Ada.Command_Line.Set_Exit_Status (Ada.Command_Line.Failure);
    end Fail;
 
@@ -79,7 +80,7 @@ procedure Display is
          Stream_Types.New_Type (Types, Stream_Types.Any_Type, Sig.Input, St);
       end if;
       Command_Protocol.Begin_Typed_Contract
-        ("display",
+        ("ion-display",
          True,
          Has_Input and then To_String (Input_Name) /= "-",
          False,

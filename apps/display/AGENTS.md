@@ -1,4 +1,4 @@
-# display
+# display (ion-display)
 
 Binary Ion 1.0 to file rows, nested trees, help and generic Ion text.
 The codec/generic renderer are in libs/ion; src/ holds this app's SPARK

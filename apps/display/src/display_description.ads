@@ -27,10 +27,10 @@ is
        False,
        T (""))];
    Info        : constant Command_Descriptor :=
-     (T ("display"),
+     (T ("ion-display"),
       T
         ("Render binary Ion with file, tree and help views; other values use Ion text."),
-      T ("display [--ion] [--help | --type] [--] [FILE|-]"),
+      T ("ion-display [--ion] [--help | --type] [--] [FILE|-]"),
       T ("FILE"),
       T
         ("Read binary Ion from this file, or stdin when omitted or -. Text Ion input is deferred."),

@@ -23,11 +23,11 @@ package body Ion_Tools_Main is
       use Command_Protocol;
       function Name return String
       is (case Mode is
-            when Require_Operation => "require",
-            when Where_Operation   => "where",
-            when Project_Operation => "project",
-            when Map_Operation     => "map",
-            when others            => "fold");
+            when Require_Operation => "ion-require",
+            when Where_Operation   => "ion-where",
+            when Project_Operation => "ion-project",
+            when Map_Operation     => "ion-map",
+            when others            => "ion-fold");
       Help_Descriptor                                                  :
         constant Option_Descriptor :=
           (T ("help"),
@@ -90,7 +90,7 @@ package body Ion_Tools_Main is
       Examples                                                         :
         constant Text_Array :=
           [T
-             ("files --metadata . | require size | where 'size > 1048576' | project path,size | display")];
+             ("ion-files --metadata . | ion-require size | ion-where 'size > 1048576' | ion-project path,size | ion-display")];
       Expr, Init                                                       :
         Unbounded_String;
       Expression_Given, Has_Init, Help, Type_Info, Invert, End_Options :
@@ -150,7 +150,7 @@ package body Ion_Tools_Main is
          end if;
          if Mode = Fold_Operation then
             if not Has_Init then
-               raise Ion_Tool_IO.IO_Error with "fold requires --init INIT";
+               raise Ion_Tool_IO.IO_Error with "ion-fold requires --init INIT";
             end if;
             Parser.Compile (To_String (Init), Map_Operation, Initial, St);
             for N in 1 .. Initial.Count loop
@@ -188,7 +188,7 @@ package body Ion_Tools_Main is
                  or J = Ada.Command_Line.Argument_Count
                then
                   raise Ion_Tool_IO.IO_Error
-                    with "--init expects one initializer for fold";
+                    with "--init expects one initializer for ion-fold";
                end if;
                J := J + 1;
                Init := To_Unbounded_String (Ada.Command_Line.Argument (J));
@@ -210,7 +210,7 @@ package body Ion_Tools_Main is
                   when 3      =>
                      if Mode /= Where_Operation then
                         raise Ion_Tool_IO.IO_Error
-                          with "--not is a where option";
+                          with "--not is an ion-where option";
                      end if;
                      Invert := True;
 

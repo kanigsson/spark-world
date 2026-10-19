@@ -1,15 +1,15 @@
-# display
+# ion-display
 
 Render Amazon Ion binary 1.0 with readable filesystem and help views:
 
 ```sh
-bin/display data.ion
-bin/display --ion data.ion
-producer | bin/display
-bin/display --type | bin/display
+bin/ion-display data.ion
+bin/ion-display --ion data.ion
+producer | bin/ion-display
+bin/ion-display --type | bin/ion-display
 ```
 
-Without a filename, or with `-`, display reads stdin. `--help` prints plain-text
+Without a filename, or with `-`, ion-display reads stdin. `--help` prints plain-text
 help. `--type` emits the shared command_type_v2 envelope, including a quantified scheme and an ISL 2.0
 schema for a document containing arbitrary Ion values. Its stdout description
 states text_utf8, since normal rendering is plain text. See the
@@ -75,7 +75,7 @@ Use a matching toolchain for the app and library; local choices go in the
 ignored local.mk. Tests cover the official binary fixtures, errors, limits,
 files, version resets and byte-fragmented pipe input. The pipe test verifies
 that a value appears while stdin remains open.
-[files' protocol tests](../../apps/files/tests/test_files.py) additionally check
+[ion-files' protocol tests](../../apps/files/tests/test_files.py) additionally check
 both tools' discovery behavior and validate their ISL with the independent oracle.
 
 For independent round-trip comparisons, install

@@ -1,7 +1,7 @@
 # command_protocol
 
-The shared discovery protocol for [files](../../apps/files),
-[display](../../apps/display), and the [manipulation commands](../../apps/ion_tools).
+The shared discovery protocol for [ion-files](../../apps/files),
+[ion-display](../../apps/display), and the [manipulation commands](../../apps/ion_tools).
 It encodes help, quantified type schemes and optional
 [Ion Schema Language 2.0](https://amazon-ion.github.io/ion-schema/docs/isl-2-0/spec)
 validation schemas. The [ecosystem specification](../../docs/ION_TYPES.md)
@@ -24,7 +24,7 @@ accessing filesystem inputs or stdin.
 ```ion
 command_type_v2::{
   protocol_version: 2,
-  command: "files",
+  command: "ion-files",
   stdin: {mode: unused},
   stdout: {encoding: ion_binary_1_0, scheme: output},
   scheme: type_scheme_v1::{
@@ -42,13 +42,13 @@ command_type_v2::{
 `stdin.scheme` and `stdout.scheme` refer to the corresponding sides of the
 quantified `scheme`, which is authoritative for composition. `stdin.mode` is
 `stream` or `unused`; stream transport is `ion_binary_1_0`. A text renderer has
-`stdout.encoding:text_utf8` and no Ion output scheme reference. A named display
+`stdout.encoding:text_utf8` and no Ion output scheme reference. A named ion-display
 input sets stdin unused and adds `file_input` with an encoding and concrete
-ISL `type:input` reference. Every `--type` result, including display's, is Ion.
+ISL `type:input` reference. Every `--type` result, including ion-display's, is Ion.
 Binary output stays stable on terminals.
 
 `schemas` contains a standalone ISL schema document as list elements, beginning
-with `$ion_schema_2_0`. Existing files/display schemas describe concrete streams
+with `$ion_schema_2_0`. Existing ion-files/ion-display schemas describe concrete streams
 using ISL's document type. A polymorphic command may provide only the marker:
 ISL has no quantification over shared input/output type variables. The original
 `Begin_Contract` v1 encoder remains available, but `ion-check` requires v2.
@@ -63,14 +63,14 @@ unsupported shared catalogs retain their normal error behavior.
 --help emits command_help_v1 with command, summary, usage, arguments, options
 and examples. Every option contains its long spelling, optional short spelling,
 summary, default boolean and changes_type boolean. Options taking a value also
-include `value_name`, rendered after the option spelling by display. Argument descriptors include
+include `value_name`, rendered after the option spelling by ion-display. Argument descriptors include
 their name, summary, default and whether multiple operands are accepted.
 The help envelope shape is fixed by protocol version 1; --type describes the
 normal operation rather than this help envelope.
 
-display --help is the plain-text presentation exception. Its text comes from
-the same descriptors used to recognize options. Structured help from files is rendered as readable usage, arguments, options
-and examples by display. Use display --ion to inspect the original structure.
+ion-display --help is the plain-text presentation exception. Its text comes from
+the same descriptors used to recognize options. Structured help from ion-files is rendered as readable usage, arguments, options
+and examples by ion-display. Use ion-display --ion to inspect the original structure.
 
 ## Verification
 
@@ -102,5 +102,5 @@ make test-reference PYTHON=/path/to/venv/bin/python \
 
 The reference suite checks flat/metadata output, empty documents, non-UTF-8
 paths, required/closed fields, duplicate fields, annotation mismatches, invalid
-kinds and negative sizes. It also validates display's universal Ion input schema
+kinds and negative sizes. It also validates ion-display's universal Ion input schema
 for both stdin and named-file modes.

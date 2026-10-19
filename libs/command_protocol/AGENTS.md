@@ -1,6 +1,6 @@
 # command_protocol
 
-The shared command-description and discovery protocol used by files, display and ion_tools.
+The shared command-description and discovery protocol used by ion-files, ion-display and ion_tools.
 Option lookup and help consume the same descriptors. This library emits ISL 2.0
 schemas and quantified v2 signatures. Inference and scheme semantics belong to
 libs/stream_types; checked execution belongs to apps/ion_tools.

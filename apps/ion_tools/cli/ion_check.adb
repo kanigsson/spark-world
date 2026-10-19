@@ -67,7 +67,7 @@ procedure Ion_Check is
        T (""))];
    Examples             : constant Text_Array :=
      [T
-        ("ion-check files --metadata . :: require size :: where 'size > 1048576' :: display")];
+        ("ion-check ion-files --metadata . :: ion-require size :: ion-where 'size > 1048576' :: ion-display")];
    function Temp_File return System.Address
    with Import, Convention => C, External_Name => "tmpfile";
    function File_Number (File : System.Address) return Interfaces.C.int

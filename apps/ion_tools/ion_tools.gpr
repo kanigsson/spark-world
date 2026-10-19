@@ -5,6 +5,11 @@ project Ion_Tools is
    for Exec_Dir use "bin";
    for Main use ("require.adb", "where.adb", "project.adb", "map.adb", "fold.adb", "ion_check.adb");
    package Builder is
+      for Executable ("require.adb") use "ion-require";
+      for Executable ("where.adb") use "ion-where";
+      for Executable ("project.adb") use "ion-project";
+      for Executable ("map.adb") use "ion-map";
+      for Executable ("fold.adb") use "ion-fold";
       for Executable ("ion_check.adb") use "ion-check";
    end Builder;
    package Compiler is

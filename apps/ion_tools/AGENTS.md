@@ -1,6 +1,6 @@
 # ion_tools
 
-Shared expression/runtime core for require, where, project, map and fold.
+Shared expression/runtime core for ion-require, ion-where, ion-project, ion-map and ion-fold.
 src/ is the SPARK boundary. cli/ owns process spawning, allocation, streams and
 argument parsing. Type schemes belong to libs/stream_types. Generic Ion support
 belongs to libs/ion; fix codec shortcomings there.

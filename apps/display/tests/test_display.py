@@ -13,7 +13,7 @@ ROOT = Path(__file__).resolve().parents[3]
 sys.path.insert(0, str(ROOT / "tools"))
 import clitest
 
-EXE = clitest.binary("DISPLAY_BIN", ROOT / "apps/display/bin/display")
+EXE = clitest.binary("DISPLAY_BIN", ROOT / "apps/display/bin/ion-display")
 FIXTURES = ROOT / "libs/ion/tests/fixtures/iontestdata"
 BVM = bytes.fromhex("e00100ea")
 CHECKS = clitest.Checks()

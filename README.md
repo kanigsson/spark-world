@@ -11,9 +11,9 @@ at various stages of completion. A more or less complete list:
 - apps/spark_diff: A differ tool
 - apps/inflate: A decompression tool
 - apps/brotli: A Brotli decompressor
-- apps/display: Render binary Amazon Ion streams as readable text
-- apps/ion_tools: Typed Ion filtering, projection, mapping, folding and pipeline checking
-- apps/files: List filesystem entries and nested trees as typed Amazon Ion records
+- apps/display: ion-display renders binary Amazon Ion streams as readable text
+- apps/ion_tools: ion-require, ion-where, ion-project, ion-map, ion-fold and ion-check
+- apps/files: ion-files lists filesystem entries and nested trees as typed Amazon Ion records
 
 ## Libraries
 

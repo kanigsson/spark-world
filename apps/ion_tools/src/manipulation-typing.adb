@@ -169,7 +169,7 @@ is
 
             when Acc_Expr                         =>
                if Accumulator = 0 then
-                  Error (P, "acc is available only in fold", Status);
+                  Error (P, "acc is available only in ion-fold", Status);
                   return;
                end if;
                if Image (Current.Text) = "acc" then
@@ -227,7 +227,7 @@ is
                            if C = '.' then
                               Error
                                 (P,
-                                 "project selects top-level fields; use map for nested paths",
+                                 "ion-project selects top-level fields; use ion-map for nested paths",
                                  Status);
                               return;
                            end if;

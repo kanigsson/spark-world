@@ -144,7 +144,7 @@ is
    begin
       Signature (Metadata, Tree, Types, Sig, Status);
       Begin_Typed_Contract
-        ("files", False, False, True, Types, Sig, Buffer, P, Status);
+        ("ion-files", False, False, True, Types, Sig, Buffer, P, Status);
       Begin_Type ("filesystem_path_v1", "struct", Buffer, P, Status);
       Begin_Fields (Buffer, P, Status);
       Field ("raw", "blob", Buffer, P, Status);

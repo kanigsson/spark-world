@@ -3,8 +3,8 @@
 The shell tools use binary Amazon Ion 1.0 for values and Ion for command
 introspection. This document specifies the implemented type-system foundation, command
 syntax, wire contracts and assurance boundaries. Per-project READMEs describe
-individual programs. The starting clients are `files` and `display`; manipulation
-adds `require`, `where`, `project`, `map`, `fold`, and a pipeline checker.
+individual programs. The starting clients are `ion-files` and `ion-display`; manipulation
+adds `ion-require`, `ion-where`, `ion-project`, `ion-map`, `ion-fold`, and a pipeline checker.
 
 ## Typed data profile
 
@@ -52,7 +52,7 @@ For example, requiring a field can preserve its value type and the rest of the
 record while changing its presence:
 
 ```
-require x : forall a p r.
+ion-require x : forall a p r.
   Stream {x: p(a) | r} -> Stream {x: required(a) | r}
 ```
 
@@ -78,7 +78,7 @@ input compatibility from equality used to type expression operators.
 
 `Any` is an explicit unrestricted type, not permission to invent a guaranteed
 field or primitive type. In particular, a stream of Any cannot statically satisfy
-a consumer requiring `{size: Int | r}`. `display` accepts Any.
+a consumer requiring `{size: Int | r}`. `ion-display` accepts Any.
 
 Recursive aliases describe data such as nested filesystem trees. They are
 explicitly declared; the expression language does not infer arbitrary recursive
@@ -110,7 +110,7 @@ Schemas and schemes therefore serve complementary roles.
 
 1. Shared bounded type representation, unification, presence and row constraints;
    scheme serialization and argument-dependent signatures for existing tools.
-2. Shared expression engine and `require`/`where`, tested as a complete pipeline.
+2. Shared expression engine and `ion-require`/`ion-where`, tested as a complete pipeline.
 3. A checker that queries executable contracts and diagnoses incompatible stages.
 4. Projection and general mapping, with accurate output types.
 5. Folding with an explicit initializer, invariant accumulator type and limits.
@@ -193,17 +193,17 @@ rejected. Changing the type vocabulary requires an explicit version change.
 
 All five commands consume binary Ion and emit binary Ion. `--help` emits
 structured help, and `--type` compiles the arguments and emits a scheme without
-reading stdin. `display` remains the plain-text help exception.
+reading stdin. `ion-display` remains the plain-text help exception.
 
-- `require x,y`: retain records containing every path; null is present.
+- `ion-require x,y`: retain records containing every path; null is present.
   Requested paths become required in the output signature.
-- `where EXPR`: retain values whose expression is true. `--not` inverts it.
+- `ion-where EXPR`: retain values whose expression is true. `--not` inverts it.
   The output preserves the input row and value types.
-- `project x,y`: construct records containing those top-level fields when
-  present, preserving their presence and value types. Use `map` for nested paths.
-- `map EXPR`: construct a value for every input value. `input` denotes the whole
+- `ion-project x,y`: construct records containing those top-level fields when
+  present, preserving their presence and value types. Use `ion-map` for nested paths.
+- `ion-map EXPR`: construct a value for every input value. `input` denotes the whole
   value; `input.x` explicitly accesses a field named x.
-- `fold --init INIT EXPR`: evaluate a constant initializer, then evaluate EXPR
+- `ion-fold --init INIT EXPR`: evaluate a constant initializer, then evaluate EXPR
   once per input with `acc` denoting the accumulator. The step's output must
   unify with the initializer's type. Empty input emits the initializer once.
 
@@ -216,7 +216,7 @@ digits, underscores and dots. Quoted strings can name fields in constructed
 records. Division truncates toward zero; `%` is signed remainder. String escapes include
 newline, carriage return, tab, backslash and quotes. `has(path)` tests presence
 and returns true for a present null. General boolean guards do not refine
-output field presence: use `require` to establish a guarantee across stages.
+output field presence: use `ion-require` to establish a guarantee across stages.
 
 Comparisons of integers preserve arbitrary precision. Arithmetic works within
 signed 64-bit bounds and reports overflow/resource errors. Other Ion kinds
@@ -228,8 +228,8 @@ but comparisons requiring unavailable symbol text report an error.
 ### Checked execution
 
 ```
-ion-check files --metadata . :: require size :: where 'size > 1048576' :: display
-ion-check --run files --metadata . :: require size :: project path,size :: display
+ion-check ion-files --metadata . :: ion-require size :: ion-where 'size > 1048576' :: ion-display
+ion-check --run ion-files --metadata . :: ion-require size :: ion-project path,size :: ion-display
 ```
 
 The checker runs each executable with `--type`, imports its scheme, and checks

@@ -14,8 +14,8 @@ ROOT = Path(__file__).resolve().parents[3]
 sys.path.insert(0, str(ROOT / "tools"))
 import clitest
 
-FILES = clitest.binary("FILES_BIN", ROOT / "apps/files/bin/files")
-DISPLAY = clitest.binary("DISPLAY_BIN", ROOT / "apps/display/bin/display")
+FILES = clitest.binary("FILES_BIN", ROOT / "apps/files/bin/ion-files")
+DISPLAY = clitest.binary("DISPLAY_BIN", ROOT / "apps/display/bin/ion-display")
 CHECKS = clitest.Checks()
 BVM = bytes.fromhex("e00100ea")
 
@@ -154,7 +154,7 @@ def trees(directory):
     CHECKS.ok(raw_paths(run("--tree", "a-dir/inner", "empty", cwd=root).stdout) == [b"a-dir/inner", b"empty"])
     partial = run("--tree", "not-found", "empty", cwd=root)
     CHECKS.ok(partial.returncode != 0 and raw_paths(partial.stdout) == [b"empty"])
-    CHECKS.ok(render(run("--help").stdout, generic=False).startswith("Usage: files "))
+    CHECKS.ok(render(run("--help").stdout, generic=False).startswith("Usage: ion-files "))
     CHECKS.ok("Options:" in render(run("--help").stdout, generic=False))
     CHECKS.ok(render(run("--metadata", "a-dir/inner", cwd=root).stdout, generic=False) == '[file] "a-dir/inner"  3 B\n')
     normal = run("--tree", "--type").stdout

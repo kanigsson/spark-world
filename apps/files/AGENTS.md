@@ -1,4 +1,4 @@
-# files
+# files (ion-files)
 
 Flat and nested binary-Ion listings. src/ is the SPARK Silver boundary:
 record/schema encoding and option descriptors. cli/ is deliberately ordinary

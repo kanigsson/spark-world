@@ -5,6 +5,9 @@ project Display is
    for Object_Dir use "obj/cli";
    for Exec_Dir use "bin";
    for Main use ("display.adb");
+   package Builder is
+      for Executable ("display.adb") use "ion-display";
+   end Builder;
    package Compiler is
       for Default_Switches ("Ada") use ("-gnat2022", "-gnata", "-O2");
    end Compiler;

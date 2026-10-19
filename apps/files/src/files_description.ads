@@ -41,19 +41,19 @@ is
        True,
        T (""))];
    Info            : constant Command_Descriptor :=
-     (T ("files"),
+     (T ("ion-files"),
       T ("List directory entries as a stream of structured Ion records."),
       T
-        ("files [--all] [--metadata] [--tree] [--help | --type] [--] [PATH ...]"),
+        ("ion-files [--all] [--metadata] [--tree] [--help | --type] [--] [PATH ...]"),
       T ("PATH"),
       T
         ("List a directory's children by default; --tree reports each operand and its descendants."),
       T ("."),
       True);
    Examples        : constant Text_Array :=
-     [T ("files | display"),
-      T ("files --metadata . | display"),
-      T ("files --tree . | display"),
-      T ("files --help | display"),
-      T ("files --metadata --type | display")];
+     [T ("ion-files | ion-display"),
+      T ("ion-files --metadata . | ion-display"),
+      T ("ion-files --tree . | ion-display"),
+      T ("ion-files --help | ion-display"),
+      T ("ion-files --metadata --type | ion-display")];
 end Files_Description;

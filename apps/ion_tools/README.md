@@ -1,7 +1,7 @@
 # Ion manipulation tools
 
 Small streaming programs share one expression and type engine:
-`require`, `where`, `project`, `map`, `fold`, and `ion-check`.
+`ion-require`, `ion-where`, `ion-project`, `ion-map`, `ion-fold`, and `ion-check`.
 The [type-system and protocol specification](../../docs/ION_TYPES.md) is the
 cross-project reference. It records the implemented syntax and finite limits.
 
@@ -14,31 +14,37 @@ make -C ../../apps/display build
 export PATH="$PWD/bin:$PWD/../../apps/files/bin:$PWD/../../apps/display/bin:$PATH"
 ```
 
-These commands are not installed automatically. In particular, the local
-`fold` name also names an existing text-formatting utility on many systems.
-Use this project's bin path explicitly when selecting the Ion command.
+All executables use the `ion-` prefix, including `ion-files` and `ion-display`.
+The repository directories and Ada unit names retain their existing names.
+To install the complete set after building:
 
 ```sh
-files --metadata . | require size | where 'size > 1048576' | project path,size | display
-files --metadata . | require size | map '{path:path, bytes:size + 1}' | display
-files --metadata . | require size | fold --init '{bytes:0,count:0}' \
-  '{bytes:acc.bytes + size,count:acc.count + 1}' | display
+mkdir -p ~/.local/bin
+install -m 755 bin/ion-* ../../apps/files/bin/ion-files \
+  ../../apps/display/bin/ion-display ~/.local/bin/
 ```
 
-`require` discards missing fields but keeps present nulls. `project` preserves
+```sh
+ion-files --metadata . | ion-require size | ion-where 'size > 1048576' | ion-project path,size | ion-display
+ion-files --metadata . | ion-require size | ion-map '{path:path, bytes:size + 1}' | ion-display
+ion-files --metadata . | ion-require size | ion-fold --init '{bytes:0,count:0}' \
+  '{bytes:acc.bytes + size,count:acc.count + 1}' | ion-display
+```
+
+`ion-require` discards missing fields but keeps present nulls. `ion-project` preserves
 optional fields by omitting them when absent and creates unannotated records.
-`where --not` provides rejection. Filters and copied values preserve original
+`ion-where --not` provides rejection. Filters and copied values preserve original
 annotations, raw bytes and numeric precision. New records and lists are built
 from expressions. Arithmetic is checked signed 64-bit; integer comparison is
 arbitrary precision. Exceeding a working limit is an error, never truncation.
 
-Use `--help | display` for structured usage and `--type EXPR | display` for a
-quantified signature. `fold` also needs `--init INIT` for type discovery.
-Neither mode reads stdin. `display --ion` inspects the underlying Ion values.
+Use `--help | ion-display` for structured usage and `--type EXPR | ion-display` for a
+quantified signature. `ion-fold` also needs `--init INIT` for type discovery.
+Neither mode reads stdin. `ion-display --ion` inspects the underlying Ion values.
 
 ```sh
-ion-check files --metadata . :: require size :: where 'size > 1048576' :: display
-ion-check --run files --metadata . :: require size :: project path,size :: display
+ion-check ion-files --metadata . :: ion-require size :: ion-where 'size > 1048576' :: ion-display
+ion-check --run ion-files --metadata . :: ion-require size :: ion-project path,size :: ion-display
 ```
 
 Checking alone emits a structured result with the composed scheme. `--run`

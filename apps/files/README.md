@@ -1,14 +1,14 @@
-# files
+# ion-files
 
 List filesystem entries or nested trees as binary Amazon Ion:
 
 ```sh
 make build
 make -C ../../apps/display build
-bin/files --metadata . | ../../apps/display/bin/display
-bin/files --tree --metadata . | ../../apps/display/bin/display
-bin/files --help | ../../apps/display/bin/display
-bin/files --metadata --type | ../../apps/display/bin/display
+bin/ion-files --metadata . | ../../apps/display/bin/ion-display
+bin/ion-files --tree --metadata . | ../../apps/display/bin/ion-display
+bin/ion-files --help | ../../apps/display/bin/ion-display
+bin/ion-files --metadata --type | ../../apps/display/bin/ion-display
 ```
 
 No operands means `.`. A directory operand lists its direct children; a file,
@@ -111,7 +111,7 @@ make flow
 make format-check
 ```
 
-The default suite uses Python's standard library and the display app. Install
+The default suite uses Python's standard library and the ion-display app. Install
 [the reference dependency](../../libs/ion/tests/requirements.txt) in a venv for
 independent Ion decoding, then use make test-reference PYTHON=/path/to/python.
 Set ION_SCHEMA_ORACLE to the
@@ -119,5 +119,5 @@ Set ION_SCHEMA_ORACLE to the
 whole output streams against their advertised types, including negative cases.
 
 Run `python3 tests/test_files.py --limits` after building to exercise the real
-node, encoded-tree and display-output limits; it creates over 100,000 temporary
+node, encoded-tree and ion-display output limits; it creates over 100,000 temporary
 files. The normal suite includes depth and directory-permission failures.

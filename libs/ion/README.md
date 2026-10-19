@@ -2,7 +2,7 @@
 
 Amazon Ion binary 1.0 reader and writer, plus an escaped, indented text writer.
 This is the transport library for shell commands exchanging structured values;
-the first client is [display](../../apps/display).
+the first client is [ion-display](../../apps/display).
 
 The library is SPARK. Silver proof covers absence of runtime errors,
 initialization/data flow and termination. It does not prove format conformance
@@ -76,7 +76,7 @@ stop after an error and Clear before restarting a record, retaining the symbol
 context.
 
 `Binary.Encoded_Length` incrementally recognizes a top-level header before the
-body is available. The display adapter uses it to buffer one top-level value
+body is available. The ion-display adapter uses it to buffer one top-level value
 at a time. The stream itself has no total-size limit. Ion binary 1.0 container
 lengths precede contents, so nested values must be sized or buffered by writers.
 
@@ -119,7 +119,7 @@ reported 3,304 proved checks and no unproved checks. The flow target passed.
 
 The ordinary suite needs Python's standard library only. It includes Ada API
 checks, writer/framing checks and hashes for 183 vendored official binary
-fixtures. [display's tests](../../apps/display/tests/test_display.py) execute
+fixtures. [ion-display's tests](../../apps/display/tests/test_display.py) execute
 those fixtures through the OS adapter: 86 valid fixtures succeed, the remaining
 valid fixture explicitly requires a missing catalog, and 96 malformed fixtures
 are rejected. The fixture revision, hashes and license are in tests/fixtures.
@@ -132,7 +132,7 @@ python3 -m venv /tmp/ion-reference
 make test-reference PYTHON=/tmp/ion-reference/bin/python
 ```
 
-This checks generated writer output with Amazon Ion Python. The display suite
+This checks generated writer output with Amazon Ion Python. The ion-display suite
 also compares rendered values, including both float widths, duplicate fields,
 annotations, large numbers, typed nulls and timestamps. Its reference reader
 falls back to Python when native numeric limits are exceeded.
