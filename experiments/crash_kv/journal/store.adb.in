@@ -1,0 +1,29 @@
+
+package body Store
+  with SPARK_Mode
+is
+   procedure Checkpoint
+   with
+     Global       => (In_Out => Device.D),
+     Pre          => Valid,
+     Post         => Valid and View = View'Old and Device.D (1) = 0,
+     Crash_Preserves => View;
+   procedure Checkpoint is
+   begin
+      if Device.D (1) = 1 then
+         Device.Write (Device.D (2) + 3, Device.D (3));
+         Device.Write (1, 0);
+      end if;
+   end Checkpoint;
+   procedure Recover is
+   begin
+      Checkpoint;
+   end Recover;
+   procedure Put (K : Key; V : Value) is
+   begin
+      Checkpoint;
+      Device.Write (2, K);
+      Device.Write (3, V);
+      Device.Write (1, 1);
+   end Put;
+end Store;

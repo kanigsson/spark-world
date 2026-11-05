@@ -1,0 +1,14 @@
+project Crash_KV is
+   Backend := external ("BACKEND", "shadow");
+   for Source_Dirs use ("src", Backend, "tests");
+   for Object_Dir use "obj/" & Backend;
+   for Exec_Dir use "bin/" & Backend;
+   for Main use ("driver.adb");
+   package Compiler is
+      for Default_Switches ("Ada") use ("-gnat2022", "-gnata", "-O0", "-g");
+   end Compiler;
+   package Prove is
+      for Proof_Dir use "proof/" & Backend;
+      for Proof_Switches ("Ada") use ("--report=all", "--checks-as-errors=on");
+   end Prove;
+end Crash_KV;
