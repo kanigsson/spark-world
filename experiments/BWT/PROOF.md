@@ -35,7 +35,11 @@ children's declarations. `Rotations` and `Sorting` keep the lemmas.
   periodic words up to a horizon. The specified order uses `2 * N`, which
   `Extend_Equality` shows is enough. The reference comparator `Less` scans
   at most `p + q − gcd(p, q)` letters for factor lengths `p` and `q`.
-  The Lean proof of `Rotations.Fine_Wilf` equates `LE` at those two bounds. `Key_LE` breaks ties between equal
+  Lean proves `Rotations.Common_Period`, which identifies both letters
+  at position K with the first rotation's letter at K mod gcd(p, q) once
+  the short prefixes agree. `Rotations.Fine_Wilf` uses this to rule out a
+  later first mismatch and equate `LE` at the two bounds.
+  `Key_LE` breaks ties between equal
   words by start position, in either direction (`Tie_Order`).
 - `Ranks`: `LF` is the stable rank of each last letter, computed by a
   counting sort and proved equal to `Rank` pointwise. It is a permutation

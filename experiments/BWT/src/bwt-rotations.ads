@@ -292,6 +292,22 @@ is
    is (A.Length + B.Length - GCD (A.Length, B.Length))
    with Pre => A.Length <= Max_Length and then B.Length <= Max_Length;
 
+   --  After agreement through the comparison horizon, both rotations
+   --  repeat the first GCD (A.Length, B.Length) letters of A.
+   procedure Common_Period (S : String; A, B : Rotation; K : Natural)
+   with
+     Ghost,
+     Pre  =>
+       Supported (S)
+       and then Valid (A, S'Length)
+       and then Valid (B, S'Length)
+       and then K <= 4 * Max_Length
+       and then Equal_Prefix (S, A, B, Comparison_Horizon (A, B)),
+     Post =>
+       Letter (S, A, K) = Letter (S, A, K mod GCD (A.Length, B.Length))
+       and then Letter (S, B, K)
+                = Letter (S, A, K mod GCD (A.Length, B.Length));
+
    --  Equal periodic prefixes of this length agree at every later position.
    procedure Fine_Wilf (S : String; A, B : Rotation)
    with

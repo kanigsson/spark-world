@@ -69,8 +69,10 @@ The oracle obtains factors by repeatedly removing the least finite suffix,
 instead of calling Duval. Tests also cover known vectors, periodic strings,
 all byte values, and maximum-length blocks.
 
-The complete proof uses the Fine–Wilf theorem in `lean-spark-misc`
-(commit `339856d`) for `Rotations.Less`. Put `lean-spark-misc` alongside `spark-world` (or set
+The complete proof uses the common-period theorem in `lean-spark-misc`
+(commit `6fe2f99`) for `Rotations.Common_Period`. Its SPARK caller proves
+the comparison bound used by `Rotations.Less`. Put `lean-spark-misc`
+alongside `spark-world` (or set
 `LEAN_SPARK_MISC` to its path), with `lean-spark` alongside `lean-spark-misc`
 and `lake` on PATH. `make prove` checks the original specifications in Lean,
 supplies that one ghost postcondition in a fresh source copy, and runs the

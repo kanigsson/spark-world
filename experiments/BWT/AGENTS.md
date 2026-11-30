@@ -4,7 +4,7 @@ SPARK reference implementations of the classical and bijective BWT, with all
 three inverse laws in `BWT.Theorems` proved. Core code and ghost proofs are
 in `src/`. `tests/` is ordinary Ada and uses
 `../../tools/testing/testing.gpr`. The proof driver generates the ghost body for
-`Fine_Wilf` in a temporary copy after replaying its Lean certificate.
+`Common_Period` in a temporary copy after replaying its Lean certificate.
 All shipped Ada is in SPARK. [PROOF.md](PROOF.md) maps the proof.
 
 `make prove` must report zero unproved checks. It names the pinned prover and

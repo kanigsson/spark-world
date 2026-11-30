@@ -280,9 +280,29 @@ is
 
    --  The proof driver checks this contract in Lean before supplying its
    --  postcondition to GNATprove in the proof copy.
-   procedure Fine_Wilf (S : String; A, B : Rotation) is
+   procedure Common_Period (S : String; A, B : Rotation; K : Natural) is
    begin
       null;
+   end Common_Period;
+
+   procedure Fine_Wilf (S : String; A, B : Rotation) is
+      H : constant Positive := Comparison_Horizon (A, B);
+      N : constant Natural := 2 * S'Length;
+      K : constant Natural := Mismatch (S, A, B, N);
+   begin
+      if K < H then
+         Decide (S, A, B, K, H);
+         Decide (S, A, B, K, N);
+      else
+         Equal_Prefix_Shorter (S, A, B, K, H);
+         if K < N then
+            --  Both letters equal the same letter in the common block.
+            Common_Period (S, A, B, K);
+            pragma Assert (False);
+         end if;
+         Order_Laws (S, A, B, A, H);
+         Order_Laws (S, A, B, A, N);
+      end if;
    end Fine_Wilf;
 
    function Less (S : String; A, B : Rotation) return Boolean is
