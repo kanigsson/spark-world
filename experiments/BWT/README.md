@@ -69,6 +69,14 @@ The oracle obtains factors by repeatedly removing the least finite suffix,
 instead of calling Duval. Tests also cover known vectors, periodic strings,
 all byte values, and maximum-length blocks.
 
+The complete proof uses the Fine–Wilf theorem in `lean-spark-misc`
+(commit `339856d`) for `Rotations.Less`. Put `lean-spark-misc` alongside `spark-world` (or set
+`LEAN_SPARK_MISC` to its path), with `lean-spark` alongside `lean-spark-misc`
+and `lake` on PATH. `make prove` checks the original specifications in Lean,
+supplies that one ghost postcondition in a fresh source copy, and runs the
+full GNATprove project there. Running GNATprove directly on the checked-in
+null lemma body leaves its mathematical postcondition open.
+
 See [PROOF.md](PROOF.md) for how the proof is put together and
 [AGENTS.md](AGENTS.md) for what to know before changing it.
 [ROADMAP.md](ROADMAP.md) lists the planned work toward efficiency and

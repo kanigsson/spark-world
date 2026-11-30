@@ -284,6 +284,23 @@ is
                    /= Letter (S, B, Mismatch'Result)
                  else Equal_Prefix (S, A, B, Size));
 
+   function GCD (P, Q : Positive) return Positive
+   is (if P mod Q = 0 then Q else GCD (Q, P mod Q))
+   with Post => GCD'Result <= Q, Subprogram_Variant => (Decreases => Q);
+
+   function Comparison_Horizon (A, B : Rotation) return Positive
+   is (A.Length + B.Length - GCD (A.Length, B.Length))
+   with Pre => A.Length <= Max_Length and then B.Length <= Max_Length;
+
+   --  Equal periodic prefixes of this length agree at every later position.
+   procedure Fine_Wilf (S : String; A, B : Rotation)
+   with
+     Ghost,
+     Pre  =>
+       Supported (S) and then Valid (A, S'Length) and then Valid (B, S'Length),
+     Post =>
+       LE (S, A, B, Comparison_Horizon (A, B)) = LE (S, A, B, 2 * S'Length);
+
    function Less (S : String; A, B : Rotation) return Boolean
    with
      Pre  =>

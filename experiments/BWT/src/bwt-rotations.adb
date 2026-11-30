@@ -278,18 +278,42 @@ is
       return Size;
    end Mismatch;
 
-   function Less (S : String; A, B : Rotation) return Boolean is
+   --  The proof driver checks this contract in Lean before supplying its
+   --  postcondition to GNATprove in the proof copy.
+   procedure Fine_Wilf (S : String; A, B : Rotation) is
    begin
-      --  A common comparison horizon makes order laws independent of the
-      --  lengths. Extend_Equality justifies the shorter p + q stopping bound.
-      for K in 0 .. 2 * S'Length - 1 loop
-         pragma Loop_Invariant (Equal_Prefix (S, A, B, K));
-         pragma Loop_Invariant (Equal_Prefix (S, B, A, K));
-         if Letter (S, A, K) /= Letter (S, B, K) then
-            Decide (S, B, A, K, 2 * S'Length);
-            return Letter (S, A, K) < Letter (S, B, K);
-         end if;
+      null;
+   end Fine_Wilf;
+
+   function Less (S : String; A, B : Rotation) return Boolean is
+      Through : Natural := 0;
+   begin
+      --  The horizon is at least B.Length. Most unequal rows differ in
+      --  that first period, so compute the GCD only if they agree so far.
+      for Pass in 1 .. 2 loop
+         declare
+            Stop : constant Positive :=
+              (if Pass = 1 then B.Length else Comparison_Horizon (B, A));
+         begin
+            for K in Through .. Stop - 1 loop
+               pragma Loop_Invariant (Equal_Prefix (S, A, B, K));
+               pragma Loop_Invariant (Equal_Prefix (S, B, A, K));
+               if Letter (S, A, K) /= Letter (S, B, K) then
+                  Decide (S, B, A, K, 2 * S'Length);
+                  return Letter (S, A, K) < Letter (S, B, K);
+               end if;
+            end loop;
+            Through := Stop;
+         end;
+         pragma
+           Loop_Invariant
+             (Through
+                = (if Pass = 1 then B.Length else Comparison_Horizon (B, A)));
+         pragma Loop_Invariant (Equal_Prefix (S, A, B, Through));
+         pragma Loop_Invariant (Equal_Prefix (S, B, A, Through));
       end loop;
+      Order_Laws (S, B, A, B, Through);
+      Fine_Wilf (S, B, A);
       return False;
    end Less;
 

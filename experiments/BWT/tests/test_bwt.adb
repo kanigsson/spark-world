@@ -3,6 +3,7 @@ with BWT.Circular;
 with BWT.FM_Index;
 with BWT.Locate;
 with BWT.Search;
+with BWT.Rotations;
 with Test_Checks;
 with Ada.Command_Line;
 
@@ -274,6 +275,20 @@ procedure Test_BWT is
 
 begin
    Start ("BWT", Stop_On_Fail => True);
+   --  aba and abaab first differ on letter seven. Cutting one more
+   --  comparison would incorrectly return a tie.
+   declare
+      S : constant String := "abaabaab";
+      A : constant Rotation := (1, 3, 0);
+      B : constant Rotation := (4, 5, 0);
+   begin
+      Check (Rotations.Comparison_Horizon (A, B) = 7, "sharp horizon");
+      Check (Rotations.Less (S, A, B), "seventh letter decides");
+      Check (not Rotations.Less (S, B, A), "reverse seventh letter");
+      Check
+        (not Rotations.Less ("ababab", (1, 2, 1), (3, 4, 1)),
+         "equal streams with different periods and nonzero offsets");
+   end;
    Check (Classical_Encode ("banana") = (6, "nnbaaa", 4), "banana BWT");
    Check (Bijective_Encode ("banana") = "annbaa", "banana BBWT");
    Check (Bijective_Encode ("babab") = "bbaab", "omega versus finite order");

@@ -3,6 +3,7 @@ include ../../tools/project.mk
 #  Pinned: this project proves clean under the pinned prover, so it states
 #  which prover that is rather than trusting PATH. See tools/toolchain.mk.
 GNATPROVE ?= $(SPARK_WORLD_PROVE)
+LEAN_SPARK_MISC ?= ../../../lean-spark-misc
 
 .PHONY: build test test-contracts flow prove bench bench-corpora
 build:
@@ -27,7 +28,8 @@ flow:
 #  Max_Length grew to 2**24, even at level 4 with a minute each; Alt-Ergo
 #  needs a fraction of a second for them.
 prove:
-	$(GNATPROVE) -P bwt.gpr -U --level=2 --timeout=20 --prover=cvc5,z3,altergo --counterexamples=off -j$(JOBS)
+	python3 "$(LEAN_SPARK_MISC)/experiments/bwt-words/fine_wilf_caller.py" . \
+	  --gnatprove "$(GNATPROVE)" --full --jobs $(JOBS)
 
 #  Real text for the SOURCE shape: the repository's own tracked sources and
 #  documents, in a fixed order, so that it only changes with the commit.

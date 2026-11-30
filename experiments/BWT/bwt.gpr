@@ -15,7 +15,7 @@ project BWT is
       end case;
    end Compiler;
    package Prove is
-      for Proof_Dir use "proof";
+      for Proof_Dir use external ("BWT_PROOF_DIR", "proof");
       for Proof_Switches ("Ada") use
         ("--report=all", "--checks-as-errors=on");
    end Prove;
