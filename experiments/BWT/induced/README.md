@@ -93,6 +93,14 @@ The 2026-12-01 follow-up proves these components:
   and each retained LMS position has an unused position immediately after it.
 - `Count_Buckets`: every boundary is one plus the number of input symbols
   below that bucket's symbol; the final boundary is the input length plus one.
+- `Seed_Unsorted`: every marked LMS position is placed exactly once in a
+  valid bucket slot, and all other slots remain empty. Distinct seeds have
+  distinct slots; the result is a partial permutation.
+- `Compact_LMS`: given a permutation, compaction preserves relative order,
+  retains every marked position exactly once, and halves the length.
+  `Positions.Half_Bound` proves the counting argument by pairing each retained
+  LMS position with its distinct unmarked successor. Supplying the permutation
+  from induction is still an unproved precondition at the call.
 - `BWT_Induced.Emission`: the complete emission contract now proves. The new
   core `Factorizations.Spec_Form_Converse` derives finite Lyndon factors from
   cyclic minimality. Finite-factor uniqueness then identifies the internal
@@ -105,11 +113,16 @@ permutation in periodic-word order. The wrappers prove using those contracts;
 this is a **conditional caller result**, not a proof of the encoder.
 
 The remaining work covers bucket occupancy and cursor bounds, uniqueness of
-positions, LMS compaction and its half-size bound, LMS naming, preservation
-of the Lyndon factorization through reduction, and preservation of periodic
-order through recursion and final induction. Proved non-adjacency alone does
-not establish the reduction bound: the compacted order must contain each LMS
-position exactly once. The recursive variant still depends on that bound.
+positions, establishing the permutation precondition of compaction, LMS
+naming, preservation of the Lyndon factorization through reduction, and
+preservation of periodic order through recursion and final induction.
+The recursive variant's dependency is not closed merely by proving the
+compaction body: its permutation precondition must also be established.
+
+The generic model proves that L rotations precede S rotations within each
+symbol bucket, and that singleton cycles precede strict S rotations. These
+are ingredients for the outstanding induced-order proof, not a proof that
+the implementation maintains the corresponding bucket invariants.
 
 `make prove-induced` first runs the core's `make prove`, including its `-U`
 coverage and established 20-second/CVC5+Z3+Alt-Ergo settings. It then explicitly
@@ -119,12 +132,16 @@ successful caller cannot hide an unproved helper body. Unproved checks remain
 errors. No check is suppressed or assumed, and all prototype entities are in
 SPARK. The separate core receipt does not prove this prototype.
 
-The latest 2026-12-01 run leaves **80 checks open**: 62 runtime checks, eight assertions, six contract
+The latest 2026-12-01 run leaves **64 checks open**: 48 runtime checks, six assertions, six contract
 checks and four initialization checks, all in the two generic sorter bodies.
 The complete core separately proves all 10,944 checks, including all 71
 checks of `Spec_Form_Converse`. Each classifier proves all 234 checks; bucket
-counting proves 41 checks for bytes and 45 for integers. Emission has no
-remaining obligation. The native suite passes 67,296 cases including five
+counting proves 41 checks for bytes and 45 for integers. Initial seeding
+proves 65/66 checks for bytes/integers; each compaction instance proves 59,
+and `Half_Bound` proves 42. Emission has no remaining obligation. The latest
+prototype run explicitly covers every prototype source; the core is unchanged
+from the preceding complete 10,944-check run. Flow also notes that the final
+cursor values from seeding are overwritten by induction (two warnings). The native suite passes 67,296 cases including five
 4 MiB files, and the executable-contract suite passes 73 cases. No new
 performance comparison was run for this proof follow-up.
 

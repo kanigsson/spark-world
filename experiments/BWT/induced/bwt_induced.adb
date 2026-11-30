@@ -4,6 +4,7 @@ with BWT_Induced.Number_Cycles;
 with BWT_Induced.Byte_Cycle_Proofs;
 with BWT_Induced.Factors;
 with BWT_Induced.Emission;
+with BWT_Induced.Positions;
 with BWT.Bijective;
 
 --  Circular SA-IS, following Bannai, Karkkainen, Koppl and Piatkowski,
@@ -341,6 +342,139 @@ is
          end loop;
       end Count_Buckets;
 
+      procedure Seed_Unsorted
+      with
+        Inline,
+        Pre  =>
+          Model.Seed_Input (Text, Names)
+          and then Alphabet <= BWT.Max_Length
+          and then (for all C of Text => Symbol'Pos (C) in 0 .. Alphabet - 1)
+          and then SA'First = 1
+          and then SA'Length = N
+          and then (for all C in Bounds'Range =>
+                      Bounds (C) = 1 + Model.Count_Less (Text, C - 1, N)),
+        Post =>
+          Partial_Permutation (SA)
+          and then (for all I in SA'Range =>
+                      SA (I) in 0 .. N
+                      and then (if SA (I) > 0
+                                then
+                                  Names (SA (I)) > 0
+                                  and then I
+                                           = Model.Seed_Slot
+                                               (Text, Names, SA (I))))
+          and then (for all P in 1 .. N =>
+                      (if Names (P) > 0
+                       then SA (Model.Seed_Slot (Text, Names, P)) = P));
+
+      procedure Seed_Unsorted is
+      begin
+         SA := (others => 0);
+         Cursor := Bounds;
+         for P in 1 .. N loop
+            if Names (P) /= 0 then
+               declare
+                  C    : constant Natural := Symbol'Pos (Text (P));
+                  Slot : constant Positive := Model.Seed_Slot (Text, Names, P)
+                  with Ghost;
+               begin
+                  Model.Seed_Distinct_Prefix (Text, Names, P);
+                  pragma Assert (Cursor (C + 2) = Slot + 1);
+                  pragma Assert (SA (Slot) = 0);
+                  Cursor (C + 2) := Cursor (C + 2) - 1;
+                  SA (Cursor (C + 2)) := P;
+               end;
+            end if;
+            pragma
+              Loop_Invariant
+                (for all C in Cursor'Range => Cursor (C) in 1 .. N + 1);
+            pragma Loop_Invariant (Cursor (1) = Bounds (1));
+            pragma
+              Loop_Invariant
+                (for all C in 2 .. Alphabet + 1 =>
+                   Cursor (C) + Model.Count_Marked (Text, Names, C - 2, P)
+                   = Bounds (C));
+            pragma
+              Loop_Invariant
+                (for all I in SA'Range =>
+                   SA (I) in 0 .. P
+                   and then (if SA (I) > 0
+                             then
+                               Names (SA (I)) > 0
+                               and then I
+                                        = Model.Seed_Slot
+                                            (Text, Names, SA (I))));
+            pragma
+              Loop_Invariant
+                (for all Q in 1 .. P =>
+                   (if Names (Q) > 0
+                    then SA (Model.Seed_Slot (Text, Names, Q)) = Q));
+         end loop;
+      end Seed_Unsorted;
+
+      procedure Compact_LMS
+      with
+        Inline,
+        Pre  =>
+          Permutation (SA)
+          and then SA'Length = N
+          and then M = 0
+          and then (for all P in 1 .. N =>
+                      (Names (P) > 0) = (LMS (P) and then not Special (P)))
+          and then (for all P in 1 .. N =>
+                      (if Names (P) > 0
+                       then P < N and then Names (P + 1) = 0)),
+        Post =>
+          M <= N / 2
+          and then (for all I in 1 .. M =>
+                      SA (I) in 1 .. N and then Names (SA (I)) > 0)
+          and then (for all I in 1 .. M =>
+                      (for all J in 1 .. M =>
+                         (if I /= J then SA (I) /= SA (J))))
+          and then (for all P in 1 .. N =>
+                      (if Names (P) > 0
+                       then (for some I in 1 .. M => SA (I) = P)))
+          and then (for all I in 1 .. M =>
+                      (for all J in I + 1 .. M =>
+                         BWT_Induced.Positions.Inverse (SA'Old) (SA (I))
+                         < BWT_Induced.Positions.Inverse (SA'Old) (SA (J))));
+
+      procedure Compact_LMS is
+         Original  : constant Numbers := SA
+         with Ghost;
+         Old_Order : constant Numbers :=
+           BWT_Induced.Positions.Inverse (Original)
+         with Ghost;
+      begin
+         for I in 1 .. N loop
+            pragma Loop_Invariant (M < I);
+            pragma
+              Loop_Invariant (for all J in I .. N => SA (J) = Original (J));
+            pragma
+              Loop_Invariant
+                (for all J in 1 .. M =>
+                   SA (J) in 1 .. N
+                   and then Names (SA (J)) > 0
+                   and then Old_Order (SA (J)) < I);
+            pragma
+              Loop_Invariant
+                (for all J in 1 .. M =>
+                   (for all K in J + 1 .. M =>
+                      Old_Order (SA (J)) < Old_Order (SA (K))));
+            pragma
+              Loop_Invariant
+                (for all P in 1 .. N =>
+                   (if Names (P) > 0 and then Old_Order (P) < I
+                    then (for some J in 1 .. M => SA (J) = P)));
+            if SA (I) /= 0 and then LMS (SA (I)) and then not Special (SA (I))
+            then
+               M := M + 1;
+               SA (M) := SA (I);
+            end if;
+         end loop;
+         BWT_Induced.Positions.Half_Bound (SA, Names, M);
+      end Compact_LMS;
+
       --  Inject constant factors when the scan reaches their bucket head.
       --  This also handles length-one factors at every recursion depth.
       procedure Induce is
@@ -408,28 +542,11 @@ is
       end if;
       Classify;
       Count_Buckets;
-      SA := (others => 0);
-      Cursor := Bounds;
-      for P in 1 .. N loop
-         if Names (P) /= 0 then
-            Cursor (Symbol'Pos (Text (P)) + 2) :=
-              Cursor (Symbol'Pos (Text (P)) + 2) - 1;
-            SA (Cursor (Symbol'Pos (Text (P)) + 2)) := P;
-         end if;
-      end loop;
+      Seed_Unsorted;
       Induce;
 
       --  Compact the LMS order. Lengths in Names are replaced with ranks.
-      for I in 1 .. N loop
-         if SA (I) /= 0 and then LMS (SA (I)) and then not Special (SA (I))
-         then
-            M := M + 1;
-            SA (M) := SA (I);
-         end if;
-      end loop;
-      --  Nonconstant factors have no adjacent LMS positions. Constant
-      --  factors are omitted, so recursion reduces the length by at least half.
-      pragma Assert (M <= N / 2);
+      Compact_LMS;
       declare
          Previous        : Natural := 0;
          Previous_Length : Natural := 0;

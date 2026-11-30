@@ -23,7 +23,11 @@ problem's semantic precondition remain unproved. A green caller is conditional
 on those obligations. The target first runs the core's `prove` target with
 `-U`, then explicitly names every prototype source, including uncalled helpers.
 Runtime tests erase ghost code; `test-induced-contracts` executes it on a small
-corpus. The latest run leaves 80 checks open. The full core
+corpus. Initial seeding and stable LMS compaction now prove, including the
+halving bound, conditional on induction supplying a permutation; that call
+precondition remains open. The model also proves the L/singleton/S bucket
+order. The latest prototype run leaves 64 checks open, plus two warnings that
+seeding's final cursor values are overwritten by induction. The full core
 proves 10,944 checks, including the converse from cyclic to finite Lyndon
 factorizations. See the prototype README for current receipts.
 

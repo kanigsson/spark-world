@@ -284,4 +284,120 @@ package BWT_Induced.Cycles with SPARK_Mode, Ghost is
        Count_Less (Text, 0, Size) = 0
        and then Count_Less (Text, Alphabet, Size) = Size,
      Subprogram_Variant => (Decreases => Size);
+   --  Initial LMS seeds occupy each symbol bucket from right to left.
+   --  Markers may be any natural values; only zero versus nonzero matters.
+   function Seed_Input (Text : Symbols; Marks : Numbers) return Boolean
+   is (Supported (Text)
+       and then Marks'First = 1
+       and then Marks'Length = Text'Length
+       and then (for all C of Text =>
+                   Symbol'Pos (C) in 0 .. BWT.Max_Length - 1));
+
+   function Count_Marked
+     (Text : Symbols; Marks : Numbers; Value, Size : Natural) return Natural
+   is (if Size = 0
+       then 0
+       else
+         Count_Marked (Text, Marks, Value, Size - 1)
+         + Boolean'Pos
+             (Marks (Size) > 0 and then Symbol'Pos (Text (Size)) = Value))
+   with
+     Pre                =>
+       Seed_Input (Text, Marks) and then Size <= Text'Length,
+     Post               =>
+       Count_Marked'Result <= Count_Equal (Text, Value, Size),
+     Subprogram_Variant => (Decreases => Size);
+
+   procedure Count_Prefix (Text : Symbols; Value, Short, Long : Natural)
+   with
+     Pre                =>
+       Supported (Text) and then Short <= Long and then Long <= Text'Length,
+     Post               =>
+       Count_Equal (Text, Value, Short) <= Count_Equal (Text, Value, Long),
+     Subprogram_Variant => (Decreases => Long);
+
+   procedure Count_Bounds (Text : Symbols; Lo, Hi, Size : Natural)
+   with
+     Pre                =>
+       Supported (Text) and then Lo <= Hi and then Size <= Text'Length,
+     Post               =>
+       Count_Less (Text, Lo, Size) <= Count_Less (Text, Hi, Size),
+     Subprogram_Variant => (Decreases => Size);
+
+   procedure Marked_Prefix
+     (Text : Symbols; Marks : Numbers; Value, Short, Long : Natural)
+   with
+     Pre                =>
+       Seed_Input (Text, Marks)
+       and then Short <= Long
+       and then Long <= Text'Length,
+     Post               =>
+       Count_Marked (Text, Marks, Value, Short)
+       <= Count_Marked (Text, Marks, Value, Long),
+     Subprogram_Variant => (Decreases => Long);
+
+   function Seed_Slot
+     (Text : Symbols; Marks : Numbers; P : Positive) return Positive
+   with
+     Pre  =>
+       Seed_Input (Text, Marks)
+       and then P <= Text'Length
+       and then Marks (P) > 0,
+     Post =>
+       Seed_Slot'Result <= Text'Length
+       and then Seed_Slot'Result
+                > Count_Less (Text, Symbol'Pos (Text (P)), Text'Length)
+       and then Seed_Slot'Result
+                <= Count_Less (Text, Symbol'Pos (Text (P)) + 1, Text'Length)
+       and then Seed_Slot'Result
+                + Count_Marked (Text, Marks, Symbol'Pos (Text (P)), P)
+                = 1
+                  + Count_Less (Text, Symbol'Pos (Text (P)) + 1, Text'Length);
+
+   procedure Seed_Distinct (Text : Symbols; Marks : Numbers; P, Q : Positive)
+   with
+     Pre                =>
+       Seed_Input (Text, Marks)
+       and then P <= Text'Length
+       and then Q <= Text'Length
+       and then P /= Q
+       and then Marks (P) > 0
+       and then Marks (Q) > 0,
+     Post               =>
+       Seed_Slot (Text, Marks, P) /= Seed_Slot (Text, Marks, Q),
+     Subprogram_Variant => (Decreases => P);
+   procedure Seed_Distinct_Prefix
+     (Text : Symbols; Marks : Numbers; P : Positive)
+   with
+     Pre  =>
+       Seed_Input (Text, Marks)
+       and then P <= Text'Length
+       and then Marks (P) > 0,
+     Post =>
+       (for all Q in 1 .. P - 1 =>
+          (if Marks (Q) > 0
+           then Seed_Slot (Text, Marks, P) /= Seed_Slot (Text, Marks, Q)));
+   --  Within one symbol bucket every L rotation precedes every S rotation.
+   procedure Type_Separation (Text : Symbols; A, B : BWT.Rotation)
+   with
+     Pre  =>
+       Supported (Text)
+       and then BWT.Valid (A, Text'Length)
+       and then BWT.Valid (B, Text'Length)
+       and then Letter (Text, A, 0) = Letter (Text, B, 0)
+       and then not LE (Text, A, Next_Rotation (A), 2 * Text'Length)
+       and then LE (Text, B, Next_Rotation (B), 2 * Text'Length),
+     Post => not LE (Text, B, A, 2 * Text'Length) and then Key_LE (Text, A, B);
+
+   --  Singleton cycles occupy the gap between L and strict S rotations.
+   procedure Singleton_Before_S (Text : Symbols; A, B : BWT.Rotation)
+   with
+     Pre  =>
+       Supported (Text)
+       and then BWT.Valid (A, Text'Length)
+       and then BWT.Valid (B, Text'Length)
+       and then A.Length = 1
+       and then Letter (Text, A, 0) = Letter (Text, B, 0)
+       and then not LE (Text, Next_Rotation (B), B, 2 * Text'Length),
+     Post => not LE (Text, B, A, 2 * Text'Length) and then Key_LE (Text, A, B);
 end BWT_Induced.Cycles;

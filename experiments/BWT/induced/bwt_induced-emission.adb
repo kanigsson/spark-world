@@ -4,37 +4,13 @@ with BWT.Permutations;
 with BWT.Ranks;
 with BWT.Rotations;
 with BWT.Sorting;
+with BWT_Induced.Positions;
 
 package body BWT_Induced.Emission
   with SPARK_Mode
 is
    use BWT;
    use type BWT.Ranks.Mapping;
-
-   function Mapping_Of (SA : Numbers) return BWT.Ranks.Mapping
-   with
-     Ghost,
-     Pre  => Permutation (SA),
-     Post =>
-       Mapping_Of'Result'First = 1
-       and then Mapping_Of'Result'Length = SA'Length
-       and then BWT.Ranks.Permutation (Mapping_Of'Result)
-       and then (for all I in SA'Range => Mapping_Of'Result (I) = SA (I));
-
-   function Mapping_Of (SA : Numbers) return BWT.Ranks.Mapping is
-      Map : BWT.Ranks.Mapping (1 .. SA'Length)
-      with Relaxed_Initialization;
-   begin
-      for I in Map'Range loop
-         Map (I) := SA (I);
-         pragma
-           Loop_Invariant
-             (for all J in 1 .. I =>
-                Map (J)'Initialized and then Map (J) = SA (J));
-      end loop;
-      pragma Assert (Map'Initialized);
-      return Map;
-   end Mapping_Of;
 
    procedure Preceding (S : String; Ends : Numbers; Rows : Table; P : Positive)
    with
@@ -84,7 +60,7 @@ is
    function Finish (S : String; Ends, SA : Numbers) return String is
       F       : constant Table := BWT.Bijective.Factor_Rotations (S)
       with Ghost;
-      Map     : constant BWT.Ranks.Mapping := Mapping_Of (SA)
+      Map     : constant BWT.Ranks.Mapping := Positions.Mapping_Of (SA)
       with Ghost;
       Inverse : constant BWT.Ranks.Mapping := BWT.Permutations.Inverse (Map)
       with Ghost;
