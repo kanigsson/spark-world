@@ -5,6 +5,68 @@ package body BWT_Induced.Factors
   with SPARK_Mode
 is
    use BWT;
+   function Rows_Of (Ends : Numbers) return Table is
+      N     : constant Natural := Ends'Length;
+      Rows  : Table (1 .. N) := (others => (1, 1, 0));
+      First : Positive := 1;
+   begin
+      while First <= N loop
+         pragma Loop_Invariant (First <= N + 1);
+         pragma Loop_Invariant (if First <= N then Ends (First) > 0);
+         pragma
+           Loop_Invariant
+             (for all P in 1 .. First - 1 =>
+                Valid (Rows (P), N)
+                and then Rows (P).First + Rows (P).Offset = P
+                and then Rows (P).First + Rows (P).Length <= First
+                and then Ends (P)
+                         = (if Rows (P).Offset = 0
+                            then P + Rows (P).Length - 1
+                            else 0)
+                and then (for all Q in
+                            Rows (P).First
+                            .. Rows (P).First + Rows (P).Length - 1 =>
+                            Rows (Q).First = Rows (P).First
+                            and then Rows (Q).Length = Rows (P).Length));
+         pragma Loop_Variant (Increases => First);
+         declare
+            Last : constant Positive := Ends (First);
+         begin
+            for P in First .. Last loop
+               Rows (P) := (First, Last - First + 1, P - First);
+               pragma
+                 Loop_Invariant
+                   (for all Q in First .. P =>
+                      Rows (Q) = (First, Last - First + 1, Q - First));
+            end loop;
+            First := Last + 1;
+         end;
+      end loop;
+      return Rows;
+   end Rows_Of;
+
+   procedure Unique (Ends : Numbers; A, B : Table) is
+   begin
+      for P in 1 .. Ends'Length loop
+         declare
+            F : constant Positive := A (P).First;
+            G : constant Positive := B (P).First;
+         begin
+            pragma Assert (A (F).Offset = 0 and then B (G).Offset = 0);
+            if F < G then
+               pragma Assert (A (G).Offset > 0);
+               pragma Assert (Ends (G) = 0 and then Ends (G) > 0);
+            elsif G < F then
+               pragma Assert (B (F).Offset > 0);
+               pragma Assert (Ends (F) = 0 and then Ends (F) > 0);
+            end if;
+            pragma Assert (F = G);
+            pragma Assert (A (P) = B (P));
+         end;
+         pragma Loop_Invariant (for all Q in 1 .. P => A (Q) = B (Q));
+      end loop;
+   end Unique;
+
    procedure Shape_From_Rows (S : String; Ends : Numbers; Rows : Table)
    with
      Ghost,
@@ -192,7 +254,7 @@ is
          Canonical : constant Table := BWT.Bijective.Factor_Rotations (S)
          with Ghost;
       begin
-         Unique (S, Rows, Canonical);
+         BWT.Factorizations.Unique (S, Rows, Canonical);
          pragma Assert (Matches (Ends, Canonical));
          Shape_From_Rows (S, Ends, Canonical);
       end;

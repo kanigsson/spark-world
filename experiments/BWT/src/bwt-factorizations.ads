@@ -152,4 +152,9 @@ is
    --  The factorization in the terms of the public specification.
    procedure Spec_Form (S : String; Rows : Table)
    with Pre => Factorization (S, Rows), Post => Lyndon_Factorization (S, Rows);
+   --  The cyclic characterization also determines the finite factorization.
+   procedure Spec_Form_Converse (S : String; Rows : Table)
+   with
+     Pre  => Supported (S) and then Lyndon_Factorization (S, Rows),
+     Post => Factorization (S, Rows);
 end BWT.Factorizations;

@@ -255,4 +255,68 @@ is
                       2 * S'Length)));
       end loop;
    end Spec_Form;
+   procedure Spec_Form_Converse (S : String; Rows : Table) is
+   begin
+      for P in Rows'Range loop
+         declare
+            F : constant Positive := Rows (P).First;
+            L : constant Positive := Rows (P).Length;
+         begin
+            for O in 1 .. L - 1 loop
+               pragma Assert (Rows (F + O) = (F, L, O));
+               pragma
+                 Loop_Invariant
+                   (for all K in 1 .. O =>
+                      Lyndon_Order.Omega_Less (S, (F, L, 0), (F, L, K)));
+            end loop;
+            Lyndon_Order.Least_Lyndon (S, F, L);
+         end;
+         pragma
+           Loop_Invariant
+             (for all Q in 1 .. P =>
+                Lyndon (S, Rows (Q).First, Rows (Q).Length));
+      end loop;
+      for P in Rows'Range loop
+         declare
+            F : constant Positive := Rows (P).First;
+            L : constant Positive := Rows (P).Length;
+            Q : constant Positive := F + L;
+         begin
+            if Q <= S'Length then
+               pragma Assert (Rows (Q - 1).First = F);
+               pragma Assert (Rows (Q - 1).Length = L);
+               if Rows (Q).Offset > 0 then
+                  pragma
+                    Assert
+                      (Q - 1
+                       in Rows (Q).First
+                        .. Rows (Q).First + Rows (Q).Length - 1);
+                  pragma Assert (Rows (Q - 1).First = Rows (Q).First);
+                  pragma Assert (Rows (Q - 1).Length = Rows (Q).Length);
+               end if;
+               pragma Assert (Rows (Q).Offset = 0);
+               pragma Assert (Rows (Q).First = Q);
+               pragma Assert (LE (S, Rows (Q), (F, L, 0), 2 * S'Length));
+               if not Lex_LE (S, Q, Rows (Q).Length, F, L) then
+                  Lyndon_Order.Lyndon_Omega (S, F, L, Q, Rows (Q).Length);
+                  pragma Assert (False);
+               end if;
+               pragma Assert (Lex_LE (S, Q, Rows (Q).Length, F, L));
+            end if;
+         end;
+         pragma
+           Loop_Invariant
+             (for all R in 1 .. P =>
+                (if Rows (R).First + Rows (R).Length <= S'Length
+                 then
+                   Rows (Rows (R).First + Rows (R).Length).Offset = 0
+                   and then Lex_LE
+                              (S,
+                               Rows (R).First + Rows (R).Length,
+                               Rows (Rows (R).First + Rows (R).Length).Length,
+                               Rows (R).First,
+                               Rows (R).Length)));
+      end loop;
+      Intro (S, Rows);
+   end Spec_Form_Converse;
 end BWT.Factorizations;

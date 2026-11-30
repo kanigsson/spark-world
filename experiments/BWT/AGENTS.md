@@ -15,16 +15,17 @@ proof. Its termination argument relies on an unproved reduction bound.
 `make prove-induced` deliberately reports these as errors;
 never suppress them or use the core's successful `make prove` receipt as
 evidence for this prototype. `induced/README.md` describes the proof boundary.
-The 2026-12-01 follow-up adds the full functional contract and proves the
-compact factor boundaries and the classifier's structural contract. The
-sorter contract and a model-identity assertion in emission remain unproved;
-a green caller is conditional on those obligations. The target first runs
-the core's `prove` target with `-U`, then explicitly names every prototype source. This
-retains the core's established budget and includes uncalled helper bodies.
-Runtime tests erase ghost code;
-`test-induced-contracts` executes it on a small corpus. The final run leaves
-92 checks open (72 runtime, 10 assertions, six contracts, four initialization).
-See the prototype README for current receipts.
+The 2026-12-01 follow-up proves compact boundaries, their ghost reconstruction,
+the classifier's cyclic-order contract, bucket counts and the complete emission
+contract. The byte and integer sorters now require nonincreasing Lyndon cycles
+and promise periodic order; those generic sorting bodies and the reduced
+problem's semantic precondition remain unproved. A green caller is conditional
+on those obligations. The target first runs the core's `prove` target with
+`-U`, then explicitly names every prototype source, including uncalled helpers.
+Runtime tests erase ghost code; `test-induced-contracts` executes it on a small
+corpus. The latest run leaves 80 checks open. The full core
+proves 10,944 checks, including the converse from cyclic to finite Lyndon
+factorizations. See the prototype README for current receipts.
 
 `make prove` must report zero unproved checks. It names the pinned prover and
 treats unproved checks as errors. Keep `-U`, or uncalled ghost proof units

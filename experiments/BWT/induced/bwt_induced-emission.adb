@@ -1,4 +1,5 @@
 with BWT.Doubling;
+with BWT.Factorizations;
 with BWT.Permutations;
 with BWT.Ranks;
 with BWT.Rotations;
@@ -105,10 +106,8 @@ is
       pragma Assert (Distinct (Rows));
       pragma Assert (Same_Rows (Rows, F));
       Transfer_Order (S, SA, F, Rows);
-      --  Still an open model-interface obligation: the public ghost wrapper
-      --  has a cyclic-factorization contract, while Factor_Rotations exposes
-      --  the finite-word characterization used by Factors.Ends_Of. Its body
-      --  is not visible here. Do not assume this identity to close the proof.
+      BWT.Factorizations.Spec_Form_Converse (S, Lyndon_Factors (S));
+      BWT.Factorizations.Unique (S, F, Lyndon_Factors (S));
       pragma Assert (F = Lyndon_Factors (S));
       pragma Assert (Same_Rows (F, Lyndon_Factors (S)));
       BWT.Sorting.Same_Rows_Trans (Rows, F, Lyndon_Factors (S));

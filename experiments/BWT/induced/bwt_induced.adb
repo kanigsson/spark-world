@@ -1,3 +1,7 @@
+with BWT_Induced.Cycles;
+with BWT_Induced.Byte_Cycles;
+with BWT_Induced.Number_Cycles;
+with BWT_Induced.Byte_Cycle_Proofs;
 with BWT_Induced.Factors;
 with BWT_Induced.Emission;
 with BWT.Bijective;
@@ -22,7 +26,10 @@ is
        and then SA'First = 1
        and then SA'Length = Text'Length
        and then Alphabet <= BWT.Max_Length
-       and then (for all C of Text => C < Alphabet),
+       and then (for all C of Text => C < Alphabet)
+       and then Number_Cycles.Factorization (Text, Factors.Rows_Of (Ends)),
+     Post               =>
+       Number_Cycles.Ordered (Text, Factors.Rows_Of (Ends), SA),
      Subprogram_Variant => (Decreases => Text'Length, Decreases => 1);
 
    --  Ends is zero except at factor starts, where it gives the last index.
@@ -31,6 +38,7 @@ is
    generic
       type Symbol is (<>);
       type Symbols is array (Positive range <>) of Symbol;
+      with package Model is new BWT_Induced.Cycles (Symbol, Symbols)with Ghost;
    procedure Sort
      (Text : Symbols; Ends : Numbers; Alphabet : Positive; SA : out Numbers)
    with
@@ -42,13 +50,17 @@ is
        and then SA'First = 1
        and then SA'Length = Text'Length
        and then Alphabet <= BWT.Max_Length
-       and then (for all C of Text => Symbol'Pos (C) in 0 .. Alphabet - 1),
+       and then (for all C of Text => Symbol'Pos (C) in 0 .. Alphabet - 1)
+       and then Model.Factorization (Text, Factors.Rows_Of (Ends)),
+     Post               => Model.Ordered (Text, Factors.Rows_Of (Ends), SA),
      Subprogram_Variant => (Decreases => Text'Length, Decreases => 0);
 
    procedure Sort
      (Text : Symbols; Ends : Numbers; Alphabet : Positive; SA : out Numbers)
    is
       N       : constant Natural := Text'Length;
+      Rows    : constant BWT.Table := Factors.Rows_Of (Ends)
+      with Ghost;
       Starts  : Flags (1 .. N) := (others => False);
       S_Type  : Flags (1 .. N) := (others => False);
       Special : Flags (1 .. N) := (others => False);
@@ -71,6 +83,7 @@ is
           and then N <= BWT.Max_Length
           and then Factors.Shape (Ends)
           and then Ends'Length = N
+          and then Model.Factorization (Text, Rows)
           and then (for all P in 1 .. N =>
                       not Starts (P)
                       and then not S_Type (P)
@@ -79,13 +92,21 @@ is
         Post =>
           (for all P in 1 .. N =>
              Starts (P) = (Ends (P) /= 0)
+             and then S_Type (P)
+                      = Model.LE
+                          (Text,
+                           Rows (P),
+                           Model.Next_Rotation (Rows (P)),
+                           2 * N)
              and then Names (P) <= N - P + 1
+             and then (if Names (P) > 0 then P < N and then Names (P + 1) = 0)
              and then ((Names (P) > 0) = (LMS (P) and then not Special (P))))
-          and then (for all P in 1 .. N =>
-                      (if Special (P) then Starts (P))
-                      and then (if Starts (P) then S_Type (P)));
+          and then (for all P in 1 .. N => Special (P) = (Ends (P) = P))
+          and then (for all P in 1 .. N => (if Special (P) then Starts (P)))
+          and then (for all P in 1 .. N => (if Starts (P) then S_Type (P)));
 
       procedure Classify is
+         use type BWT.Rotation;
       begin
          --  Classify within each cycle; the last position is L unless the
          --  cycle is a singleton. The first position is always an LMS seed.
@@ -116,26 +137,129 @@ is
                pragma
                  Loop_Invariant
                    (for all P in 1 .. First - 1 =>
-                      (if Special (P) then Starts (P))
-                      and then (if Starts (P) then S_Type (P)));
+                      (if Special (P) then Starts (P)));
+               pragma
+                 Loop_Invariant
+                   (for all P in 1 .. First - 1 =>
+                      (if Starts (P) then S_Type (P)));
+               pragma
+                 Loop_Invariant
+                   (for all P in 1 .. First - 1 =>
+                      (if Names (P) > 0
+                       then P < First - 1 and then Names (P + 1) = 0));
+               pragma
+                 Loop_Invariant
+                   (for all P in 1 .. First - 1 =>
+                      S_Type (P)
+                      = Model.LE
+                          (Text,
+                           Rows (P),
+                           Model.Next_Rotation (Rows (P)),
+                           2 * N));
+               pragma
+                 Loop_Invariant
+                   (for all P in 1 .. First - 1 =>
+                      Special (P) = (Ends (P) = P));
                pragma Loop_Variant (Increases => First);
                declare
                   Last            : constant Positive := Ends (First);
                   Constant_Factor : Boolean := True;
                   Next            : Positive := Last + 1;
                begin
+                  pragma Assert (Rows (First) = (First, Last - First + 1, 0));
+                  if First < Last then
+                     pragma
+                       Assert
+                         (Model.Next_Rotation (Rows (First))
+                            = Rows (First + 1));
+                     Model.Order_Laws
+                       (Text, Rows (First), Rows (First + 1), 2 * N);
+                     pragma
+                       Assert
+                         (Model.Next_Rotation (Rows (Last)) = Rows (First));
+                  else
+                     Model.Order_Laws
+                       (Text, Rows (First), Rows (First), 2 * N);
+                  end if;
+                  pragma
+                    Assert
+                      (Model.LE
+                         (Text,
+                          Rows (First),
+                          Model.Next_Rotation (Rows (First)),
+                          2 * N));
                   Starts (First) := True;
                   S_Type (First) := True;
+                  pragma
+                    Assert
+                      (S_Type (Last)
+                         = Model.LE
+                             (Text,
+                              Rows (Last),
+                              Model.Next_Rotation (Rows (Last)),
+                              2 * N));
                   for P in reverse First .. Last - 1 loop
+                     pragma
+                       Assert (Model.Next_Rotation (Rows (P)) = Rows (P + 1));
+                     pragma
+                       Assert
+                         (S_Type (P + 1)
+                            = Model.LE
+                                (Text,
+                                 Rows (P + 1),
+                                 Model.Next_Rotation (Rows (P + 1)),
+                                 2 * N));
+                     Model.Adjacent_Order (Text, Rows (P));
+                     Model.Letter_Zero (Text, Rows (P));
+                     Model.Letter_Zero (Text, Rows (P + 1));
+                     pragma
+                       Assert
+                         ((Text (P) < Text (P + 1)
+                           or else (Text (P) = Text (P + 1)
+                                    and then S_Type (P + 1)))
+                            = Model.LE
+                                (Text,
+                                 Rows (P),
+                                 Model.Next_Rotation (Rows (P)),
+                                 2 * N));
                      if Text (P) < Text (P + 1)
                        or else (Text (P) = Text (P + 1)
                                 and then S_Type (P + 1))
                      then
                         S_Type (P) := True;
                      end if;
+                     pragma
+                       Assert
+                         (S_Type (P)
+                            = Model.LE
+                                (Text,
+                                 Rows (P),
+                                 Model.Next_Rotation (Rows (P)),
+                                 2 * N));
                      Constant_Factor :=
                        Constant_Factor and then Text (P) = Text (Last);
+                     pragma
+                       Assert
+                         (if P = First and then Constant_Factor
+                            then not S_Type (P + 1));
+                     pragma Assert (if P = First then not Constant_Factor);
+                     pragma
+                       Loop_Invariant (if P = First then not Constant_Factor);
                      pragma Loop_Invariant (S_Type (First));
+                     pragma
+                       Loop_Invariant
+                         (for all Q in First + 1 .. P - 1 => not S_Type (Q));
+                     pragma
+                       Loop_Invariant
+                         (for all Q in P .. Last =>
+                            S_Type (Q)
+                            = Model.LE
+                                (Text,
+                                 Rows (Q),
+                                 Model.Next_Rotation (Rows (Q)),
+                                 2 * N));
+                     pragma
+                       Loop_Invariant (if First < Last then not S_Type (Last));
                      pragma
                        Loop_Invariant
                          (if Constant_Factor
@@ -146,12 +270,19 @@ is
                   end loop;
                   Special (First) := Constant_Factor;
                   if not Constant_Factor then
+                     pragma Assert (First < Last);
+                     pragma Assert (not S_Type (Last));
                      for P in reverse First .. Last loop
                         if LMS (P) then
                            Names (P) := Next - P;
                            Next := P;
                         end if;
                         pragma Loop_Invariant (Next in P .. Last + 1);
+                        pragma
+                          Loop_Invariant
+                            (for all Q in P .. Last =>
+                               (if Names (Q) > 0
+                                then Q < Last and then Names (Q + 1) = 0));
                         pragma
                           Loop_Invariant
                             (for all Q in First .. P - 1 => Names (Q) = 0);
@@ -167,6 +298,48 @@ is
             end loop;
          end;
       end Classify;
+
+      procedure Count_Buckets
+      with
+        Inline,
+        Pre  =>
+          Text'First = 1
+          and then N <= BWT.Max_Length
+          and then Alphabet <= BWT.Max_Length
+          and then (for all C of Text => Symbol'Pos (C) in 0 .. Alphabet - 1)
+          and then (for all C of Bounds => C = 0),
+        Post =>
+          (for all C in Bounds'Range =>
+             Bounds (C) = 1 + Model.Count_Less (Text, C - 1, N))
+          and then Bounds (1) = 1
+          and then Bounds (Alphabet + 1) = N + 1;
+
+      procedure Count_Buckets is
+      begin
+         for P in Text'Range loop
+            Bounds (Symbol'Pos (Text (P)) + 2) :=
+              Bounds (Symbol'Pos (Text (P)) + 2) + 1;
+            pragma Loop_Invariant (Bounds (1) = 0);
+            pragma
+              Loop_Invariant
+                (for all C in 2 .. Alphabet + 1 =>
+                   Bounds (C) = Model.Count_Equal (Text, C - 2, P));
+         end loop;
+         Model.Count_Alphabet (Text, Alphabet, N);
+         Bounds (1) := 1;
+         for C in 2 .. Alphabet + 1 loop
+            Model.Count_Successor (Text, C - 2, N);
+            Bounds (C) := Bounds (C) + Bounds (C - 1);
+            pragma
+              Loop_Invariant
+                (for all D in 1 .. C =>
+                   Bounds (D) = 1 + Model.Count_Less (Text, D - 1, N));
+            pragma
+              Loop_Invariant
+                (for all D in C + 1 .. Alphabet + 1 =>
+                   Bounds (D) = Model.Count_Equal (Text, D - 2, N));
+         end loop;
+      end Count_Buckets;
 
       --  Inject constant factors when the scan reaches their bucket head.
       --  This also handles length-one factors at every recursion depth.
@@ -234,13 +407,7 @@ is
          return;
       end if;
       Classify;
-      for C of Text loop
-         Bounds (Symbol'Pos (C) + 2) := Bounds (Symbol'Pos (C) + 2) + 1;
-      end loop;
-      Bounds (1) := 1;
-      for C in 2 .. Alphabet + 1 loop
-         Bounds (C) := Bounds (C) + Bounds (C - 1);
-      end loop;
+      Count_Buckets;
       SA := (others => 0);
       Cursor := Bounds;
       for P in 1 .. N loop
@@ -341,8 +508,8 @@ is
       pragma Assert (for all P of SA => P in 1 .. N);
    end Sort;
 
-   procedure Sort_Numbers is new Sort (Natural, Numbers);
-   procedure Sort_Bytes_Impl is new Sort (Character, String);
+   procedure Sort_Numbers is new Sort (Natural, Numbers, Number_Cycles);
+   procedure Sort_Bytes_Impl is new Sort (Character, String, Byte_Cycles);
 
    procedure Sort_Integers
      (Text : Numbers; Ends : Numbers; Alphabet : Positive; SA : out Numbers) is
@@ -362,7 +529,9 @@ is
 
    procedure Sort_Bytes (S : String; Ends : Numbers; SA : out Numbers) is
    begin
+      Byte_Cycle_Proofs.Factor_Model (S, Ends);
       Sort_Bytes_Impl (S, Ends, 256, SA);
+      Byte_Cycle_Proofs.Order_Model (S, Ends, SA);
    end Sort_Bytes;
 
    function Encode (S : String) return String is

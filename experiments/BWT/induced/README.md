@@ -79,31 +79,37 @@ postcondition now states `BWT.Is_Bijective_BWT (S, Encode'Result)`, and the
 sorter must return a permutation in periodic-word order with `Later_First`
 ties. Those obligations are present but not all discharged.
 
-The 2026-12-01 proof attempt separates three stages:
+The 2026-12-01 follow-up proves these components:
 
-- `BWT_Induced.Factors`: the compact Duval factor ends agree with
-  `BWT.Bijective.Factor_Rotations`. This is proved using the existing
-  finite-word factorization lemmas; the full rotation table is ghost only.
-- `Classify`: both generic instances prove the structural contract for
-  starts, special markers and bounded LMS-substring lengths. This does not
-  yet establish that L/S induction produces the periodic-word order.
-- `BWT_Induced.Emission`: permutation conversion, order transfer and the
-  preceding-letter calculation are proved. An explicit assertion identifying
-  the internal factor table with the public `Lyndon_Factors` model remains
-  open: that wrapper's body is unavailable here, and its public contract only
-  exposes the cyclic characterization. The emission proof is therefore
-  incomplete too.
+- `BWT_Induced.Factors`: the compact Duval ends agree with the core factor
+  table. A ghost constructor reconstructs a coherent rotation table from
+  boundaries, and a uniqueness lemma identifies any such reconstruction.
+- `BWT_Induced.Cycles`: byte and integer alphabets share a periodic-word
+  model with the same `Later_First` tie order. Basic order, cyclic-shift and
+  counting lemmas prove in both instances. `Byte_Cycle_Proofs` connects the
+  byte instance to the existing core specification.
+- `Classify`: the computed S/L flags agree with adjacent cyclic-rotation
+  order. Special factors are exactly singletons. LMS lengths are bounded,
+  and each retained LMS position has an unused position immediately after it.
+- `Count_Buckets`: every boundary is one plus the number of input symbols
+  below that bucket's symbol; the final boundary is the input length plus one.
+- `BWT_Induced.Emission`: the complete emission contract now proves. The new
+  core `Factorizations.Spec_Form_Converse` derives finite Lyndon factors from
+  cyclic minimality. Finite-factor uniqueness then identifies the internal
+  and public factor tables, closing the former model-identity gap.
 
-The main unproved contract is `Sort_Bytes`'s `Emission.Ordered` postcondition.
-`Encode` can discharge its own postcondition using the sorter and emission
-contracts; that is a **conditional caller result**, not a proof of the encoder.
-The remaining sorter work covers bucket occupancy and bounds, uniqueness of
-positions, LMS compaction and the half-size bound, and preservation of the
-infinite-word order through naming and recursive reduction. The private
-numeric sorter still needs a semantic contract for the ordering of inherited
-cycles; boundary shape alone is insufficient. The recursive
-variant uses length followed by a phase distinguishing the wrapper from the
-generic sorter; its decrease still depends on unproved compaction facts.
+The generic `Sort` body still has an unproved functional postcondition.
+Both its byte and integer instances require a nonincreasing Lyndon
+factorization, not just structurally valid boundaries, and promise a
+permutation in periodic-word order. The wrappers prove using those contracts;
+this is a **conditional caller result**, not a proof of the encoder.
+
+The remaining work covers bucket occupancy and cursor bounds, uniqueness of
+positions, LMS compaction and its half-size bound, LMS naming, preservation
+of the Lyndon factorization through reduction, and preservation of periodic
+order through recursion and final induction. Proved non-adjacency alone does
+not establish the reduction bound: the compacted order must contain each LMS
+position exactly once. The recursive variant still depends on that bound.
 
 `make prove-induced` first runs the core's `make prove`, including its `-U`
 coverage and established 20-second/CVC5+Z3+Alt-Ergo settings. It then explicitly
@@ -113,13 +119,17 @@ successful caller cannot hide an unproved helper body. Unproved checks remain
 errors. No check is suppressed or assumed, and all prototype entities are in
 SPARK. The separate core receipt does not prove this prototype.
 
-The final 2026-12-01 run leaves **92 checks open**: 72 runtime checks,
-10 assertions, six functional-contract checks and four initialization checks.
-The factors unit proves all 179 prover checks, and each classifier instance
-proves all 95. Emission retains three open checks for model identity and row
-membership. The core independently proves all 10,873 checks; the native
-suite passes 67,296 cases with five large files, and the contract suite passes
-73 cases.
+The latest 2026-12-01 run leaves **80 checks open**: 62 runtime checks, eight assertions, six contract
+checks and four initialization checks, all in the two generic sorter bodies.
+The complete core separately proves all 10,944 checks, including all 71
+checks of `Spec_Form_Converse`. Each classifier proves all 234 checks; bucket
+counting proves 41 checks for bytes and 45 for integers. Emission has no
+remaining obligation. The native suite passes 67,296 cases including five
+4 MiB files, and the executable-contract suite passes 73 cases. No new
+performance comparison was run for this proof follow-up.
+
+The preceding partial-proof commit `b9108df` left 92 checks open, including
+three in emission, and proved only the classifier's structural contract.
 
 The original 2026-11-30 prototype had 211 open checks and no functional
 contract. These counts do not measure the fraction of a functional proof:

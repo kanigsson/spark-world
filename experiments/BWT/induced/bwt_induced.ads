@@ -16,4 +16,13 @@ is
        and then BWT.Is_Bijective_BWT (S, Encode'Result);
 private
    type Numbers is array (Positive range <>) of Natural;
+
+   function Permutation (SA : Numbers) return Boolean
+   is (SA'First = 1
+       and then SA'Length <= BWT.Max_Length
+       and then (for all P of SA => P in SA'Range)
+       and then (for all I in SA'Range =>
+                   (for all J in SA'Range =>
+                      (if I /= J then SA (I) /= SA (J)))))
+   with Ghost;
 end BWT_Induced;

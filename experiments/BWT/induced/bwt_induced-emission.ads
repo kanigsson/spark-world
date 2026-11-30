@@ -4,15 +4,6 @@ with BWT_Induced.Factors;
 private package BWT_Induced.Emission
   with SPARK_Mode
 is
-   function Permutation (SA : Numbers) return Boolean
-   is (SA'First = 1
-       and then SA'Length <= BWT.Max_Length
-       and then (for all P of SA => P in SA'Range)
-       and then (for all I in SA'Range =>
-                   (for all J in SA'Range =>
-                      (if I /= J then SA (I) /= SA (J)))))
-   with Ghost;
-
    function Ordered (S : String; SA : Numbers) return Boolean
    is (Permutation (SA)
        and then SA'Length = S'Length

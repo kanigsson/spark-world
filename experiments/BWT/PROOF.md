@@ -18,6 +18,12 @@ rotations of `Lyndon_Factors (S)` with later starts first. The factorization
 is stated in the periodic order alone: each factor precedes its other
 rotations, and factors never increase. `Factorizations.Spec_Form` derives
 that from Duval's `Factorization`, through `Lyndon_Least` and `Lyndon_Omega`.
+`Spec_Form_Converse` proves the reverse implication using `Least_Lyndon`
+and `Lyndon_Omega`. Together with `Factorizations.Unique`, this identifies
+factor tables across the finite-word and public cyclic specifications without
+exposing either constructor's body. The experimental induced encoder uses
+this bridge; its remaining proof obligations are recorded in
+[induced/README.md](induced/README.md#proof-boundary).
 
 `Classical_Rows_Unique` and `Bijective_Rows_Unique` show that the tables are
 determined: any distinct, sorted arrangement of the same rows is the table.

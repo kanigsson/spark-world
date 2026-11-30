@@ -3,6 +3,8 @@ with BWT.Bijective;
 private package BWT_Induced.Factors
   with SPARK_Mode
 is
+   use type BWT.Table;
+
    function Shape (Ends : Numbers) return Boolean
    is (Ends'First = 1
        and then Ends'Length <= BWT.Max_Length
@@ -28,6 +30,40 @@ is
                       then P + Rows (P).Length - 1
                       else 0)))
    with Ghost;
+
+   --  The alphabet-independent part of a factor table: each position names
+   --  its containing cycle, and every position in that cycle agrees on it.
+   function Layout (Rows : BWT.Table; N : Natural) return Boolean
+   is (N <= BWT.Max_Length
+       and then Rows'First = 1
+       and then Rows'Length = N
+       and then (for all P in Rows'Range =>
+                   BWT.Valid (Rows (P), N)
+                   and then Rows (P).First + Rows (P).Offset = P
+                   and then (for all Q in
+                               Rows (P).First
+                               .. Rows (P).First + Rows (P).Length - 1 =>
+                               Rows (Q).First = Rows (P).First
+                               and then Rows (Q).Length = Rows (P).Length)))
+   with Ghost;
+
+   function Rows_Of (Ends : Numbers) return BWT.Table
+   with
+     Ghost,
+     Pre  => Shape (Ends),
+     Post =>
+       Layout (Rows_Of'Result, Ends'Length)
+       and then Matches (Ends, Rows_Of'Result);
+
+   procedure Unique (Ends : Numbers; A, B : BWT.Table)
+   with
+     Ghost,
+     Pre  =>
+       Layout (A, Ends'Length)
+       and then Layout (B, Ends'Length)
+       and then Matches (Ends, A)
+       and then Matches (Ends, B),
+     Post => A = B;
 
    function Ends_Of (S : String) return Numbers
    with
