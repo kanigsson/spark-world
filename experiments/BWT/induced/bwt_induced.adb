@@ -104,7 +104,15 @@ is
              and then ((Names (P) > 0) = (LMS (P) and then not Special (P))))
           and then (for all P in 1 .. N => Special (P) = (Ends (P) = P))
           and then (for all P in 1 .. N => (if Special (P) then Starts (P)))
-          and then (for all P in 1 .. N => (if Starts (P) then S_Type (P)));
+          and then (for all P in 1 .. N => (if Starts (P) then S_Type (P)))
+          and then (for all P in 1 .. N =>
+                      (if not Special (P)
+                       then
+                         not Model.Equal_Prefix
+                               (Text,
+                                Rows (P),
+                                Model.Next_Rotation (Rows (P)),
+                                2 * N)));
 
       procedure Classify is
          use type BWT.Rotation;
@@ -298,6 +306,22 @@ is
                end;
             end loop;
          end;
+         for P in 1 .. N loop
+            if not Special (P) then
+               pragma Assert (Rows (P).Length > 1);
+               Model.Strict_Type (Text, Rows, P);
+            end if;
+            pragma
+              Loop_Invariant
+                (for all Q in 1 .. P =>
+                   (if not Special (Q)
+                    then
+                      not Model.Equal_Prefix
+                            (Text,
+                             Rows (Q),
+                             Model.Next_Rotation (Rows (Q)),
+                             2 * N)));
+         end loop;
       end Classify;
 
       procedure Count_Buckets

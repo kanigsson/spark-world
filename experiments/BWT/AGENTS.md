@@ -25,8 +25,11 @@ on those obligations. The target first runs the core's `prove` target with
 Runtime tests erase ghost code; `test-induced-contracts` executes it on a small
 corpus. Initial seeding and stable LMS compaction now prove, including the
 halving bound, conditional on induction supplying a permutation; that call
-precondition remains open. The model also proves the L/singleton/S bucket
-order. The latest prototype run leaves 64 checks open, plus two warnings that
+precondition remains open. The model proves the bucket type order, generic
+periodicity and stable predecessor order including later-first wrap ties.
+The classifier also proves strict types for non-singletons. These lemmas do
+not prove that the induction loops maintain their ordering invariants.
+The latest prototype run leaves 64 checks open, plus two warnings that
 seeding's final cursor values are overwritten by induction. The full core
 proves 10,944 checks, including the converse from cyclic to finite Lyndon
 factorizations. See the prototype README for current receipts.

@@ -85,11 +85,13 @@ The 2026-12-01 follow-up proves these components:
   table. A ghost constructor reconstructs a coherent rotation table from
   boundaries, and a uniqueness lemma identifies any such reconstruction.
 - `BWT_Induced.Cycles`: byte and integer alphabets share a periodic-word
-  model with the same `Later_First` tie order. Basic order, cyclic-shift and
-  counting lemmas prove in both instances. `Byte_Cycle_Proofs` connects the
-  byte instance to the existing core specification.
+  model with the same `Later_First` tie order. Order, counting and periodicity
+  lemmas prove in both instances. Equality-preserving binary projections
+  carry the core's Fine–Wilf theorem to the numeric alphabet, entirely in
+  ghost SPARK. `Byte_Cycle_Proofs` connects the byte instance to the core model.
 - `Classify`: the computed S/L flags agree with adjacent cyclic-rotation
-  order. Special factors are exactly singletons. LMS lengths are bounded,
+  order, and the comparison is strict at every non-singleton position.
+  Special factors are exactly singletons. LMS lengths are bounded,
   and each retained LMS position has an unused position immediately after it.
 - `Count_Buckets`: every boundary is one plus the number of input symbols
   below that bucket's symbol; the final boundary is the input length plus one.
@@ -120,9 +122,12 @@ The recursive variant's dependency is not closed merely by proving the
 compaction body: its permutation precondition must also be established.
 
 The generic model proves that L rotations precede S rotations within each
-symbol bucket, and that singleton cycles precede strict S rotations. These
-are ingredients for the outstanding induced-order proof, not a proof that
-the implementation maintains the corresponding bucket invariants.
+symbol bucket, and that singleton cycles precede strict S rotations.
+`Induce_Order` proves that predecessor induction preserves the full periodic
+key, including later-first ties at factor wraps. Equal periodic rows agree
+on whether they wrap, and the reverse scan of singleton factors is ordered.
+These are ingredients for the outstanding induced-order proof, not a proof
+that the implementation maintains the corresponding bucket invariants.
 
 `make prove-induced` first runs the core's `make prove`, including its `-U`
 coverage and established 20-second/CVC5+Z3+Alt-Ergo settings. It then explicitly
@@ -132,17 +137,17 @@ successful caller cannot hide an unproved helper body. Unproved checks remain
 errors. No check is suppressed or assumed, and all prototype entities are in
 SPARK. The separate core receipt does not prove this prototype.
 
-The latest 2026-12-01 run leaves **64 checks open**: 48 runtime checks, six assertions, six contract
-checks and four initialization checks, all in the two generic sorter bodies.
+The latest 2026-12-01 run leaves **64 checks open**: 48 runtime checks,
+six assertions, six contract checks and four initialization checks, all in the two generic sorter bodies.
 The complete core separately proves all 10,944 checks, including all 71
-checks of `Spec_Form_Converse`. Each classifier proves all 234 checks; bucket
+checks of `Spec_Form_Converse`. Each classifier proves all 251 checks; bucket
 counting proves 41 checks for bytes and 45 for integers. Initial seeding
 proves 65/66 checks for bytes/integers; each compaction instance proves 59,
 and `Half_Bound` proves 42. Emission has no remaining obligation. The latest
 prototype run explicitly covers every prototype source; the core is unchanged
 from the preceding complete 10,944-check run. Flow also notes that the final
-cursor values from seeding are overwritten by induction (two warnings). The native suite passes 67,296 cases including five
-4 MiB files, and the executable-contract suite passes 73 cases. No new
+cursor values from seeding are overwritten by induction (two warnings).
+The native suite passes 67,296 cases including five 4 MiB files, and the executable-contract suite passes 73 cases. No new
 performance comparison was run for this proof follow-up.
 
 The preceding partial-proof commit `b9108df` left 92 checks open, including

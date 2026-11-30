@@ -400,4 +400,128 @@ package BWT_Induced.Cycles with SPARK_Mode, Ghost is
        and then Letter (Text, A, 0) = Letter (Text, B, 0)
        and then not LE (Text, Next_Rotation (B), B, 2 * Text'Length),
      Post => not LE (Text, B, A, 2 * Text'Length) and then Key_LE (Text, A, B);
+   --  Fine-Wilf equality extension for either alphabet. The proof reuses
+   --  the core byte theorem through equality-preserving binary projections.
+   procedure Extend_Equality
+     (Text : Symbols; A, B : BWT.Rotation; Size : Natural)
+   with
+     Pre  =>
+       Supported (Text)
+       and then BWT.Valid (A, Text'Length)
+       and then BWT.Valid (B, Text'Length)
+       and then Size in A.Length + B.Length .. 4 * BWT.Max_Length
+       and then Equal_Prefix (Text, A, B, A.Length + B.Length),
+     Post => Equal_Prefix (Text, A, B, Size);
+   procedure Equal_Horizon (Text : Symbols; A, B : BWT.Rotation)
+   with
+     Pre  =>
+       Supported (Text)
+       and then BWT.Valid (A, Text'Length)
+       and then BWT.Valid (B, Text'Length)
+       and then Equal_Prefix (Text, A, B, 2 * Text'Length - 1),
+     Post => Equal_Prefix (Text, A, B, 2 * Text'Length);
+
+   procedure Prepend_Order (Text : Symbols; A, B : BWT.Rotation)
+   with
+     Pre  =>
+       Supported (Text)
+       and then BWT.Valid (A, Text'Length)
+       and then BWT.Valid (B, Text'Length)
+       and then (Letter (Text, A, A.Length - 1)
+                 < Letter (Text, B, B.Length - 1)
+                 or else (Letter (Text, A, A.Length - 1)
+                          = Letter (Text, B, B.Length - 1)
+                          and then LE (Text, A, B, 2 * Text'Length))),
+     Post => LE (Text, BWT.Previous (A), BWT.Previous (B), 2 * Text'Length);
+
+   procedure Unprepend (Text : Symbols; A, B : BWT.Rotation)
+   with
+     Pre  =>
+       Supported (Text)
+       and then BWT.Valid (A, Text'Length)
+       and then BWT.Valid (B, Text'Length)
+       and then Letter (Text, A, A.Length - 1) = Letter (Text, B, B.Length - 1)
+       and then LE (Text, BWT.Previous (A), BWT.Previous (B), 2 * Text'Length),
+     Post => LE (Text, A, B, 2 * Text'Length);
+
+   procedure Preceding_Equal (Text : Symbols; A, B : BWT.Rotation)
+   with
+     Pre  =>
+       Supported (Text)
+       and then BWT.Valid (A, Text'Length)
+       and then BWT.Valid (B, Text'Length)
+       and then Equal_Prefix (Text, A, B, 2 * Text'Length),
+     Post => Letter (Text, A, A.Length - 1) = Letter (Text, B, B.Length - 1);
+
+   procedure Shift_Equal (Text : Symbols; A, B : BWT.Rotation)
+   with
+     Pre  =>
+       Supported (Text)
+       and then BWT.Valid (A, Text'Length)
+       and then BWT.Valid (B, Text'Length)
+       and then Equal_Prefix (Text, A, B, 2 * Text'Length),
+     Post =>
+       Equal_Prefix
+         (Text, BWT.Previous (A), BWT.Previous (B), 2 * Text'Length);
+   procedure Equal_Wraps (Text : Symbols; Rows : BWT.Table; P, Q : Positive)
+   with
+     Pre  =>
+       Supported (Text)
+       and then Factorization (Text, Rows)
+       and then P in Rows'Range
+       and then Q in Rows'Range
+       and then Equal_Prefix (Text, Rows (P), Rows (Q), 2 * Text'Length),
+     Post => (Rows (P).Offset = 0) = (Rows (Q).Offset = 0);
+
+   --  Predecessor induction preserves the complete key, including the
+   --  later-first tie order when equal cycles wrap at their factor starts.
+   procedure Induce_Order (Text : Symbols; Rows : BWT.Table; P, Q : Positive)
+   with
+     Pre  =>
+       Supported (Text)
+       and then Factorization (Text, Rows)
+       and then P in Rows'Range
+       and then Q in Rows'Range
+       and then (Letter (Text, Rows (P), Rows (P).Length - 1)
+                 < Letter (Text, Rows (Q), Rows (Q).Length - 1)
+                 or else (Letter (Text, Rows (P), Rows (P).Length - 1)
+                          = Letter (Text, Rows (Q), Rows (Q).Length - 1)
+                          and then Key_LE (Text, Rows (P), Rows (Q)))),
+     Post => Key_LE (Text, BWT.Previous (Rows (P)), BWT.Previous (Rows (Q)));
+   procedure Factor_Chain (Text : Symbols; Rows : BWT.Table; P, Q : Positive)
+   with
+     Pre  =>
+       Supported (Text)
+       and then Factorization (Text, Rows)
+       and then P in Rows'Range
+       and then Q in Rows'Range
+       and then P <= Q
+       and then Rows (P).Offset = 0
+       and then Rows (Q).Offset = 0,
+     Post => LE (Text, Rows (Q), Rows (P), 2 * Text'Length);
+
+   procedure Singleton_Order
+     (Text : Symbols; Rows : BWT.Table; P, Q : Positive)
+   with
+     Pre  =>
+       Supported (Text)
+       and then Factorization (Text, Rows)
+       and then P in Rows'Range
+       and then Q in Rows'Range
+       and then P <= Q
+       and then Rows (P).Length = 1
+       and then Rows (Q).Length = 1,
+     Post => Text (Q) <= Text (P) and then Key_LE (Text, Rows (Q), Rows (P));
+
+   --  Every non-singleton cycle has a strict L/S comparison at every position.
+   procedure Strict_Type (Text : Symbols; Rows : BWT.Table; P : Positive)
+   with
+     Pre  =>
+       Supported (Text)
+       and then Factorization (Text, Rows)
+       and then P in Rows'Range
+       and then Rows (P).Length > 1,
+     Post =>
+       not Equal_Prefix
+             (Text, Rows (P), Next_Rotation (Rows (P)), 2 * Text'Length);
 end BWT_Induced.Cycles;
