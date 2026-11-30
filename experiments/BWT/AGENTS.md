@@ -10,13 +10,21 @@ All shipped Ada is in SPARK. [PROOF.md](PROOF.md) maps the proof.
 
 Standing exception: `induced/` is an opt-in induced-sorting prototype in a
 separate `induced.gpr`, not used by the public API. It is in SPARK but has
-outstanding initialization, bounds and termination checks, and no functional
-sorting proof. `make prove-induced` deliberately reports these as errors;
+outstanding initialization and bounds checks, and no functional sorting
+proof. Its termination argument relies on an unproved reduction bound.
+`make prove-induced` deliberately reports these as errors;
 never suppress them or use the core's successful `make prove` receipt as
 evidence for this prototype. `induced/README.md` describes the proof boundary.
-The 2026-11-30 prototype run leaves 211 checks open (193 runtime, eight
-assertions, six initialization, four termination) under FSF 16.1.0 at level 2,
-5 seconds. The checked prototype tests pass 67,291 comparisons and round trips.
+The 2026-12-01 follow-up adds the full functional contract and proves the
+compact factor boundaries and the classifier's structural contract. The
+sorter contract and a model-identity assertion in emission remain unproved;
+a green caller is conditional on those obligations. The target first runs
+the core's `prove` target with `-U`, then explicitly names every prototype source. This
+retains the core's established budget and includes uncalled helper bodies.
+Runtime tests erase ghost code;
+`test-induced-contracts` executes it on a small corpus. The final run leaves
+92 checks open (72 runtime, 10 assertions, six contracts, four initialization).
+See the prototype README for current receipts.
 
 `make prove` must report zero unproved checks. It names the pinned prover and
 treats unproved checks as errors. Keep `-U`, or uncalled ghost proof units

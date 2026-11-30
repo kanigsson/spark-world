@@ -74,18 +74,24 @@ bench-reference:
 
 # Opt-in induced-sorting trial. It is separate from the proved public API;
 # its outstanding checks are documented in induced/README.md and AGENTS.md.
-.PHONY: test-induced prove-induced bench-induced
+.PHONY: test-induced test-induced-contracts prove-induced bench-induced
 test-induced:
 	$(GPRBUILD) -P induced_tests.gpr -j$(JOBS)
 	# Optional corpus files exercise the checked encoder on large inputs.
 	ulimit -s unlimited && bin/runtime/test_induced $(INDUCED_TEST_FILES)
 
-# Keep failures visible: range, initialization and termination proofs are
-# incomplete. The sorting specification is still absent, so even a future
-# green safety run alone must not be presented as a functional proof.
-prove-induced:
-	$(GNATPROVE) -P induced.gpr -u bwt_induced.adb --level=2 --timeout=5 \
-	  --prover=cvc5,z3 --counterexamples=off -j$(JOBS)
+# Execute the full ghost contracts on a small corpus, as for the core.
+test-induced-contracts:
+	$(GPRBUILD) -P induced_tests.gpr -XBWT_BUILD=checks -j$(JOBS)
+	bin/checks/test_induced --contracts
+
+# Prove every dependency: the core keeps its -U target and established budget.
+# Explicitly list every prototype source, including uncalled/spec-only units;
+# -U would also reanalyze the imported core with the shorter trial budget.
+prove-induced: prove
+	$(GNATPROVE) -P induced.gpr -u \
+	  $(notdir $(wildcard induced/*.ads induced/*.adb)) \
+	  --level=2 --timeout=5 --prover=cvc5,z3 --counterexamples=off -j$(JOBS)
 
 # Build both Ada encoders with matching production switches, then compare
 # against the pinned C++ reference, rotating run order between corpus files.

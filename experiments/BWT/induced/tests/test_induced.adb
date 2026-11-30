@@ -5,7 +5,10 @@ with BWT;
 with BWT_Induced;
 
 procedure Test_Induced is
-   Checked : Natural := 0;
+   Contracts : constant Boolean :=
+     Ada.Command_Line.Argument_Count > 0
+     and then Ada.Command_Line.Argument (1) = "--contracts";
+   Checked   : Natural := 0;
    procedure Check (S : String) is
       Actual   : constant String := BWT_Induced.Encode (S);
       Expected : constant String := BWT.Bijective_Encode (S);
@@ -24,10 +27,10 @@ procedure Test_Induced is
       Checked := Checked + 1;
    end Check;
    type Word is mod 2**32;
-   Seed    : Word := 17;
+   Seed      : Word := 17;
 begin
    Check ("");
-   for N in 1 .. 9 loop
+   for N in 1 .. (if Contracts then 3 else 9) loop
       for Code in 0 .. 3**N - 1 loop
          declare
             S : String (1 .. N);
@@ -46,7 +49,7 @@ begin
          end;
       end loop;
    end loop;
-   for N in 1 .. 14 loop
+   for N in 1 .. (if Contracts then 4 else 14) loop
       for Code in 0 .. 2**N - 1 loop
          declare
             S : String (1 .. N);
@@ -60,7 +63,7 @@ begin
          end;
       end loop;
    end loop;
-   for Trial in 1 .. 5_000 loop
+   for Trial in 1 .. (if Contracts then 0 else 5_000) loop
       declare
          S : String (1 .. Trial mod 512);
       begin
@@ -72,10 +75,25 @@ begin
          Check (S);
       end;
    end loop;
-   Check ("cbbcacbbcadacbadacba");
+   if Contracts then
+      --  Repeated LMS names, constant reduced factors and unequal factors.
+      Put_Line ("Contracts: exhaustive cases passed; repeated LMS names");
+      Flush;
+      Check ("ababab");
+      Put_Line ("Contracts: unequal LMS names");
+      Flush;
+      Check ("abacaba");
+      Put_Line ("Contracts: unequal factors");
+      Flush;
+      Check ("banana");
+   end if;
+   if not Contracts then
+      Check ("cbbcacbbcadacbadacba");
+   end if;
    --  Optional large binary inputs exercise the same checked build used
    --  above. Lift the stack limit when passing multi-megabyte files.
-   for Arg in 1 .. Ada.Command_Line.Argument_Count loop
+   for Arg in (if Contracts then 2 else 1) .. Ada.Command_Line.Argument_Count
+   loop
       declare
          package IO renames Ada.Streams.Stream_IO;
          File : IO.File_Type;

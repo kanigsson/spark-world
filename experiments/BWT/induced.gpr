@@ -7,8 +7,11 @@ project Induced is
          when "bench" =>
             for Default_Switches ("Ada") use
               ("-gnat2022", "-O2", "-gnatp", "-gnatn", "-gnatwa");
-         when others =>
-            --  The trial's structural assertions run in its normal tests.
+         when "runtime" =>
+            --  Erase ghost proofs, like the core; keep runtime checks.
+            for Default_Switches ("Ada") use ("-gnat2022", "-O2", "-gnatwa");
+         when "checks" =>
+            --  Execute the complete proof contracts on the small corpus.
             for Default_Switches ("Ada") use
               ("-gnat2022", "-O2", "-gnata", "-gnatwa");
       end case;

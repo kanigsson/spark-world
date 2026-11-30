@@ -1,3 +1,7 @@
+with BWT_Induced.Factors;
+with BWT_Induced.Emission;
+with BWT.Bijective;
+
 --  Circular SA-IS, following Bannai, Karkkainen, Koppl and Piatkowski,
 --  https://arxiv.org/abs/1911.06985. Adapted from Marcin Piatkowski's
 --  MIT-licensed bbwt implementation (revision 4f7af763); see LICENSE.bbwt.
@@ -5,11 +9,21 @@
 package body BWT_Induced
   with SPARK_Mode
 is
-   type Numbers is array (Positive range <>) of Natural;
    type Flags is array (Positive range <>) of Boolean with Pack;
 
    procedure Sort_Integers
-     (Text : Numbers; Ends : Numbers; Alphabet : Positive; SA : out Numbers);
+     (Text : Numbers; Ends : Numbers; Alphabet : Positive; SA : out Numbers)
+   with
+     Pre                =>
+       Text'First = 1
+       and then Text'Length <= BWT.Max_Length
+       and then Factors.Shape (Ends)
+       and then Ends'Length = Text'Length
+       and then SA'First = 1
+       and then SA'Length = Text'Length
+       and then Alphabet <= BWT.Max_Length
+       and then (for all C of Text => C < Alphabet),
+     Subprogram_Variant => (Decreases => Text'Length, Decreases => 1);
 
    --  Ends is zero except at factor starts, where it gives the last index.
    --  Recursive factors are inherited from the original factorization;
@@ -18,7 +32,18 @@ is
       type Symbol is (<>);
       type Symbols is array (Positive range <>) of Symbol;
    procedure Sort
-     (Text : Symbols; Ends : Numbers; Alphabet : Positive; SA : out Numbers);
+     (Text : Symbols; Ends : Numbers; Alphabet : Positive; SA : out Numbers)
+   with
+     Pre                =>
+       Text'First = 1
+       and then Text'Length <= BWT.Max_Length
+       and then Factors.Shape (Ends)
+       and then Ends'Length = Text'Length
+       and then SA'First = 1
+       and then SA'Length = Text'Length
+       and then Alphabet <= BWT.Max_Length
+       and then (for all C of Text => Symbol'Pos (C) in 0 .. Alphabet - 1),
+     Subprogram_Variant => (Decreases => Text'Length, Decreases => 0);
 
    procedure Sort
      (Text : Symbols; Ends : Numbers; Alphabet : Positive; SA : out Numbers)
@@ -35,7 +60,113 @@ is
 
       function LMS (P : Positive) return Boolean
       is (Starts (P)
-          or else (P > 1 and then S_Type (P) and then not S_Type (P - 1)));
+          or else (P > 1 and then S_Type (P) and then not S_Type (P - 1)))
+      with Pre => P in 1 .. N;
+
+      procedure Classify
+      with
+        Inline,
+        Pre  =>
+          Text'First = 1
+          and then N <= BWT.Max_Length
+          and then Factors.Shape (Ends)
+          and then Ends'Length = N
+          and then (for all P in 1 .. N =>
+                      not Starts (P)
+                      and then not S_Type (P)
+                      and then not Special (P)
+                      and then Names (P) = 0),
+        Post =>
+          (for all P in 1 .. N =>
+             Starts (P) = (Ends (P) /= 0)
+             and then Names (P) <= N - P + 1
+             and then ((Names (P) > 0) = (LMS (P) and then not Special (P))))
+          and then (for all P in 1 .. N =>
+                      (if Special (P) then Starts (P))
+                      and then (if Starts (P) then S_Type (P)));
+
+      procedure Classify is
+      begin
+         --  Classify within each cycle; the last position is L unless the
+         --  cycle is a singleton. The first position is always an LMS seed.
+         declare
+            First : Positive := 1;
+         begin
+            while First <= N loop
+               pragma Loop_Invariant (First <= N + 1);
+               pragma Loop_Invariant (if First <= N then Ends (First) > 0);
+               pragma
+                 Loop_Invariant
+                   (for all P in 1 .. First - 1 =>
+                      Starts (P) = (Ends (P) /= 0));
+               pragma
+                 Loop_Invariant
+                   (for all P in First .. N =>
+                      not Starts (P)
+                      and then not S_Type (P)
+                      and then not Special (P)
+                      and then Names (P) = 0);
+               pragma
+                 Loop_Invariant
+                   (for all P in 1 .. First - 1 => Names (P) <= N - P + 1);
+               pragma
+                 Loop_Invariant
+                   (for all P in 1 .. First - 1 =>
+                      (Names (P) > 0) = (LMS (P) and then not Special (P)));
+               pragma
+                 Loop_Invariant
+                   (for all P in 1 .. First - 1 =>
+                      (if Special (P) then Starts (P))
+                      and then (if Starts (P) then S_Type (P)));
+               pragma Loop_Variant (Increases => First);
+               declare
+                  Last            : constant Positive := Ends (First);
+                  Constant_Factor : Boolean := True;
+                  Next            : Positive := Last + 1;
+               begin
+                  Starts (First) := True;
+                  S_Type (First) := True;
+                  for P in reverse First .. Last - 1 loop
+                     if Text (P) < Text (P + 1)
+                       or else (Text (P) = Text (P + 1)
+                                and then S_Type (P + 1))
+                     then
+                        S_Type (P) := True;
+                     end if;
+                     Constant_Factor :=
+                       Constant_Factor and then Text (P) = Text (Last);
+                     pragma Loop_Invariant (S_Type (First));
+                     pragma
+                       Loop_Invariant
+                         (if Constant_Factor
+                            then
+                              (for all Q in P .. Last =>
+                                 Text (Q) = Text (Last)
+                                 and then S_Type (Q) = (Q = First)));
+                  end loop;
+                  Special (First) := Constant_Factor;
+                  if not Constant_Factor then
+                     for P in reverse First .. Last loop
+                        if LMS (P) then
+                           Names (P) := Next - P;
+                           Next := P;
+                        end if;
+                        pragma Loop_Invariant (Next in P .. Last + 1);
+                        pragma
+                          Loop_Invariant
+                            (for all Q in First .. P - 1 => Names (Q) = 0);
+                        pragma
+                          Loop_Invariant
+                            (for all Q in P .. Last =>
+                               Names (Q) <= N - Q + 1
+                               and then ((Names (Q) > 0) = LMS (Q)));
+                     end loop;
+                  end if;
+                  First := Last + 1;
+               end;
+            end loop;
+         end;
+      end Classify;
 
       --  Inject constant factors when the scan reaches their bucket head.
       --  This also handles length-one factors at every recursion depth.
@@ -45,18 +176,32 @@ is
       begin
          Cursor := Bounds;
          while Special_Pos > 0 and then not Special (Special_Pos) loop
+            pragma Loop_Invariant (Special_Pos <= N);
+            pragma Loop_Variant (Decreases => Special_Pos);
             Special_Pos := Special_Pos - 1;
          end loop;
          for I in 1 .. N loop
+            pragma Loop_Invariant (Special_Pos <= N);
+            pragma
+              Loop_Invariant (if Special_Pos > 0 then Special (Special_Pos));
             while Special_Pos > 0
               and then Cursor (Symbol'Pos (Text (Special_Pos)) + 1) = I
             loop
+               pragma Loop_Invariant (Special_Pos <= N);
+               pragma
+                 Loop_Invariant
+                   (if Special_Pos > 0 then Special (Special_Pos));
+               pragma Loop_Variant (Decreases => Special_Pos);
                P := Ends (Special_Pos);
                SA (Cursor (Symbol'Pos (Text (P)) + 1)) := P;
                Cursor (Symbol'Pos (Text (P)) + 1) :=
                  Cursor (Symbol'Pos (Text (P)) + 1) + 1;
                Special_Pos := Special_Pos - 1;
                while Special_Pos > 0 and then not Special (Special_Pos) loop
+                  pragma Loop_Invariant (Special_Pos <= N);
+                  pragma
+                    Loop_Invariant (Special_Pos <= Special_Pos'Loop_Entry);
+                  pragma Loop_Variant (Decreases => Special_Pos);
                   Special_Pos := Special_Pos - 1;
                end loop;
             end loop;
@@ -88,41 +233,7 @@ is
          SA := (others => 0);
          return;
       end if;
-      --  Classify within each cycle; the last position is L unless the
-      --  cycle is a singleton. The first position is always an LMS seed.
-      declare
-         First : Positive := 1;
-      begin
-         while First <= N loop
-            declare
-               Last            : constant Positive := Ends (First);
-               Constant_Factor : Boolean := True;
-               Next            : Positive := Last + 1;
-            begin
-               Starts (First) := True;
-               S_Type (First) := True;
-               for P in reverse First .. Last - 1 loop
-                  if Text (P) < Text (P + 1)
-                    or else (Text (P) = Text (P + 1) and then S_Type (P + 1))
-                  then
-                     S_Type (P) := True;
-                  end if;
-                  Constant_Factor :=
-                    Constant_Factor and then Text (P) = Text (Last);
-               end loop;
-               Special (First) := Constant_Factor;
-               if not Constant_Factor then
-                  for P in reverse First .. Last loop
-                     if LMS (P) then
-                        Names (P) := Next - P;
-                        Next := P;
-                     end if;
-                  end loop;
-               end if;
-               First := Last + 1;
-            end;
-         end loop;
-      end;
+      Classify;
       for C of Text loop
          Bounds (Symbol'Pos (C) + 2) := Bounds (Symbol'Pos (C) + 2) + 1;
       end loop;
@@ -231,7 +342,7 @@ is
    end Sort;
 
    procedure Sort_Numbers is new Sort (Natural, Numbers);
-   procedure Sort_Bytes is new Sort (Character, String);
+   procedure Sort_Bytes_Impl is new Sort (Character, String);
 
    procedure Sort_Integers
      (Text : Numbers; Ends : Numbers; Alphabet : Positive; SA : out Numbers) is
@@ -239,44 +350,26 @@ is
       Sort_Numbers (Text, Ends, Alphabet, SA);
    end Sort_Integers;
 
-   function Encode (S : String) return String is
-      N      : constant Natural := S'Length;
-      Ends   : Numbers (1 .. N) := (others => 0);
-      SA     : Numbers (1 .. N);
-      Result : String (1 .. N);
-      I      : Positive := 1;
-      J, K   : Positive;
+   procedure Sort_Bytes (S : String; Ends : Numbers; SA : out Numbers)
+   with
+     Pre  =>
+       BWT.Supported (S)
+       and then Factors.Shape (Ends)
+       and then Factors.Matches (Ends, BWT.Bijective.Factor_Rotations (S))
+       and then SA'First = 1
+       and then SA'Length = S'Length,
+     Post => Emission.Ordered (S, SA);
+
+   procedure Sort_Bytes (S : String; Ends : Numbers; SA : out Numbers) is
    begin
-      --  Duval's factorization, stored as boundaries instead of one
-      --  12-byte rotation descriptor per input position.
-      while I <= N loop
-         J := I + 1;
-         K := I;
-         while J <= N and then S (K) <= S (J) loop
-            if S (K) < S (J) then
-               K := I;
-            else
-               K := K + 1;
-            end if;
-            J := J + 1;
-         end loop;
-         declare
-            Length : constant Positive := J - K;
-         begin
-            while I <= K loop
-               Ends (I) := I + Length - 1;
-               I := I + Length;
-            end loop;
-         end;
-      end loop;
-      Sort_Bytes (S, Ends, 256, SA);
-      for P in 1 .. N loop
-         declare
-            Q : constant Positive := SA (P);
-         begin
-            Result (P) := S (if Ends (Q) /= 0 then Ends (Q) else Q - 1);
-         end;
-      end loop;
-      return Result;
+      Sort_Bytes_Impl (S, Ends, 256, SA);
+   end Sort_Bytes;
+
+   function Encode (S : String) return String is
+      Ends : constant Numbers := Factors.Ends_Of (S);
+      SA   : Numbers (1 .. S'Length);
+   begin
+      Sort_Bytes (S, Ends, SA);
+      return Emission.Finish (S, Ends, SA);
    end Encode;
 end BWT_Induced;

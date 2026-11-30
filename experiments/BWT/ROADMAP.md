@@ -281,8 +281,10 @@ Unchecked items are proposals. None of them is needed for what is proved today.
   names and packed type/boundary flags. On the 51 corpus prefixes it is
   1.90×/2.03× faster than doubling at 1/4 MiB, at 0.92×/1.05× the C++
   reference time. All outputs match. Some inputs regress, especially random
-  bytes; this is not an across-the-board win. The functional proof remains
-  unwritten and 211 checks remain open, so the public encoder has not changed.
+  bytes; this is not an across-the-board win. The 2026-12-01 proof attempt
+  adds the full functional contract, proves the compact factorization and
+  structural classification, and exposes the remaining sorter and model-bridge
+  obligations. The proof is incomplete, so the public encoder has not changed.
   See [induced/README.md](induced/README.md) for the algorithm and proof plan.
 
 ## Tier 3: applications beyond compression

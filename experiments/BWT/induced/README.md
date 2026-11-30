@@ -24,9 +24,10 @@ contains the original notice and the reference revision.
 
 Constant factors, including those created by recursive reduction, are
 injected separately at bucket heads. They are omitted from the recursive
-problem. At most half the positions remain at the next level. The runtime
-test build asserts this reduction, the reduced length, and the final index
-ranges. These checks supplement the output comparisons; they are not proofs.
+problem. At most half the positions remain at the next level. The
+contract-test build asserts this reduction, the reduced length, and the
+final index ranges. These checks supplement the output comparisons; they
+are not proofs.
 
 The outer instantiation sorts input bytes directly; recursive instantiations
 sort integer names. Packed flags hold types and factor starts. This matters:
@@ -41,12 +42,13 @@ From the BWT directory, using the same toolchain as the existing encoder:
 
 ```sh
 make test-induced
+make test-induced-contracts
 make bench-induced > obj/induced-results.csv
 make prove-induced
 ```
 
-`test-induced` enables assertions and runtime checks in the prototype. It
-compares 67,291 inputs with the proved doubling encoder and checks their
+`test-induced` enables runtime checks and erases ghost proofs, as in the core.
+It compares 67,291 inputs with the proved doubling encoder and checks their
 round trips: exhaustive ternary words through length 9, binary words through
 length 14, 5,000 seeded random cases, and a published example. The ternary
 alphabet includes bytes 0, 128 and 255.
@@ -54,7 +56,13 @@ alphabet includes bytes 0, 128 and 255.
 Additional binary files can be checked with
 `make test-induced INDUCED_TEST_FILES="path/to/file ..."`; the target lifts
 the stack limit for large blocks. These comparisons run with the prototype's
-runtime checks and structural assertions enabled, unlike the timing build.
+runtime checks enabled, unlike the timing build.
+
+`test-induced-contracts` executes assertions and the full ghost contracts on
+a deliberately small corpus. Its exhaustive bounds are ternary length 3 and
+binary length 4, with additional cases for repeated names and factor boundaries.
+The ghost specification and lemmas are expensive to execute; this target is a
+runtime cross-check of the contracts, not a substitute for proof.
 
 `bench-induced` builds both Ada encoders in production mode, builds the pinned
 C++ BBWT reference, and compares all cached 1 MiB and 4 MiB corpus prefixes.
@@ -66,31 +74,57 @@ doubling/induced speedup and induced/reference elapsed-time ratio.
 
 ## Proof boundary
 
-**This is not a proved replacement for `BWT.Bijective_Encode`.** Its public
-postcondition states the result's bounds only. No claim of equality with
-`Is_Bijective_BWT`, nor of proven absence of runtime errors, is made.
+**This is not a proved replacement for `BWT.Bijective_Encode`.** The public
+postcondition now states `BWT.Is_Bijective_BWT (S, Encode'Result)`, and the
+sorter must return a permutation in periodic-word order with `Later_First`
+ties. Those obligations are present but not all discharged.
 
-`make prove-induced` analyzes the whole prototype unit, including both generic
-instances, with unproved checks treated as errors. It currently fails. The
-remaining work includes initialization, bucket/index bounds and termination,
-followed by the functional sorting proof. No check is suppressed or assumed.
-The 2026-11-30 run with GNATprove FSF 16.1.0, level 2 and a 5-second budget
-leaves 211 checks open: 193 runtime checks, eight structural assertions, six
-initialization checks and four termination checks. Every prototype entity is
-in SPARK; these are proof failures, not a foreign-code or SPARK-mode escape.
-The existing `make prove` target covers the unchanged core project in `src/`;
-its theorem receipt does not apply to this separate prototype.
+The 2026-12-01 proof attempt separates three stages:
 
-A proof should establish these interfaces before connecting the public API:
+- `BWT_Induced.Factors`: the compact Duval factor ends agree with
+  `BWT.Bijective.Factor_Rotations`. This is proved using the existing
+  finite-word factorization lemmas; the full rotation table is ghost only.
+- `Classify`: both generic instances prove the structural contract for
+  starts, special markers and bounded LMS-substring lengths. This does not
+  yet establish that L/S induction produces the periodic-word order.
+- `BWT_Induced.Emission`: permutation conversion, order transfer and the
+  preceding-letter calculation are proved. An explicit assertion identifying
+  the internal factor table with the public `Lyndon_Factors` model remains
+  open: that wrapper's body is unavailable here, and its public contract only
+  exposes the cyclic characterization. The emission proof is therefore
+  incomplete too.
 
-- The boundary representation agrees with the Lyndon factorization.
-- L/S classification and bucket induction preserve the required order and
-  contain each position exactly once.
-- Naming and recursive reduction preserve the infinite-word order, including
-  constant reduced factors and repeated original factors.
-- Emission matches the specified last column. Equal rotations can have
-  different internal position order; either prove the existing `Later_First`
-  tie contract or prove that those ties do not affect the emitted bytes.
+The main unproved contract is `Sort_Bytes`'s `Emission.Ordered` postcondition.
+`Encode` can discharge its own postcondition using the sorter and emission
+contracts; that is a **conditional caller result**, not a proof of the encoder.
+The remaining sorter work covers bucket occupancy and bounds, uniqueness of
+positions, LMS compaction and the half-size bound, and preservation of the
+infinite-word order through naming and recursive reduction. The private
+numeric sorter still needs a semantic contract for the ordering of inherited
+cycles; boundary shape alone is insufficient. The recursive
+variant uses length followed by a phase distinguishing the wrapper from the
+generic sorter; its decrease still depends on unproved compaction facts.
+
+`make prove-induced` first runs the core's `make prove`, including its `-U`
+coverage and established 20-second/CVC5+Z3+Alt-Ergo settings. It then explicitly
+names **every prototype library source**, including uncalled and spec-only units,
+with `-u`, 5 seconds and CVC5/Z3. Both runs use FSF 16.1.0 at level 2. Thus a
+successful caller cannot hide an unproved helper body. Unproved checks remain
+errors. No check is suppressed or assumed, and all prototype entities are in
+SPARK. The separate core receipt does not prove this prototype.
+
+The final 2026-12-01 run leaves **92 checks open**: 72 runtime checks,
+10 assertions, six functional-contract checks and four initialization checks.
+The factors unit proves all 179 prover checks, and each classifier instance
+proves all 95. Emission retains three open checks for model identity and row
+membership. The core independently proves all 10,873 checks; the native
+suite passes 67,296 cases with five large files, and the contract suite passes
+73 cases.
+
+The original 2026-11-30 prototype had 211 open checks and no functional
+contract. These counts do not measure the fraction of a functional proof:
+modular contracts and invariants change the obligation set, and the central
+sorting theorem remains open.
 
 The experiment tests the performance case for that proof work. See the parent
 [README](../README.md) for the measured comparison.
