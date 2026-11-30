@@ -1,0 +1,19 @@
+with "bwt.gpr";
+project Induced is
+   for Source_Dirs use ("induced");
+   for Object_Dir use "obj/" & BWT.Build & "/induced";
+   package Compiler is
+      case BWT.Build is
+         when "bench" =>
+            for Default_Switches ("Ada") use
+              ("-gnat2022", "-O2", "-gnatp", "-gnatn", "-gnatwa");
+         when others =>
+            --  The trial's structural assertions run in its normal tests.
+            for Default_Switches ("Ada") use
+              ("-gnat2022", "-O2", "-gnata", "-gnatwa");
+      end case;
+   end Compiler;
+   package Prove is
+      for Proof_Switches ("Ada") use ("--report=all", "--checks-as-errors=on");
+   end Prove;
+end Induced;

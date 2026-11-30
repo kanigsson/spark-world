@@ -8,6 +8,16 @@ finite-word induction proof;
 `make prove` checks the sources directly, without an external proof bridge.
 All shipped Ada is in SPARK. [PROOF.md](PROOF.md) maps the proof.
 
+Standing exception: `induced/` is an opt-in induced-sorting prototype in a
+separate `induced.gpr`, not used by the public API. It is in SPARK but has
+outstanding initialization, bounds and termination checks, and no functional
+sorting proof. `make prove-induced` deliberately reports these as errors;
+never suppress them or use the core's successful `make prove` receipt as
+evidence for this prototype. `induced/README.md` describes the proof boundary.
+The 2026-11-30 prototype run leaves 211 checks open (193 runtime, eight
+assertions, six initialization, four termination) under FSF 16.1.0 at level 2,
+5 seconds. The checked prototype tests pass 67,291 comparisons and round trips.
+
 `make prove` must report zero unproved checks. It names the pinned prover and
 treats unproved checks as errors. Keep `-U`, or uncalled ghost proof units
 drop out of the run. The budget is 20 seconds, up from the 5 the proof was

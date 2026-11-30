@@ -276,6 +276,15 @@ Unchecked items are proposals. None of them is needed for what is proved today.
   use the same circular sort, or SA-IS with the end marker from the generic
   alphabet.
 
+  **Trial implemented (2026-11-30):** the separate `induced/` package adapts
+  the circular induced sorter to SPARK, using byte input, integer recursive
+  names and packed type/boundary flags. On the 51 corpus prefixes it is
+  1.90×/2.03× faster than doubling at 1/4 MiB, at 0.92×/1.05× the C++
+  reference time. All outputs match. Some inputs regress, especially random
+  bytes; this is not an across-the-board win. The functional proof remains
+  unwritten and 211 checks remain open, so the public encoder has not changed.
+  See [induced/README.md](induced/README.md) for the algorithm and proof plan.
+
 ## Tier 3: applications beyond compression
 
 Listed roughly by payoff over effort. Each one names the specification to

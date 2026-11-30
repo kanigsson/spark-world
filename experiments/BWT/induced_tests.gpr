@@ -1,0 +1,11 @@
+with "induced.gpr";
+with "bwt.gpr";
+project Induced_Tests is
+   for Source_Dirs use ("induced/tests");
+   for Object_Dir use "obj/" & BWT.Build & "/induced-tests";
+   for Exec_Dir use "bin/" & BWT.Build;
+   for Main use ("test_induced.adb");
+   package Compiler is
+      for Default_Switches ("Ada") use ("-gnat2022", "-gnata", "-gnatwa", "-O2");
+   end Compiler;
+end Induced_Tests;

@@ -1,0 +1,11 @@
+with "induced.gpr";
+with "bwt.gpr";
+project Induced_Bench is
+   for Source_Dirs use ("induced/bench");
+   for Object_Dir use "obj/bench/induced-driver";
+   for Exec_Dir use "bin/bench";
+   for Main use ("induced_file.adb");
+   package Compiler is
+      for Default_Switches ("Ada") use ("-gnat2022", "-O2", "-gnatp", "-gnatn");
+   end Compiler;
+end Induced_Bench;

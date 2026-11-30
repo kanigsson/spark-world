@@ -149,3 +149,33 @@ The Fine–Wilf optimization affects `Rotations.Less`, which the production
 prefix-doubling encoders do not call. `bin/bench/time_less` (built with
 `reference.gpr`) separately times tied and mismatching rotation comparisons.
 [ROADMAP.md](ROADMAP.md) records how each figure was reached.
+
+### Induced-sorting trial
+
+The opt-in [circular induced sorter](induced/README.md) implements bijective
+encoding in SPARK. It is experimental: 211 safety/initialization/termination
+and structural-assertion checks remain open, and the functional sorting
+specification and proof have not been added. The public API still uses the
+proved doubling implementation.
+
+A fresh comparison on the same 51 prefixes, with the same compiler, flags,
+CPU and three-repetition protocol, measured:
+
+| Size | Speedup over doubling (higher is better) | Time / C++ BBWT reference (lower is better) |
+|---|---:|---:|
+| 1 MiB | 1.90× | 0.92× |
+| 4 MiB | 2.03× | 1.05× |
+
+All columns match both implementations, and both inverses recover the input.
+The gain is concentrated on difficult inputs: 4 MiB `abba` is 8.67× faster.
+There are regressions: 4 MiB `x-ray` takes 1.35× the doubling time, and a
+separate seeded-random-byte input takes 1.73×. The synthetic inputs are not
+included in the table's geometric means. Peak process memory on 4 MiB
+`dickens`, `abba` and `dna` falls from about 262 MiB to 91–101 MiB; the C++
+reference uses 37–42 MiB on those inputs.
+
+`make test-induced` runs the checked prototype comparisons;
+`make bench-induced` reproduces the three-implementation CSV comparison.
+`make prove-induced` exposes the incomplete proof and currently exits with
+failure. See the prototype README for its exact scope and the proof work
+needed before adoption.
