@@ -34,7 +34,9 @@ Before changing code, know:
   `Is_Bijective_BWT`) and the rotation vocabulary they use live in `BWT`'s
   spec: a parent's contracts cannot name its children. Lemmas about that
   vocabulary stay in `Rotations` and `Sorting`.
-- Both encoders read their tables from `Doubling.Sorted_Rows`. The
+- Both encoders use `Doubling.Sorted_Positions`; `Rows_Of` supplies their
+  ghost table for the existing uniqueness proofs. `Sorted_Rows` remains a
+  materializing wrapper for clients that need a table. The
   selection-sorted tables (`Classical_Table` in `BWT`'s body,
   `Bijective.Table_Of`) are ghost now: they only define the specified rows.
   A change to an encoder's order must keep the hypotheses of the
@@ -44,7 +46,12 @@ Before changing code, know:
 - Doubling ranks are class heads, not dense: a rank is where its class's
   run starts in SA, minus one. `Slots` places elements by those runs, so a
   change that renumbers ranks breaks the round. Keep each random-access
-  pass in its own loop; fusing them was several times slower.
+  pass in its own loop; fusing them was several times slower. `Second_Keys`
+  reduces the shift once per factor and reads two contiguous ranges.
+  Sparse `Read_Keys` resolves addresses before gathering ranks when there
+  are several factors; the single-factor path keeps its direct gather. The
+  bijective encoder gathers from a byte array of preceding letters, not factor
+  records.
 - Sparse rounds (`Sparse_Double`) sort only the classes with several rows,
   under `Double`'s contract. They read every second key of the round before
   changing any rank. Updating ranks in place, as Larsson and Sadakane do,
@@ -58,11 +65,12 @@ Before changing code, know:
 - The classical decoder packs an LF link and a letter into 32 bits, which
   holds only while `Max_Length` is 2**24.
 
-Validation (2026-11-30): the native Fine–Wilf proof and the full project
-prove all 10,676 checks with GNATprove FSF 16.1.0, with no assumptions,
-suppressed checks or skipped entities. Native tests pass 881,795 checks,
-executable-contract tests pass 2,348, and flow passes 273 checks. The proof uses existing sessions, rechecked against
-the current sources. The earlier from-scratch timing below predates this change.
+Validation (2026-11-30): the native Fine–Wilf proof, encoder refinements and
+the full project prove all 10,873 checks with GNATprove FSF 16.1.0, with no
+assumptions, suppressed checks or skipped entities. Native tests pass 881,796
+checks, executable-contract tests pass 2,349, and flow passes 276 checks. The
+proof uses existing sessions, rechecked against the current sources. The
+earlier from-scratch timing below predates this change.
 
 Validation (2026-09-25, `Max_Length` = 2**24): `make prove` proves all 10,406
 checks under the pinned GNATprove FSF 16.1.0 (Why3 1.8.2+git, CVC5 1.3.2,

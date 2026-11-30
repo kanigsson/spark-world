@@ -1,3 +1,4 @@
+with BWT.Doubling;
 with BWT;
 with BWT.Circular;
 with BWT.FM_Index;
@@ -275,6 +276,15 @@ procedure Test_BWT is
 
 begin
    Start ("BWT", Stop_On_Fail => True);
+   --  Empty tables can have upper bounds below zero. Keep those bounds
+   --  when reconstructing the ghost view or returning a materialized table.
+   declare
+      Empty : constant Table (1 .. -1) := (others => (1, 1, 0));
+      Rows  : constant Table :=
+        Doubling.Sorted_Rows ("", Empty, Earlier_First);
+   begin
+      Check (Rows'First = 1 and then Rows'Last = -1, "empty table bounds");
+   end;
    --  aba and abaab first differ on letter seven. Cutting one more
    --  comparison would incorrectly return a tie.
    declare

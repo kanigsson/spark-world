@@ -1,3 +1,5 @@
+with BWT.Ranks;
+
 --  Rotation tables sorted by prefix doubling. Each round ranks the rows by
 --  twice as many letters as the last, from pairs of the last round's ranks.
 --  The result meets the hypotheses of Classical_Rows_Unique and
@@ -23,6 +25,35 @@ is
                                and then Factors (Q).Length
                                         = Factors (P).Length)))
    with Ghost, Pre => Supported (S);
+
+   --  Materialize rows only for callers that need the full table. Encoders
+   --  use this as a ghost view of their sorted positions.
+   function Rows_Of (Factors : Table; Order : Ranks.Mapping) return Table
+   with
+     Pre  =>
+       Factors'First = 1
+       and then Factors'Length <= Max_Length
+       and then Order'First = 1
+       and then Order'Length = Factors'Length
+       and then (for all P of Order => P in Factors'Range),
+     Post =>
+       Rows_Of'Result'First = 1
+       and then Rows_Of'Result'Last = Factors'Last
+       and then Rows_Of'Result'Length = Factors'Length
+       and then (for all I in Order'Range =>
+                   Rows_Of'Result (I) = Factors (Order (I)));
+
+   function Sorted_Positions
+     (S : String; Factors : Table; Ties : Tie_Order) return Ranks.Mapping
+   with
+     Pre  => Supported (S) and then Cycles (S, Factors),
+     Post =>
+       Sorted_Positions'Result'Length = S'Length
+       and then Ranks.Permutation (Sorted_Positions'Result)
+       and then Well_Formed (S, Rows_Of (Factors, Sorted_Positions'Result))
+       and then Distinct (Rows_Of (Factors, Sorted_Positions'Result))
+       and then Same_Rows (Rows_Of (Factors, Sorted_Positions'Result), Factors)
+       and then Sorted (S, Rows_Of (Factors, Sorted_Positions'Result), Ties);
 
    function Sorted_Rows
      (S : String; Factors : Table; Ties : Tie_Order) return Table

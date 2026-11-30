@@ -64,8 +64,9 @@ Unchecked items are proposals. None of them is needed for what is proved today.
   proved equal to the procedures. This is a usability problem, not only a
   speed one: with the default 8 MiB stack, the encoders raise `Storage_Error`
   from about 1 MiB, so `Max_Length` is only reachable with an unlimited stack.
-  Peak memory is about 56 bytes per input byte, mostly 12-byte `Rotation`
-  tables and fresh key arrays in every round.
+  Measured peak process memory for bijective encoding is about 262 MiB on
+  three 4 MiB inputs (2026-11-30), including the initial 12-byte `Rotation`
+  table and the round workspace.
 
 ## Tier 1: fast decoders (refinements, cheap)
 
@@ -210,11 +211,21 @@ Unchecked items are proposals. None of them is needed for what is proved today.
     factor table (from 37 ms to 5 ms), and the second keys of a round are
     two block copies of the ranks.
 
-  Open: the classical encoder still builds a 12-byte rotation table
-  (`Initial_Rows`, about 20 ms) only to hand it to `Sorted_Rows`. Reading
-  the last column from SA directly would need `Sorted_Rows` to return SA,
-  with the table kept ghost; `Classical_Rows_Unique` and the matrix lemmas
-  are phrased over the table.
+  Since 2026-11-30, both encoders consume `Sorted_Positions`, with the
+  sorted table supplied by ghost `Rows_Of` for the existing proofs. The
+  bijective encoder gathers preceding bytes from a position-indexed array.
+  Its dense second-key pass reduces the shift once per factor and copies
+  two contiguous ranges; its sparse pass separates address resolution
+  from rank gathering. The single-factor sparse path keeps a direct gather.
+  Against `a434cc8`, these changes give 1.10×/1.11× bijective speedups at
+  1/4 MiB and about 2% classical gains overall. Some files regress: repeated
+  `test1` runs take about 6–7% longer. Peak process memory on three 4 MiB
+  inputs falls from about 310 MiB to 262 MiB. See README for fresh reference
+  ratios and the reproducible before/after driver.
+
+  Open: both encoders still build the initial 12-byte rotation table for
+  the sorting kernel. Removing this runtime representation needs a further
+  interface change; the sorted output table is now ghost in the encoders.
 - [x] **Skip settled groups** (Larsson–Sadakane, 2026-09-25). Once at most
   a quarter of the rows are unsettled, `Sparse_Double` replaces the global
   round. It has the same contract, so nothing downstream changed. It sorts

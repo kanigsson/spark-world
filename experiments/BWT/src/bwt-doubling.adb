@@ -829,6 +829,63 @@ is
       end if;
    end Jump_Single;
 
+   --  A common shift for every position of one factor. The executable
+   --  caller reduces H once, then copies the two contiguous rank ranges.
+   procedure Jump_Factor (S : String; F : Table; P : Positive; H, D : Natural)
+   with
+     Ghost,
+     Pre  =>
+       Supported (S)
+       and then Cycles (S, F)
+       and then P in F'Range
+       and then H <= 4 * Max_Length
+       and then D = H mod F (P).Length,
+     Post =>
+       Jump (S, F, P, H)
+       = (if P + D < F (P).First + F (P).Length
+          then P + D
+          else P + D - F (P).Length);
+
+   procedure Jump_Factor (S : String; F : Table; P : Positive; H, D : Natural)
+   is
+      L : constant Positive := F (P).Length;
+      A : constant Positive := F (P).First;
+      Q : constant Natural := H / L;
+   begin
+      pragma Assert (F (P).Offset = P - A);
+      pragma Assert (H = Q * L + D);
+      if P + D < A + L then
+         pragma Assert (P - A + H = (P - A + D) + Q * L);
+         pragma Assert ((P - A + H) mod L = P - A + D);
+      else
+         pragma Assert (P - A + H = (P - A + D - L) + (Q + 1) * L);
+         pragma Assert ((P - A + H) mod L = P - A + D - L);
+      end if;
+   end Jump_Factor;
+
+   procedure Next_Factor (S : String; F : Table; Last : Positive)
+   with
+     Ghost,
+     Pre  =>
+       Supported (S)
+       and then Cycles (S, F)
+       and then Last in 1 .. S'Length - 1
+       and then F (Last).First + F (Last).Length - 1 = Last,
+     Post => F (Last + 1).First = Last + 1;
+
+   procedure Next_Factor (S : String; F : Table; Last : Positive) is
+   begin
+      if F (Last + 1).First <= Last then
+         pragma
+           Assert
+             (F (Last)
+                = (F (Last + 1).First,
+                   F (Last + 1).Length,
+                   Last - F (Last + 1).First));
+         pragma Assert (False);
+      end if;
+   end Next_Factor;
+
    --  Second (K) := R (Jump (K, H)), for all K. A single factor needs no
    --  table: the ranks H letters on are the ranks rotated, two block copies.
    procedure Second_Keys
@@ -892,14 +949,49 @@ is
             end loop;
          end;
       else
-         for K in 1 .. N loop
-            Second (K) := R (Jump (S, F, K, H));
-            pragma
-              Loop_Invariant
-                (for all J in 1 .. K =>
-                   Second (J)'Initialized
-                   and then Second (J) = R (Jump (S, F, J, H)));
-         end loop;
+         declare
+            First : Positive := 1;
+         begin
+            while First <= N loop
+               pragma Loop_Invariant (First <= N + 1);
+               pragma
+                 Loop_Invariant (if First <= N then F (First).First = First);
+               pragma
+                 Loop_Invariant
+                   (for all J in 1 .. First - 1 =>
+                      Second (J)'Initialized
+                      and then Second (J) = R (Jump (S, F, J, H)));
+               pragma Loop_Variant (Increases => First);
+               declare
+                  L    : constant Positive := F (First).Length;
+                  Last : constant Positive := First + L - 1;
+                  D    : constant Natural := Reduce (H, L);
+               begin
+                  for K in First .. Last - D loop
+                     Jump_Factor (S, F, K, H, D);
+                     Second (K) := R (K + D);
+                     pragma
+                       Loop_Invariant
+                         (for all J in First .. K =>
+                            Second (J)'Initialized
+                            and then Second (J) = R (Jump (S, F, J, H)));
+                  end loop;
+                  for K in Last - D + 1 .. Last loop
+                     Jump_Factor (S, F, K, H, D);
+                     Second (K) := R (K + D - L);
+                     pragma
+                       Loop_Invariant
+                         (for all J in First .. K =>
+                            Second (J)'Initialized
+                            and then Second (J) = R (Jump (S, F, J, H)));
+                  end loop;
+                  if Last < N then
+                     Next_Factor (S, F, Last);
+                  end if;
+                  First := Last + 1;
+               end;
+            end loop;
+         end;
       end if;
    end Second_Keys;
 
@@ -1961,17 +2053,43 @@ is
       N : constant Positive := S'Length;
       D : constant Natural := Reduce (H, N);
    begin
-      for P in I .. J loop
-         if Single then
+      --  A single factor needs no metadata lookup: keep its direct gather.
+      if Single then
+         for P in I .. J loop
             Jump_Single (S, F, SA (P), H);
             Along (P) :=
               R (if SA (P) + D <= N then SA (P) + D else SA (P) + D - N);
-         else
-            Along (P) := R (Jump (S, F, SA (P), H));
-         end if;
+            pragma
+              Loop_Invariant
+                (for all Q in I .. P =>
+                   Along (Q) = R (Jump (S, F, SA (Q), H)));
+            pragma
+              Loop_Invariant
+                (for all Q in 1 .. N =>
+                   (if Q not in I .. P then Along (Q) = Along'Loop_Entry (Q)));
+         end loop;
+         return;
+      end if;
+      --  Resolve factor-relative addresses before gathering ranks, so a
+      --  rank load need not wait for metadata loads in the same iteration.
+      for P in I .. J loop
+         Along (P) := Jump (S, F, SA (P), H);
+         pragma
+           Loop_Invariant
+             (for all Q in I .. P => Along (Q) = Jump (S, F, SA (Q), H));
+         pragma
+           Loop_Invariant
+             (for all Q in 1 .. N =>
+                (if Q not in I .. P then Along (Q) = Along'Loop_Entry (Q)));
+      end loop;
+      for P in I .. J loop
+         Along (P) := R (Along (P));
          pragma
            Loop_Invariant
              (for all Q in I .. P => Along (Q) = R (Jump (S, F, SA (Q), H)));
+         pragma
+           Loop_Invariant
+             (for all Q in P + 1 .. J => Along (Q) = Jump (S, F, SA (Q), H));
          pragma
            Loop_Invariant
              (for all Q in 1 .. N =>
@@ -2955,26 +3073,29 @@ is
 
    --  The table read off final ranks, equal ranks in tie order.
    procedure Lay_Out
-     (S : String; F : Table; R : Keys; Ties : Tie_Order; Rows : out Table)
+     (S : String; F : Table; R : Keys; Ties : Tie_Order; Order : out Mapping)
    with
      Pre  =>
        Supported (S)
        and then Cycles (S, F)
        and then S'Length > 0
        and then Ranked (S, F, R, 2 * S'Length)
-       and then Rows'First = 1
-       and then Rows'Length = S'Length,
+       and then Order'First = 1
+       and then Order'Length = S'Length,
      Post =>
-       Well_Formed (S, Rows)
-       and then Distinct (Rows)
-       and then Same_Rows (Rows, F)
-       and then Sorted (S, Rows, Ties);
+       Permutation (Order)
+       and then Well_Formed (S, Rows_Of (F, Order))
+       and then Distinct (Rows_Of (F, Order))
+       and then Same_Rows (Rows_Of (F, Order), F)
+       and then Sorted (S, Rows_Of (F, Order), Ties);
 
    procedure Lay_Out
-     (S : String; F : Table; R : Keys; Ties : Tie_Order; Rows : out Table)
+     (S : String; F : Table; R : Keys; Ties : Tie_Order; Order : out Mapping)
    is
-      N   : constant Positive := S'Length;
-      Key : Keys (1 .. N) := (others => 0);
+      Rows : Table (Order'Range)
+      with Ghost;
+      N    : constant Positive := S'Length;
+      Key  : Keys (1 .. N) := (others => 0);
    begin
       for K in 1 .. N loop
          Key (K) := R (Tie_Position (N, K, Ties));
@@ -2988,8 +3109,14 @@ is
          with Ghost;
       begin
          Rows := (others => (1, 1, 0));
+         Order := (others => 1);
          for K in 1 .. N loop
+            Order (Map (K)) := Tie_Position (N, K, Ties);
             Rows (Map (K)) := F (Tie_Position (N, K, Ties));
+            pragma
+              Loop_Invariant
+                (for all J in 1 .. K =>
+                   Order (Map (J)) = Tie_Position (N, J, Ties));
             pragma
               Loop_Invariant
                 (for all J in 1 .. K =>
@@ -3025,6 +3152,12 @@ is
                    (for all L in K .. N =>
                       Key_LE (S, Rows (K), Rows (L), Ties)));
          end loop;
+         pragma
+           Assert
+             (for all I in Order'Range =>
+                Order (I) = Tie_Position (N, Inv (I), Ties));
+         pragma Assert (Permutation (Order));
+         pragma Assert (Rows_Of (F, Order) = Rows);
       end;
    end Lay_Out;
 
@@ -3036,11 +3169,10 @@ is
       Single : Boolean;
       R      : Keys;
       SA     : Mapping;
-      Ties   : Tie_Order;
-      Rows   : out Table)
+      Ties   : Tie_Order)
    with
-     Relaxed_Initialization => Rows,
-     Pre                    =>
+     Ghost,
+     Pre  =>
        Supported (S)
        and then Cycles (S, F)
        and then S'Length > 0
@@ -3052,15 +3184,12 @@ is
        and then SA'First = 1
        and then SA'Length = S'Length
        and then Permutation (SA)
-       and then (for all P in SA'Range => R (SA (P)) = P - 1)
-       and then Rows'First = 1
-       and then Rows'Length = S'Length,
-     Post                   =>
-       Rows'Initialized
-       and then Well_Formed (S, Rows)
-       and then Distinct (Rows)
-       and then Same_Rows (Rows, F)
-       and then Sorted (S, Rows, Ties);
+       and then (for all P in SA'Range => R (SA (P)) = P - 1),
+     Post =>
+       Well_Formed (S, Rows_Of (F, SA))
+       and then Distinct (Rows_Of (F, SA))
+       and then Same_Rows (Rows_Of (F, SA), F)
+       and then Sorted (S, Rows_Of (F, SA), Ties);
 
    procedure Read_Off
      (S      : String;
@@ -3068,11 +3197,12 @@ is
       Single : Boolean;
       R      : Keys;
       SA     : Mapping;
-      Ties   : Tie_Order;
-      Rows   : out Table)
+      Ties   : Tie_Order)
    is
-      N   : constant Positive := S'Length;
-      Inv : constant Mapping := Permutations.Inverse (SA)
+      Rows : Table (SA'Range)
+      with Ghost, Relaxed_Initialization;
+      N    : constant Positive := S'Length;
+      Inv  : constant Mapping := Permutations.Inverse (SA)
       with Ghost;
    begin
       --  A single factor's rows are known without reading its table.
@@ -3088,6 +3218,7 @@ is
              (for all J in 1 .. I =>
                 Rows (J)'Initialized and then Rows (J) = F (SA (J)));
       end loop;
+
       pragma Assert (Rows'Initialized);
       pragma Assert (for all P in 1 .. N => F (P) = Rows (Inv (P)));
       pragma Assert (Same_Rows (Rows, F));
@@ -3115,6 +3246,7 @@ is
              (for all K in 1 .. I =>
                 (for all L in K .. N => Key_LE (S, Rows (K), Rows (L), Ties)));
       end loop;
+      pragma Assert (Rows_Of (F, SA) = Rows);
    end Read_Off;
 
    --  Ranks the rows by prefix doubling, up to the full horizon. Rounds
@@ -3238,18 +3370,34 @@ is
       Settle (S, Factors, R, Last_H, H, Longest);
    end Rank_All;
 
-   function Sorted_Rows
-     (S : String; Factors : Table; Ties : Tie_Order) return Table
+   function Rows_Of (Factors : Table; Order : Mapping) return Table is
+      Rows : Table (Factors'Range);
+   begin
+      for I in Rows'Range loop
+         Rows (I) := Factors (Order (I));
+         pragma
+           Loop_Invariant
+             (for all J in 1 .. I => Rows (J) = Factors (Order (J)));
+      end loop;
+      return Rows;
+   end Rows_Of;
+
+   function Sorted_Positions
+     (S : String; Factors : Table; Ties : Tie_Order) return Mapping
    is
-      N    : constant Natural := S'Length;
-      Rows : Table (1 .. N);
+      N     : constant Natural := S'Length;
+      Order : Mapping (1 .. N);
    begin
       if N = 0 then
-         return Factors;
+         declare
+            Empty : constant Mapping (1 .. 0) := (others => 1);
+         begin
+            pragma Assert (Rows_Of (Factors, Empty) = Factors);
+            return Empty;
+         end;
       end if;
       declare
          R       : Keys (1 .. N);
-         SA      : Mapping (1 .. N);
          --  Where the factor of each position starts.
          Start   : Mapping (1 .. N) := (others => 1);
          --  One factor, as in the classical table: positions move back
@@ -3279,13 +3427,20 @@ is
          end if;
          pragma Assert (for all P in 1 .. N => Factors (P).Length <= Longest);
          pragma Assert (for all P in 1 .. N => Start (P) = Factors (P).First);
-         Rank_All (S, Factors, Start, Single, Longest, R, SA, Settled);
+         Rank_All (S, Factors, Start, Single, Longest, R, Order, Settled);
          if Settled then
-            Read_Off (S, Factors, Single, R, SA, Ties, Rows);
+            Read_Off (S, Factors, Single, R, Order, Ties);
          else
-            Lay_Out (S, Factors, R, Ties, Rows);
+            Lay_Out (S, Factors, R, Ties, Order);
          end if;
       end;
-      return Rows;
+      return Order;
+   end Sorted_Positions;
+   function Sorted_Rows
+     (S : String; Factors : Table; Ties : Tie_Order) return Table
+   is
+      Order : constant Mapping := Sorted_Positions (S, Factors, Ties);
+   begin
+      return Rows_Of (Factors, Order);
    end Sorted_Rows;
 end BWT.Doubling;

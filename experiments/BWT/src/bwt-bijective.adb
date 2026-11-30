@@ -155,16 +155,32 @@ is
    end Table_Of;
 
    function Encode (S : String) return String is
-      Rows      : constant Table :=
-        Doubling.Sorted_Rows (S, Factor_Rotations (S), Later_First);
+      Factors   : constant Table := Factor_Rotations (S);
+      Order     : constant Mapping :=
+        Doubling.Sorted_Positions (S, Factors, Later_First);
+      Rows      : constant Table := Doubling.Rows_Of (Factors, Order)
+      with Ghost;
       Canonical : constant Table := Table_Of (S)
       with Ghost;
+      --  Gather bytes in sorted order, rather than factor descriptors.
+      Previous  : String (1 .. S'Length)
+      with Relaxed_Initialization;
       Result    : String (1 .. S'Length) := (others => Character'First);
    begin
       Sorting.Same_Rows_Trans (Canonical, Factor_Rotations (S), Rows);
       Sorting.Sorted_Unique (S, Canonical, Rows, Later_First);
-      for I in Rows'Range loop
-         Result (I) := Rotations.Last_Letter (S, Rows (I));
+      for P in Previous'Range loop
+         Previous (P) := Rotations.Last_Letter (S, Factors (P));
+         pragma
+           Loop_Invariant
+             (for all J in 1 .. P =>
+                Previous (J)'Initialized
+                and then Previous (J)
+                         = Letter (S, Factors (J), Factors (J).Length - 1));
+      end loop;
+      pragma Assert (Previous'Initialized);
+      for I in Order'Range loop
+         Result (I) := Previous (Order (I));
          pragma
            Loop_Invariant
              (for all J in 1 .. I =>

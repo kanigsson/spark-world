@@ -98,9 +98,9 @@ geometric mean over the corpora. Lower is better, and 1× is parity.
 
 | Transform        | Reference                              | 1 MiB | 4 MiB |
 |------------------|----------------------------------------|-------|-------|
-| Classical encode | faster of libsais (on S·S) and bzip2   | 3.24× | 3.55× |
-| Bijective encode | Bannai et al.'s linear-time BBWT       | 1.92× | 2.36× |
-| Classical decode | libsais `unbwt`                        | 3.23× | 3.45× |
+| Classical encode | faster of libsais (on S·S) and bzip2   | 3.15× | 3.42× |
+| Bijective encode | Bannai et al.'s linear-time BBWT       | 1.76× | 2.23× |
+| Classical decode | libsais `unbwt`                        | 3.43× | 4.11× |
 | Bijective decode | Bannai et al.'s `unbbwt`               | 1.12× | 1.15× |
 
 All 51 prefixes matched the reference columns and decoded back to the
@@ -108,6 +108,18 @@ original bytes. Classical primary indices can differ on periodic input;
 these alternative encodings were also checked by decoding. These are fresh
 measurements against the pinned reference revisions below; changes from the
 September measurements also include compiler and reference-version changes.
+
+The encoders now consume sorted positions, keeping the sorted rotation table
+ghost. Bijective second-key generation walks each factor as two contiguous
+rank ranges, and sparse rounds separate factor navigation from rank reads.
+Against commit `a434cc8`, alternating before/after runs on the same prefixes
+gave 1.10× and 1.11× bijective speedups at 1 and 4 MiB; classical encoding
+improved about 2% overall. All outputs, including classical primary indices,
+were identical. These are aggregate gains: repeated 1 MiB `test1` runs still
+took about 6–7% longer. At 4 MiB, peak process memory on `dickens`, `abba`
+and `dna` fell from about 310 MiB to 262 MiB. The initial factor table remains
+runtime data. The decoders did not change; their fresh ratios above should
+not be attributed to this encoder optimization.
 
 `make bench-corpora` reports this project's timings. `make bench-reference`
 builds libsais, bzip2 1.0.8 and Bannai et al.'s BBWT under ignored
@@ -124,6 +136,13 @@ an otherwise idle machine:
 ```sh
 make bench-reference > obj/reference-results.csv
 python3 bench/reference/summarize.py obj/reference-results.csv
+```
+
+To compare two production encoder builds on the cached corpora, with exact
+output checks and alternating binary order:
+
+```sh
+python3 bench/reference/compare_encoders.py /path/to/before/bwt_file bin/bench/bwt_file > obj/encoder-comparison.csv
 ```
 
 The Fine–Wilf optimization affects `Rotations.Less`, which the production

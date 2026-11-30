@@ -151,8 +151,11 @@ is
         Annotate (GNATprove, Hide_Info, "Expression_Function_Body", Sorted);
       Rotations : constant Rotation_Table := Initial_Rows (S);
       pragma Assert (Doubling.Cycles (S, Rotations));
+      Order     : constant Indices :=
+        Doubling.Sorted_Positions (S, Rotations, Earlier_First);
       Rows      : constant Rotation_Table :=
-        Doubling.Sorted_Rows (S, Rotations, Earlier_First);
+        Doubling.Rows_Of (Rotations, Order)
+      with Ghost;
       Result    : Classical_Result (S'Length) :=
         (Length  => S'Length,
          Last    => (others => Character'First),
@@ -164,9 +167,10 @@ is
       end if;
       Classical_Shape (Rows, Rotations, S'Length);
       Matrices.Classical_Closed (S, Rows);
-      for I in Rows'Range loop
-         Result.Last (I) := BWT.Rotations.Last_Letter (S, Rows (I));
-         if Rows (I).Offset = 0 then
+      for I in Order'Range loop
+         Result.Last (I) :=
+           BWT.Rotations.Last_Letter (S, (1, S'Length, Order (I) - 1));
+         if Order (I) = 1 then
             Result.Primary := I;
          end if;
          pragma Loop_Invariant (Result.Primary <= I);

@@ -61,14 +61,19 @@ children's declarations. `Rotations` and `Sorting` keep the lemmas.
 
 ## Encoding by prefix doubling
 
-Both encoders build their tables with `Doubling.Sorted_Rows`. It sorts any
+Both encoders obtain an order from `Doubling.Sorted_Positions`. It sorts any
 *cycle table*: row P is the rotation, starting at P, of the factor that
 contains P. `Doubling.Cycles` states this, in the same words as the first
 part of `Lyndon_Factorization`. The classical table is one factor of length
 N, from `Initial_Rows`. The bijective one is the Lyndon factors, from
 Duval. `Classical_Rows_Unique`, and the same two lemmas in
 `Bijective.Encode`, then show that the result is the specified table. The
-proof never mentions the selection sort.
+proof never mentions the selection sort. `Rows_Of` reconstructs the table as
+`F (Order (I))` for these ghost arguments; the encoders never materialize it.
+`Sorted_Rows` remains a wrapper for the table-returning public operations.
+The bijective encoder first reads preceding letters in position order, then
+uses the sorted positions to gather bytes. The classical encoder reads its
+preceding letters directly from the input.
 
 The invariant is `Ranked (S, F, R, H)`: for every pair of positions,
 `R (A) <= R (B)` is `LE` over H letters of their rows, and `R (A) = R (B)` is
@@ -97,7 +102,7 @@ The invariant is `Ranked (S, F, R, H)`: for every pair of positions,
 - `Dense_Runs` numbers the classes of equal pairs as runs, in place along
   SA. Its loop keeps the pairwise fact "ranks compare as pairs" for the
   prefix it has numbered. If there are N classes, `V (P) = P - 1`, the ranks
-  are distinct, and `Read_Off` lays the table out as `F (SA (P))`. `Spread`
+  are distinct, and ghost `Read_Off` proves the order of `F (SA (P))`. `Spread`
   writes the new ranks back to positions.
 - The round keeps each random access in a loop of its own (moving back,
   gathering the first key, finding slots, scattering, gathering the second
@@ -107,6 +112,13 @@ The invariant is `Ranked (S, F, R, H)`: for every pair of positions,
   only a 4-byte start array when the position is at least H letters into
   its factor (`Back_Inside`). In the classical case the second keys are the
   ranks rotated, two block copies (`Second_Keys`, through `Jump_Single`).
+  The bijective case now uses two contiguous ranges per factor too:
+  `Jump_Factor` proves the shift after reducing H once for the factor, and
+  `Next_Factor` proves that iteration resumes at the following boundary.
+  For several factors, sparse `Read_Keys` first resolves shifted positions
+  in `Along`, then replaces them with ranks in a separate gather pass.
+  The single-factor case keeps its direct gather: it has no metadata
+  dependency to remove.
 - The loop stops when H reaches twice the longest factor or the ranks are
   distinct. `Rotations.Settled` lifts either case to the horizon 2N. Past
   both periods, equal prefixes stay equal (`Extend_Equality`). A mismatch
@@ -139,7 +151,7 @@ The invariant is `Ranked (S, F, R, H)`: for every pair of positions,
   a group that splits entirely joins the stretch before it (`Skips_Close`).
 - After the loop, when some ranks are equal, `Lay_Out` sorts once more by
   (rank, position), with positions reversed for `Later_First`. That order is
-  `Key_LE`.
+  `Key_LE`. It emits positions; its rotation table is ghost.
 
 Only the final pass needs the tie order. The rounds may leave equal ranks in
 any order. `Reduce` is a division-free `mod` for arguments below twice the
