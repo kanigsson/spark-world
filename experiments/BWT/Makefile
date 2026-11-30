@@ -3,7 +3,6 @@ include ../../tools/project.mk
 #  Pinned: this project proves clean under the pinned prover, so it states
 #  which prover that is rather than trusting PATH. See tools/toolchain.mk.
 GNATPROVE ?= $(SPARK_WORLD_PROVE)
-LEAN_SPARK_MISC ?= ../../../lean-spark-misc
 
 .PHONY: build test test-contracts flow prove bench bench-corpora
 build:
@@ -28,8 +27,8 @@ flow:
 #  Max_Length grew to 2**24, even at level 4 with a minute each; Alt-Ergo
 #  needs a fraction of a second for them.
 prove:
-	python3 "$(LEAN_SPARK_MISC)/experiments/bwt-words/fine_wilf_caller.py" . \
-	  --gnatprove "$(GNATPROVE)" --full --jobs $(JOBS)
+	$(GNATPROVE) -P bwt.gpr -U --level=2 --timeout=20 \
+	  --prover=cvc5,z3,altergo --counterexamples=off -j$(JOBS)
 
 #  Real text for the SOURCE shape: the repository's own tracked sources and
 #  documents, in a fixed order, so that it only changes with the commit.
@@ -64,3 +63,11 @@ bench-corpora:
 	$(GPRBUILD) -P bench.gpr -XBWT_BUILD=bench -j$(JOBS)
 	ulimit -s unlimited && bin/bench/bench_corpora \
 	  $(foreach n,$(CORPORA_SIZES),$(CORPORA)/$(n)/*)
+
+# External implementations are built in ignored obj/reference; run serially
+# on one CPU with three repetitions and compare the produced bytes.
+.PHONY: bench-reference
+bench-reference:
+	@bench/fetch-corpora.sh $(CORPORA) $(CORPORA_SIZES) >&2
+	@GPRBUILD="$(GPRBUILD)" JOBS=$(JOBS) bench/reference/build.sh >&2
+	@python3 bench/reference/run.py $(CORPORA) $(CORPORA_SIZES)

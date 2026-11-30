@@ -1,0 +1,10 @@
+with "bwt.gpr";
+project Reference is
+   for Source_Dirs use ("bench");
+   for Object_Dir use "obj/bench/reference";
+   for Exec_Dir use "bin/bench";
+   for Main use ("bwt_file.adb", "time_less.adb");
+   package Compiler is
+      for Default_Switches ("Ada") use ("-gnat2022", "-O2", "-gnatp", "-gnatn");
+   end Compiler;
+end Reference;

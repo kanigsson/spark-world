@@ -69,15 +69,11 @@ The oracle obtains factors by repeatedly removing the least finite suffix,
 instead of calling Duval. Tests also cover known vectors, periodic strings,
 all byte values, and maximum-length blocks.
 
-The complete proof uses the common-period theorem in `lean-spark-misc`
-(commit `6fe2f99`) for `Rotations.Common_Period`. Its SPARK caller proves
-the comparison bound used by `Rotations.Less`. Put `lean-spark-misc`
-alongside `spark-world` (or set
-`LEAN_SPARK_MISC` to its path), with `lean-spark` alongside `lean-spark-misc`
-and `lake` on PATH. `make prove` checks the original specifications in Lean,
-supplies that one ghost postcondition in a fresh source copy, and runs the
-full GNATprove project there. Running GNATprove directly on the checked-in
-null lemma body leaves its mathematical postcondition open.
+The complete proof is native SPARK. `Rotations.Common_Period` establishes
+Fine–Wilf's sharp comparison bound by induction on the sum of the periods
+of a finite prefix. `make prove` checks the original sources directly with
+GNATprove, including this ghost body; no Lean installation or external
+proof assumption is needed.
 
 See [PROOF.md](PROOF.md) for how the proof is put together and
 [AGENTS.md](AGENTS.md) for what to know before changing it.
@@ -94,27 +90,43 @@ and [Kufleitner, On Bijective Variants of the Burrows-Wheeler Transform](https:/
 contracts) on the public corpora that suffix-sorting and BWT libraries are
 benchmarked on: Silesia, Large Canterbury, the Gauntlet, Pizza&Chili and
 bzip2's samples, cut to 1 MiB and 4 MiB. It downloads them on first use. The
-figures below were measured on 2026-09-25 on an AMD Ryzen 9 3950X (Zen 2).
+figures below were measured on 2026-11-30 on an AMD Ryzen 9 3950X (Zen 2),
+using GNAT/GCC FSF 16.1.0, one CPU, and the minimum of three repetitions.
+There are 29 corpus prefixes at 1 MiB and 22 at 4 MiB.
 Each one is the time taken here divided by a reference implementation's, as a
 geometric mean over the corpora. Lower is better, and 1× is parity.
 
 | Transform        | Reference                              | 1 MiB | 4 MiB |
 |------------------|----------------------------------------|-------|-------|
-| Classical encode | faster of libsais (on S·S) and bzip2   | 2.7×  | 2.6×  |
-| Bijective encode | Bannai et al.'s linear-time BBWT       | 1.9×  | 2.2×  |
-| Classical decode | libsais `unbwt`                        |       | 1.17× |
-| Bijective decode | Bannai et al.'s `unbbwt`               |       | 1.25× |
+| Classical encode | faster of libsais (on S·S) and bzip2   | 3.24× | 3.55× |
+| Bijective encode | Bannai et al.'s linear-time BBWT       | 1.92× | 2.36× |
+| Classical decode | libsais `unbwt`                        | 3.23× | 3.45× |
+| Bijective decode | Bannai et al.'s `unbbwt`               | 1.12× | 1.15× |
 
-- On real text at 4 MiB, classical encoding takes 1.4–2.2× as long as the
-  reference, and is faster than libsais on `x-ray`. Bijective encoding is on
-  par or faster on `dna`, `sao`, `x-ray` and `ooffice` at 1 MiB.
-- The Gauntlet, which is built to defeat suffix sorters, stays 5–9× behind.
-  Nearly every row stays unsettled until the last doubling rounds, and only a
-  linear-time construction would close that gap.
-- A one-off comparison found byte-identical output on 57 inputs. The one
-  exception is the classical primary index on periodic input, which depends
-  on the tie order.
+All 51 prefixes matched the reference columns and decoded back to the
+original bytes. Classical primary indices can differ on periodic input;
+these alternative encodings were also checked by decoding. These are fresh
+measurements against the pinned reference revisions below; changes from the
+September measurements also include compiler and reference-version changes.
 
-The reference implementations and their drivers are not included, so
-`make bench-corpora` reports this project's timings only.
+`make bench-corpora` reports this project's timings. `make bench-reference`
+builds libsais, bzip2 1.0.8 and Bannai et al.'s BBWT under ignored
+`obj/reference`, then compares outputs and reports CSV timings on the cached
+1 MiB and 4 MiB corpora. It uses the minimum of three runs per operation,
+pinned to one CPU, excluding file I/O. Classical columns must match; differing
+primary indices must still decode to the original. Both bijective columns and
+all decoded outputs must match byte for byte. Git revisions of the references
+are pinned in the build script and printed during the build. A C/C++ compiler
+with OpenMP support is required. bzip2's bucket representation cannot handle
+4 MiB, so only libsais supplies the classical reference at that size. Run on
+an otherwise idle machine:
+
+```sh
+make bench-reference > obj/reference-results.csv
+python3 bench/reference/summarize.py obj/reference-results.csv
+```
+
+The Fine–Wilf optimization affects `Rotations.Less`, which the production
+prefix-doubling encoders do not call. `bin/bench/time_less` (built with
+`reference.gpr`) separately times tied and mismatching rotation comparisons.
 [ROADMAP.md](ROADMAP.md) records how each figure was reached.

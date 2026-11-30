@@ -278,11 +278,180 @@ is
       return Size;
    end Mismatch;
 
-   --  The proof driver checks this contract in Lean before supplying its
-   --  postcondition to GNATprove in the proof copy.
-   procedure Common_Period (S : String; A, B : Rotation; K : Natural) is
+   procedure Residue (X : Natural; P, G : Positive)
+   with
+     Ghost,
+     Pre  =>
+       X <= 5 * Max_Length
+       and then P <= 2 * Max_Length
+       and then G <= P
+       and then P mod G = 0,
+     Post => (X mod P) mod G = X mod G;
+
+   procedure Residue (X : Natural; P, G : Positive) is
+      Y : Natural := X;
    begin
-      null;
+      pragma Assert (P = (P / G) * G);
+      while Y >= P loop
+         pragma Loop_Variant (Decreases => Y);
+         pragma Loop_Invariant (Y <= X);
+         pragma Loop_Invariant (Y mod P = X mod P);
+         pragma Loop_Invariant (Y mod G = X mod G);
+         Modulo_Period (Y, P);
+         Modulo_Periods (Y, G, P / G);
+         Y := Y - P;
+      end loop;
+   end Residue;
+
+   --  Euclid's equation, with the elementary divisibility facts needed by
+   --  the finite-word induction below.
+   procedure GCD_Facts (P, Q : Positive)
+   with
+     Ghost,
+     Pre                => P <= 2 * Max_Length and then Q <= 2 * Max_Length,
+     Post               =>
+       GCD (P, Q) <= P
+       and then P mod GCD (P, Q) = 0
+       and then Q mod GCD (P, Q) = 0
+       and then GCD (P, Q) = GCD (Q, P),
+     Subprogram_Variant => (Decreases => Q);
+
+   procedure GCD_Facts (P, Q : Positive) is
+   begin
+      if P mod Q /= 0 then
+         GCD_Facts (Q, P mod Q);
+         Residue (P, Q, GCD (Q, P mod Q));
+      end if;
+   end GCD_Facts;
+
+   procedure GCD_Subtract (P, Q : Positive)
+   with
+     Ghost,
+     Pre  => P < Q and then Q <= 2 * Max_Length,
+     Post => GCD (P, Q - P) = GCD (P, Q);
+
+   procedure GCD_Subtract (P, Q : Positive) is
+   begin
+      GCD_Facts (P, Q);
+      GCD_Facts (P, Q - P);
+      Modulo_Period (Q, P);
+   end GCD_Subtract;
+
+   procedure Finish_Period (T : String; P, G, H : Positive)
+   with
+     Ghost,
+     Pre  =>
+       T'First = 1
+       and then T'Length <= 2 * Max_Length
+       and then G <= P
+       and then P <= H
+       and then H <= T'Length
+       and then P mod G = 0
+       and then (for all I in P + 1 .. T'Last => T (I) = T (I - P))
+       and then (for all I in 1 .. H => T (I) = T (1 + (I - 1) mod G)),
+     Post => (for all I in T'Range => T (I) = T (1 + (I - 1) mod G));
+
+   procedure Finish_Period (T : String; P, G, H : Positive) is
+   begin
+      pragma Assert (P = (P / G) * G);
+      for I in H + 1 .. T'Last loop
+         pragma
+           Loop_Invariant
+             (for all J in 1 .. I - 1 => T (J) = T (1 + (J - 1) mod G));
+         Modulo_Periods (I - 1, G, P / G);
+         pragma Assert ((I - 1) mod G = (I - P - 1) mod G);
+         pragma Assert (T (I - P) = T (1 + (I - P - 1) mod G));
+         pragma Assert (T (I) = T (1 + (I - 1) mod G));
+      end loop;
+   end Finish_Period;
+
+   --  A finite word with periods P and Q and the sharp minimum length
+   --  has period gcd(P,Q). Removing the last shorter-period block leaves
+   --  periods P and Q-P, and strictly decreases the induction measure.
+   procedure Finite_Period (T : String; P, Q : Positive)
+   with
+     Ghost,
+     Pre                =>
+       T'First = 1
+       and then T'Length <= 2 * Max_Length
+       and then P <= T'Length
+       and then Q <= T'Length
+       and then T'Length >= P + Q - GCD (P, Q)
+       and then (for all I in P + 1 .. T'Last => T (I) = T (I - P))
+       and then (for all I in Q + 1 .. T'Last => T (I) = T (I - Q)),
+     Post               =>
+       (for all I in T'Range => T (I) = T (1 + (I - 1) mod GCD (P, Q))),
+     Subprogram_Variant => (Decreases => P + Q, Decreases => P);
+
+   procedure Finite_Period (T : String; P, Q : Positive) is
+      G : constant Positive := GCD (P, Q);
+   begin
+      GCD_Facts (P, Q);
+      if P > Q then
+         Finite_Period (T, Q, P);
+      elsif P = Q then
+         pragma Assert (G = P);
+         Finish_Period (T, P, G, P);
+      else
+         GCD_Subtract (P, Q);
+         for I in Q - P + 1 .. T'Last - P loop
+            pragma Assert (T (I + P) = T (I));
+            pragma Assert (T (I + P) = T (I - (Q - P)));
+            pragma
+              Loop_Invariant
+                (for all J in Q - P + 1 .. I => T (J) = T (J - (Q - P)));
+         end loop;
+         Finite_Period (T (1 .. T'Last - P), P, Q - P);
+         Finish_Period (T, P, G, T'Last - P);
+      end if;
+   end Finite_Period;
+
+   procedure Common_Period (S : String; A, B : Rotation; K : Natural) is
+      pragma
+        Annotate (GNATprove, Unhide_Info, "Expression_Function_Body", Letter);
+      H : constant Positive := Comparison_Horizon (A, B);
+      G : constant Positive := GCD (A.Length, B.Length);
+      T : String (1 .. H) := (others => Character'First);
+   begin
+      GCD_Facts (A.Length, B.Length);
+      for I in T'Range loop
+         Prefix_Letter (S, A, B, H, I - 1);
+         T (I) := Letter (S, A, I - 1);
+         pragma
+           Loop_Invariant
+             (for all J in 1 .. I =>
+                T (J) = Letter (S, A, J - 1)
+                and then T (J) = Letter (S, B, J - 1));
+      end loop;
+      for I in A.Length + 1 .. H loop
+         Period (S, A, I - 1);
+         pragma
+           Loop_Invariant
+             (for all J in A.Length + 1 .. I => T (J) = T (J - A.Length));
+      end loop;
+      for I in B.Length + 1 .. H loop
+         Period (S, B, I - 1);
+         pragma
+           Loop_Invariant
+             (for all J in B.Length + 1 .. I => T (J) = T (J - B.Length));
+      end loop;
+      Finite_Period (T, A.Length, B.Length);
+      Modulo_Periods (A.Offset + K, A.Length, K / A.Length);
+      Modulo_Periods (B.Offset + K, B.Length, K / B.Length);
+      pragma
+        Assert
+          (A.Offset + K - (K / A.Length) * A.Length
+             = A.Offset + K mod A.Length);
+      pragma
+        Assert
+          (B.Offset + K - (K / B.Length) * B.Length
+             = B.Offset + K mod B.Length);
+      pragma Assert (Letter (S, A, K) = Letter (S, A, K mod A.Length));
+      pragma Assert (Letter (S, B, K) = Letter (S, B, K mod B.Length));
+      Residue (K, A.Length, G);
+      Residue (K, B.Length, G);
+      pragma Assert (T (1 + K mod A.Length) = T (1 + K mod G));
+      pragma Assert (T (1 + K mod B.Length) = T (1 + K mod G));
    end Common_Period;
 
    procedure Fine_Wilf (S : String; A, B : Rotation) is

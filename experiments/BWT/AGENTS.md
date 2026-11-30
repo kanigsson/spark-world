@@ -3,8 +3,9 @@
 SPARK reference implementations of the classical and bijective BWT, with all
 three inverse laws in `BWT.Theorems` proved. Core code and ghost proofs are
 in `src/`. `tests/` is ordinary Ada and uses
-`../../tools/testing/testing.gpr`. The proof driver generates the ghost body for
-`Common_Period` in a temporary copy after replaying its Lean certificate.
+`../../tools/testing/testing.gpr`. `Common_Period` has a native SPARK
+finite-word induction proof;
+`make prove` checks the sources directly, without an external proof bridge.
 All shipped Ada is in SPARK. [PROOF.md](PROOF.md) maps the proof.
 
 `make prove` must report zero unproved checks. It names the pinned prover and
@@ -56,6 +57,12 @@ Before changing code, know:
   common cause of checks near the time limit.
 - The classical decoder packs an LF link and a letter into 32 bits, which
   holds only while `Max_Length` is 2**24.
+
+Validation (2026-11-30): the native Fine–Wilf proof and the full project
+prove all 10,676 checks with GNATprove FSF 16.1.0, with no assumptions,
+suppressed checks or skipped entities. Native tests pass 881,795 checks,
+executable-contract tests pass 2,348, and flow passes 273 checks. The proof uses existing sessions, rechecked against
+the current sources. The earlier from-scratch timing below predates this change.
 
 Validation (2026-09-25, `Max_Length` = 2**24): `make prove` proves all 10,406
 checks under the pinned GNATprove FSF 16.1.0 (Why3 1.8.2+git, CVC5 1.3.2,
