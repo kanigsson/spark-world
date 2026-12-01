@@ -84,6 +84,44 @@ Algorithm references:
 [Gil and Scott, A Bijective String Sorting Transform](https://arxiv.org/abs/1201.3077)
 and [Kufleitner, On Bijective Variants of the Burrows-Wheeler Transform](https://arxiv.org/abs/0908.0239).
 
+## Suffix and longest common prefix arrays
+
+Projects that import `induced.gpr` can use `BWT_Induced.Suffixes` on ordinary
+byte strings or collections of documents. Positions and ranks start at one.
+For example, the three arrays for `banana` can be constructed as follows.
+
+```ada
+use BWT_Induced.Suffixes;
+SA   : constant Positions := Suffix_Array ("banana");       --  [6, 4, 2, 1, 5, 3]
+PL   : constant Lengths   := Permuted_LCP ("banana", SA);   --  [0, 3, 2, 1, 0, 0]
+L    : constant Lengths   := LCP (PL, SA);                  --  [0, 1, 3, 0, 0, 2]
+```
+
+`Generalized_Suffix_Array (S, Stops)` takes one Boolean per input position.
+A true entry terminates a document and contributes its empty suffix. The
+byte at that position is ignored. All 256 byte values are available as data
+elsewhere. For example, marking positions 3 and 6 in `"ab#ab#"` gives
+`[3, 6, 1, 4, 2, 5]`. Equal suffixes occur in document order. Pass the
+same mask to `Permuted_LCP (S, SA, Stops)` so prefix lengths end at document
+boundaries. An empty mask selects ordinary suffix order. Both forms accept
+empty input.
+
+The suffix constructors use a unique least marker followed by integer keys.
+Sorting this single Lyndon factor gives finite suffix order up to the first
+marker or document end. Ordinary inputs allow up to `BWT.Max_Length - 1`
+bytes. A nonempty mask must end in a stop and allows up to
+`BWT.Max_Length - 257` positions, including the document ends. The bounds
+reserve space for the marker and for disjoint byte and boundary keys.
+Working storage grows linearly and uses the stack, as in the BWT encoders.
+
+PLCP uses Kasai's linear-time scan in text order. After a match of length
+`h`, the next suffix can reuse its first `h - 1` matching bytes when `h > 0`.
+LCP gathers those lengths in suffix order. Its first entry is zero.
+
+Run `make test-suffixes` for the independent finite-string oracle,
+`make test-suffixes-contracts` for executable contracts on small inputs,
+and `make prove-induced` for the complete proof, including the sorter.
+
 ## Performance
 
 `make bench-corpora` times the production build (`-O2 -gnatp -gnatn`, no

@@ -3810,17 +3810,20 @@ is
       Sort_Numbers (Text, Ends, Alphabet, SA);
    end Sort_Integers;
 
-   procedure Sort_Marked (Text : Numbers; Alphabet : Positive; SA : out Numbers)
+   procedure Sort_Marked
+     (Text : Numbers; Alphabet : Positive; SA : out Numbers)
    is
       Ends : Numbers (Text'Range) := [others => 0];
    begin
       Ends (1) := Text'Length;
       declare
-         Rows : constant BWT.Table := Factors.Rows_Of (Ends) with Ghost;
+         Rows : constant BWT.Table := Factors.Rows_Of (Ends)
+         with Ghost;
       begin
          Marked.Single_Factor (Text, Rows);
          Sort_Integers (Text, Ends, Alphabet, SA);
          Marked.Marker_First (Text, Rows, SA);
+         Marked.Finite_Order (Text, Rows, SA);
       end;
    end Sort_Marked;
 

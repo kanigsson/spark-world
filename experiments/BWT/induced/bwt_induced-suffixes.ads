@@ -20,27 +20,103 @@ is
                           and then Stops (Stops'Last)
                           and then Stops'Length <= BWT.Max_Length - 257)));
 
+   function Is_Stop (Stops : Boundaries; P : Positive) return Boolean
+   is (P in Stops'Range and then Stops (P));
+
+   --  Boundary keys are below all bytes and increase with document order.
+   --  The implicit end of an ordinary string precedes every data byte.
+   function Key (S : String; Stops : Boundaries; P : Positive) return Natural
+   is (if P > S'Last
+       then 0
+       elsif Is_Stop (Stops, P)
+       then P
+       else Stops'Length + 1 + Character'Pos (S (P)))
+   with Pre => Supported (S, Stops);
+
+   --  The next H bytes exist in both documents and agree.
+   function Common
+     (S : String; Stops : Boundaries; A, B : Positive; H : Natural)
+      return Boolean
+   is (H = 0
+       or else (H <= S'Last - A + 1
+                and then H <= S'Last - B + 1
+                and then Common (S, Stops, A, B, H - 1)
+                and then not Is_Stop (Stops, A + (H - 1))
+                and then not Is_Stop (Stops, B + (H - 1))
+                and then S (A + (H - 1)) = S (B + (H - 1))))
+   with
+     Ghost,
+     Pre                =>
+       Supported (S, Stops) and then A in S'Range and then B in S'Range,
+     Post               =>
+       (if Common'Result then H <= S'Last - Positive'Max (A, B) + 1),
+     Subprogram_Variant => (Decreases => H);
+
+   --  Wherever the prefixes still agree, the next symbols are ordered.
+   function Before
+     (S : String; Stops : Boundaries; A, B : Positive) return Boolean
+   is (for all H in 0 .. S'Last - Positive'Max (A, B) + 1 =>
+         (if Common (S, Stops, A, B, H)
+          then Key (S, Stops, A + H) <= Key (S, Stops, B + H)))
+   with
+     Ghost,
+     Pre => Supported (S, Stops) and then A in S'Range and then B in S'Range;
+
+   function Is_Suffix_Array
+     (S : String; Stops : Boundaries; SA : Positions) return Boolean
+   is (Supported (S, Stops)
+       and then SA'Length = S'Length
+       and then BWT.Ranks.Permutation (SA)
+       and then (for all I in SA'Range =>
+                   (for all J in I + 1 .. SA'Last =>
+                      Before (S, Stops, SA (I), SA (J)))))
+   with Ghost;
+
+   function Is_PLCP
+     (S : String; Stops : Boundaries; SA : Positions; PLCP : Lengths)
+      return Boolean
+   is (PLCP'First = 1
+       and then PLCP'Length = S'Length
+       and then (for all R in SA'Range =>
+                   (if R = 1
+                    then PLCP (SA (R)) = 0
+                    else
+                      (Common (S, Stops, SA (R), SA (R - 1), PLCP (SA (R)))
+                       and then not Common
+                                      (S,
+                                       Stops,
+                                       SA (R),
+                                       SA (R - 1),
+                                       PLCP (SA (R)) + 1)))))
+   with Ghost, Pre => Is_Suffix_Array (S, Stops, SA);
+
    function Suffix_Array (S : String) return Positions
-   with Pre => Supported (S, No_Boundaries);
+   with
+     Pre  => Supported (S, No_Boundaries),
+     Post => Is_Suffix_Array (S, No_Boundaries, Suffix_Array'Result);
 
    function Generalized_Suffix_Array
      (S : String; Stops : Boundaries) return Positions
-   with Pre => Supported (S, Stops);
+   with
+     Pre  => Supported (S, Stops),
+     Post => Is_Suffix_Array (S, Stops, Generalized_Suffix_Array'Result);
 
    --  SA must be the suffix array of S under the same document boundaries.
    function Permuted_LCP
      (S : String; SA : Positions; Stops : Boundaries := No_Boundaries)
       return Lengths
    with
-     Pre =>
-       Supported (S, Stops)
-       and then SA'Length = S'Length
-       and then BWT.Ranks.Permutation (SA);
+     Pre  => Is_Suffix_Array (S, Stops, SA),
+     Post => Is_PLCP (S, Stops, SA, Permuted_LCP'Result);
 
    function LCP (PLCP : Lengths; SA : Positions) return Lengths
    with
-     Pre =>
+     Pre  =>
        PLCP'First = 1
        and then PLCP'Length = SA'Length
-       and then BWT.Ranks.Permutation (SA);
+       and then BWT.Ranks.Permutation (SA),
+     Post =>
+       LCP'Result'First = 1
+       and then LCP'Result'Length = SA'Length
+       and then (for all R in SA'Range => LCP'Result (R) = PLCP (SA (R)));
 end BWT_Induced.Suffixes;

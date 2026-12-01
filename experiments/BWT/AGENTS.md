@@ -113,3 +113,15 @@ repository's tracked files (about 45 s in all). `make bench-corpora` times
 the same build on public corpora, which `bench/fetch-corpora.sh` downloads
 into `obj/corpora` on first use. Never commit them. It takes several
 minutes at 4 MiB; `CORPORA_SIZES=1048576` is quicker.
+
+`BWT_Induced.Suffixes` shares the recursive integer sorter. `Marked` proves
+that a text beginning with a unique least marker forms one Lyndon factor
+and transfers its rotation order to finite suffix order. The public order
+compares bytes through the first document end, using the end position to
+break ties. `Suffixes.Kasai` proves the lower bound carried between PLCP
+iterations. Keep the suffix units in the full `prove-induced` target.
+
+With the suffix arrays included, GNATprove FSF 16.1.0 discharged all 27,038
+checks across the core and induced projects, including all four public result
+contracts. The suffix oracle passed 61,244 native checks and 93 checks with
+executable contracts.

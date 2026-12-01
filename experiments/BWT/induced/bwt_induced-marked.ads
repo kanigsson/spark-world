@@ -23,4 +23,13 @@ is
      Pre  =>
        Marked_Text (Text) and then Number_Cycles.Ordered (Text, Rows, SA),
      Post => SA (1) = 1;
+   procedure Finite_Order (Text : Numbers; Rows : BWT.Table; SA : Numbers)
+   with
+     Pre  =>
+       Marked_Text (Text)
+       and then Number_Cycles.Ordered (Text, Rows, SA)
+       and then Rows (1).Length = Text'Length,
+     Post =>
+       (for all I in 2 .. SA'Last =>
+          (for all J in I + 1 .. SA'Last => Finite_LE (Text, SA (I), SA (J))));
 end BWT_Induced.Marked;
