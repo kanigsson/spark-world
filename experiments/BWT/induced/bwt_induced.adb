@@ -936,22 +936,313 @@ is
          Placing.Coverage (Text, Names, Bounds, SA, Cursor, Seen, Loc);
       end Induce_L;
 
-      procedure Induce is
-         P : Natural;
+      --  Scan from the right, preserving every installed source to the
+      --  right of the insertion point. Old seed copies are never S sources:
+      --  an LMS seed has an L predecessor. Owner records the processed source
+      --  of each inserted S row, excluding duplicate insertion.
+      procedure Induce_S
+      with
+        Inline,
+        Pre  =>
+          Classified
+          and then Placing.Occupied
+                     (Text, Names, Bounds, SA, Cursor, Seen, Loc)
+          and then (for all P in 1 .. N =>
+                      (Seen (P) > 0) = (not S_Type (P) or else Special (P))),
+        Post => Permutation (SA);
+
+      procedure Induce_S is
+         use type BWT.Rotation;
+         Split : constant Numbers (Bounds'Range) := Cursor
+         with Ghost;
+         Base  : constant Numbers (1 .. N) := Seen
+         with Ghost;
+         Fresh : Numbers (1 .. N) := (others => 0)
+         with Ghost;
+         Owner : Numbers (1 .. N) := (others => 0)
+         with Ghost;
+         P     : Natural;
+
+         function Base_Kind return Boolean
+         is (for all Q in 1 .. N =>
+               (Base (Q) > 0) = (not S_Type (Q) or else Special (Q)))
+         with Ghost;
+
+         function State return Boolean
+         is (Placing.Tail_State
+               (Text,
+                Names,
+                Bounds,
+                Split,
+                Base,
+                SA,
+                Cursor,
+                Seen,
+                Loc,
+                Fresh))
+         with Ghost;
+
+         procedure Place_Tail (P, Scan : Positive)
+         with
+           Inline,
+           Pre  =>
+             State
+             and then Factors.Layout (Rows, N)
+             and then P in 1 .. N
+             and then Seen (P) = 0
+             and then Scan in 1 .. N
+             and then Cursor (Symbol'Pos (Text (P)) + 2) <= Scan
+             and then (for all J in Scan + 1 .. N =>
+                         (if Fresh (J) > 0
+                            and then not Starts (SA (J))
+                            and then S_Type (Factors.Prev (Rows, SA (J)))
+                          then Seen (Factors.Prev (Rows, SA (J))) > 0)),
+           Post =>
+             State
+             and then (for all I in SA'Range =>
+                         SA (I)
+                         = (if I = Cursor'Old (Symbol'Pos (Text (P)) + 2) - 1
+                            then P
+                            else SA'Old (I)))
+             and then (for all C in Cursor'Range =>
+                         Cursor (C)
+                         = Cursor'Old (C)
+                           - Boolean'Pos (C = Symbol'Pos (Text (P)) + 2))
+             and then (for all Q in Seen'Range =>
+                         Seen (Q) = (if Q = P then 1 else Seen'Old (Q)))
+             and then (for all Q in Loc'Range =>
+                         Loc (Q)
+                         = (if Q = P
+                            then Cursor'Old (Symbol'Pos (Text (P)) + 2) - 1
+                            else Loc'Old (Q)))
+             and then (for all I in Fresh'Range =>
+                         Fresh (I)
+                         = (if I = Cursor'Old (Symbol'Pos (Text (P)) + 2) - 1
+                            then 1
+                            else Fresh'Old (I)))
+             and then (for all J in Scan .. N =>
+                         SA (J) = SA'Old (J)
+                         and then Fresh (J) = Fresh'Old (J))
+             and then (for all Q in Seen'Range =>
+                         (if Seen'Old (Q) > 0 then Seen (Q) > 0))
+             and then (for all J in Scan + 1 .. N =>
+                         (if Fresh (J) > 0
+                            and then not Starts (SA (J))
+                            and then S_Type (Factors.Prev (Rows, SA (J)))
+                          then Seen (Factors.Prev (Rows, SA (J))) > 0));
+
+         procedure Place_Tail (P, Scan : Positive) is
+            Old_SA     : constant Numbers := SA
+            with Ghost;
+            Old_Cursor : constant Numbers := Cursor
+            with Ghost;
+            C          : constant Positive := Symbol'Pos (Text (P)) + 2;
+         begin
+            Placing.Free_Tail
+              (Text,
+               Names,
+               Bounds,
+               Split,
+               Base,
+               SA,
+               Cursor,
+               Seen,
+               Loc,
+               Fresh,
+               P);
+            Cursor (C) := Cursor (C) - 1;
+            SA (Cursor (C)) := P;
+            Placing.Inserted_Tail
+              (Text,
+               Names,
+               Bounds,
+               Split,
+               Base,
+               Old_SA,
+               Old_Cursor,
+               SA,
+               Cursor,
+               Seen,
+               Loc,
+               Fresh,
+               P);
+         end Place_Tail;
+
+         procedure Before_S (P, I : Positive)
+         with
+           Ghost,
+           Pre  =>
+             Classified
+             and then Base_Kind
+             and then State
+             and then P in 1 .. N
+             and then I in 1 .. N
+             and then S_Type (P)
+             and then SA (I) in 1 .. N
+             and then not Starts (SA (I))
+             and then P = SA (I) - 1
+             and then (for all Q in 1 .. N =>
+                         (if Seen (Q) > 0 and then Base (Q) = 0
+                          then
+                            Owner (Q) in I + 1 .. N
+                            and then Fresh (Owner (Q)) = 1
+                            and then SA (Owner (Q))
+                                     = Factors.Next_Pos (Rows, Q))),
+           Post =>
+             Seen (P) = 0
+             and then Base (P) = 0
+             and then Fresh (I) = 1
+             and then Cursor (Symbol'Pos (Text (P)) + 2) <= I
+             and then Factors.Next_Pos (Rows, P) = SA (I);
+
+         procedure Before_S (P, I : Positive) is
+            Q : constant Positive := SA (I);
+         begin
+            Factors.Neighbors (Ends, Rows, Q);
+            Factors.Neighbors (Ends, Rows, P);
+            pragma Assert (Factors.Next_Pos (Rows, P) = Q);
+            pragma Assert (not Special (P));
+            pragma Assert (Base (P) = 0);
+            if Fresh (I) = 0 then
+               pragma Assert (Names (Q) > 0 and then LMS (Q));
+               pragma Assert (False);
+            end if;
+            pragma Assert (Loc (Q) = I);
+            if Seen (P) > 0 then
+               pragma Assert (Loc (Q) = Owner (P));
+               pragma Assert (False);
+            end if;
+            Model.Adjacent_Order (Text, Rows (P));
+            Model.Letter_Zero (Text, Rows (P));
+            Model.Letter_Zero (Text, Rows (Q));
+            pragma Assert (Text (P) <= Text (Q));
+            if Text (P) < Text (Q) then
+               Model.Count_Bounds
+                 (Text, Symbol'Pos (Text (P)) + 1, Symbol'Pos (Text (Q)), N);
+               pragma Assert (Bounds (Symbol'Pos (Text (P)) + 2) <= I);
+            else
+               pragma Assert (S_Type (Q) and then not Special (Q));
+               pragma Assert (Base (Q) = 0);
+               pragma Assert (Cursor (Symbol'Pos (Text (Q)) + 2) <= I);
+            end if;
+         end Before_S;
+
+         procedure Complete_S
+         with
+           Ghost,
+           Pre  =>
+             Classified
+             and then Base_Kind
+             and then State
+             and then (for all J in 1 .. N =>
+                         (if Fresh (J) > 0
+                            and then not Starts (SA (J))
+                            and then S_Type (Factors.Prev (Rows, SA (J)))
+                          then Seen (Factors.Prev (Rows, SA (J))) > 0)),
+           Post => Permutation (SA);
+
+         procedure Complete_S is
+         begin
+            for Q in reverse 1 .. N loop
+               if Base (Q) = 0 then
+                  Factors.Neighbors (Ends, Rows, Q);
+                  pragma Assert (S_Type (Q) and then not Special (Q));
+                  pragma Assert (Rows (Q).Offset + 1 < Rows (Q).Length);
+                  pragma Assert (Factors.Next_Pos (Rows, Q) = Q + 1);
+                  pragma Assert (not Starts (Q + 1));
+                  pragma Assert (Seen (Q + 1) > 0);
+                  pragma
+                    Assert
+                      (Fresh (Loc (Q + 1)) = 1
+                         and then SA (Loc (Q + 1)) = Q + 1);
+                  pragma Assert (Seen (Q) > 0);
+               end if;
+               pragma Loop_Invariant (for all R in Q .. N => Seen (R) > 0);
+            end loop;
+            Placing.Finish_Tail
+              (Text, Names, Bounds, Split, Base, SA, Cursor, Seen, Loc, Fresh);
+         end Complete_S;
       begin
-         Induce_L;
          Cursor := Bounds;
+         Placing.Start_Tail
+           (Text, Names, Bounds, Split, Base, SA, Cursor, Loc, Fresh);
+         pragma Assert (Seen = Base);
          for I in reverse 1 .. N loop
             P := SA (I);
             if P /= 0 and then not Starts (P) then
-               P := P - 1;
-               if S_Type (P) then
-                  Cursor (Symbol'Pos (Text (P)) + 2) :=
-                    Cursor (Symbol'Pos (Text (P)) + 2) - 1;
-                  SA (Cursor (Symbol'Pos (Text (P)) + 2)) := P;
-               end if;
+               declare
+                  Q : constant Positive := P
+                  with Ghost;
+               begin
+                  Factors.Neighbors (Ends, Rows, Q);
+                  P := P - 1;
+                  if S_Type (P) then
+                     Before_S (P, I);
+                     pragma
+                       Assert
+                         (for all J in I + 1 .. N =>
+                            (if Fresh (J) > 0
+                               and then not Starts (SA (J))
+                               and then S_Type (Factors.Prev (Rows, SA (J)))
+                             then Seen (Factors.Prev (Rows, SA (J))) > 0));
+                     Place_Tail (P, I);
+                     pragma Assert (SA (I) = Q and then Fresh (I) = 1);
+                     pragma
+                       Assert
+                         (for all J in I + 1 .. N =>
+                            (if Fresh (J) > 0
+                               and then not Starts (SA (J))
+                               and then S_Type (Factors.Prev (Rows, SA (J)))
+                             then Seen (Factors.Prev (Rows, SA (J))) > 0));
+                     Owner (P) := I;
+                     pragma
+                       Assert
+                         (for all R in 1 .. N =>
+                            (if Seen (R) > 0 and then Base (R) = 0
+                             then
+                               Owner (R) in I .. N
+                               and then Fresh (Owner (R)) = 1
+                               and then SA (Owner (R))
+                                        = Factors.Next_Pos (Rows, R)));
+                  end if;
+               end;
             end if;
+            pragma
+              Assert
+                (if Fresh (I) > 0
+                     and then not Starts (SA (I))
+                     and then S_Type (Factors.Prev (Rows, SA (I)))
+                   then Seen (Factors.Prev (Rows, SA (I))) > 0);
+            pragma Loop_Invariant (State);
+            pragma
+              Loop_Invariant
+                (for all R in 1 .. N =>
+                   (if Seen (R) > 0 and then Base (R) = 0
+                    then
+                      Owner (R) in I .. N
+                      and then Fresh (Owner (R)) = 1
+                      and then SA (Owner (R)) = Factors.Next_Pos (Rows, R)));
+            pragma
+              Loop_Invariant
+                (for all J in I .. N =>
+                   (if Fresh (J) > 0
+                      and then not Starts (SA (J))
+                      and then S_Type (Factors.Prev (Rows, SA (J)))
+                    then Seen (Factors.Prev (Rows, SA (J))) > 0));
          end loop;
+         Complete_S;
+      end Induce_S;
+
+      procedure Induce
+      with
+        Inline,
+        Pre  => Classified and then Placing.Seeded (Text, Names, Bounds, SA),
+        Post => Permutation (SA);
+
+      procedure Induce is
+      begin
+         Induce_L;
+         Induce_S;
       end Induce;
    begin
       if N = 0 then

@@ -56,6 +56,20 @@ is
       return Result;
    end Locations;
 
+   procedure Total_Coverage (SA, Loc : Numbers) is
+   begin
+      pragma Assert (Permutation (Loc));
+      declare
+         Inv : constant Numbers := Inverse (Loc);
+      begin
+         for I in SA'Range loop
+            pragma Assert (Loc (Inv (I)) = I);
+            pragma Assert (SA (I) = Inv (I));
+            pragma Loop_Invariant (for all J in 1 .. I => SA (J) = Inv (J));
+         end loop;
+      end;
+   end Total_Coverage;
+
    procedure Half_Bound (SA, Marks : Numbers; M : Natural) is
       Seen : BWT.Counting.Flags (1 .. SA'Length) := (others => False);
    begin

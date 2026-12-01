@@ -162,4 +162,104 @@ is
                   + Model.Count_Marked (Text, Seen, E - 1, Text'Length));
       end loop;
    end Inserted;
+   procedure Start_Tail
+     (Text                                   : Symbols;
+      Marks, Bounds, Split, Base, SA, Cursor : Numbers;
+      Loc                                    : in out Numbers;
+      Fresh                                  : out Numbers)
+   is
+      Original : constant Numbers := Loc;
+   begin
+      for P in Loc'Range loop
+         if Marks (P) > 0 then
+            Loc (P) := 0;
+         end if;
+         pragma
+           Loop_Invariant
+             (for all Q in 1 .. P =>
+                Loc (Q) = (if Marks (Q) > 0 then 0 else Original (Q)));
+         pragma
+           Loop_Invariant
+             (for all Q in P + 1 .. Loc'Last => Loc (Q) = Original (Q));
+      end loop;
+      Fresh := (others => 0);
+      for I in SA'Range loop
+         if SA (I) > 0 and then Base (SA (I)) > 0 then
+            Fresh (I) := 1;
+         end if;
+         pragma
+           Loop_Invariant
+             (for all J in 1 .. I =>
+                Fresh (J)
+                = Boolean'Pos (SA (J) > 0 and then Base (SA (J)) > 0));
+      end loop;
+   end Start_Tail;
+
+   procedure Free_Tail
+     (Text                                                     : Symbols;
+      Marks, Bounds, Split, Base, SA, Cursor, Seen, Loc, Fresh : Numbers;
+      P                                                        : Positive)
+   is
+      After : Numbers := Seen;
+      C     : constant Natural := Symbol'Pos (Text (P));
+      Tail  : constant Positive := Cursor (C + 2);
+   begin
+      After (P) := 1;
+      Marked_Change (Text, Seen, After, P, C, Text'Length);
+      Model.Count_Successor (Text, C, Text'Length);
+      pragma Assert (Tail > Split (C + 1));
+      pragma Assert (Tail >= 2);
+      pragma Assert (Tail - 1 in SA'Range);
+      pragma Assert (In_Bucket (Text, Bounds, P, Tail - 1));
+      if Fresh (Tail - 1) > 0 then
+         Same_Bucket (Text, Bounds, P, SA (Tail - 1), Tail - 1);
+         pragma Assert (False);
+      end if;
+   end Free_Tail;
+
+   procedure Inserted_Tail
+     (Text                                                             :
+        Symbols;
+      Marks, Bounds, Split, Base, Before_SA, Before_Cursor, SA, Cursor :
+        Numbers;
+      Seen, Loc, Fresh                                                 :
+        in out Numbers;
+      P                                                                :
+        Positive)
+   is
+      Original_Seen : constant Numbers := Seen;
+      C             : constant Natural := Symbol'Pos (Text (P));
+   begin
+      Free_Tail
+        (Text,
+         Marks,
+         Bounds,
+         Split,
+         Base,
+         Before_SA,
+         Before_Cursor,
+         Seen,
+         Loc,
+         Fresh,
+         P);
+      Seen (P) := 1;
+      Loc (P) := Before_Cursor (C + 2) - 1;
+      Fresh (Loc (P)) := 1;
+      for D in 2 .. Bounds'Last loop
+         Marked_Change (Text, Original_Seen, Seen, P, D - 2, Text'Length);
+         pragma
+           Loop_Invariant
+             (for all E in 2 .. D =>
+                Cursor (E)
+                + Model.Count_Marked (Text, Seen, E - 2, Text'Length)
+                = Bounds (E)
+                  + Model.Count_Marked (Text, Base, E - 2, Text'Length));
+      end loop;
+   end Inserted_Tail;
+   procedure Finish_Tail
+     (Text                                                     : Symbols;
+      Marks, Bounds, Split, Base, SA, Cursor, Seen, Loc, Fresh : Numbers) is
+   begin
+      Positions.Total_Coverage (SA, Loc);
+   end Finish_Tail;
 end BWT_Induced.Placement;

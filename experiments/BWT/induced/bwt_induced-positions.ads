@@ -35,6 +35,18 @@ is
        and then (for all I in SA'Range =>
                    (if SA (I) > 0 then Locations'Result (SA (I)) = I));
 
+   procedure Total_Coverage (SA, Loc : Numbers)
+   with
+     Pre  =>
+       SA'First = 1
+       and then SA'Length <= BWT.Max_Length
+       and then Loc'First = 1
+       and then Loc'Length = SA'Length
+       and then (for all P in Loc'Range =>
+                   Loc (P) in SA'Range and then SA (Loc (P)) = P),
+     Post =>
+       Permutation (SA) and then (for all I in SA'Range => Loc (SA (I)) = I);
+
    --  A prefix of distinct marked positions, each followed by an unmarked
    --  position, contains at most half the input positions.
    procedure Half_Bound (SA, Marks : Numbers; M : Natural)

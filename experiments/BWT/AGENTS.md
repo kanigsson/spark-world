@@ -11,7 +11,8 @@ All shipped Ada is in SPARK. [PROOF.md](PROOF.md) maps the proof.
 Standing exception: `induced/` is an opt-in induced-sorting prototype in a
 separate `induced.gpr`, not used by the public API. It is in SPARK but has
 outstanding initialization and bounds checks, and no functional sorting
-proof. Its termination argument relies on an unproved reduction bound.
+proof. The reduction bound now follows from proved induction and compaction;
+the recursive semantic precondition remains unproved.
 `make prove-induced` deliberately reports these as errors;
 never suppress them or use the core's successful `make prove` receipt as
 evidence for this prototype. `induced/README.md` describes the proof boundary.
@@ -32,12 +33,15 @@ not prove that the induction loops maintain their ordering invariants.
 L induction now proves safe head placement, preservation of the seed slots
 and partial permutation, exclusion of duplicate L insertions, and coverage of
 all L rows and singleton factors, for both alphabets. Its occupancy state uses
-proved bucket counts and ghost inverse locations. This is not an ordering proof;
-S induction, naming, reduction and final seed reconstruction remain open.
-The latest complete prototype inventory leaves 58 checks open outside the L
-pass, plus 18 ineffective-assignment warnings for cursor/ghost state. The full
-core recheck proves 10,944 checks. Both initial seeding and the L-pass body prove;
-the final seed reconstruction must still establish the L-pass precondition.
+proved bucket counts and ghost inverse locations. S induction now proves tail
+placement, protection of active rows despite temporary seed duplicates, complete
+coverage and the final permutation. Every induction helper proves for both
+alphabets, and the first compaction call now establishes its precondition.
+This is not an ordering proof: naming, reduction, final seed reconstruction
+and periodic ordering remain open. The complete prototype inventory leaves
+42 open checks outside the induction passes and 18 ineffective-assignment
+warnings. The core is unchanged since its complete 10,944-check receipt; this
+follow-up reran every prototype source with that core dependency skipped.
 See the prototype README for current receipts.
 
 `make prove` must report zero unproved checks. It names the pinned prover and
