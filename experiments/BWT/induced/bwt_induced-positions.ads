@@ -22,6 +22,19 @@ is
        and then (for all I in SA'Range => Inverse'Result (SA (I)) = I)
        and then (for all P in SA'Range => SA (Inverse'Result (P)) = P);
 
+   function Locations (SA : Numbers) return Numbers
+   with
+     Pre  => Partial_Permutation (SA),
+     Post =>
+       Locations'Result'First = 1
+       and then Locations'Result'Length = SA'Length
+       and then (for all P in SA'Range =>
+                   Locations'Result (P) in 0 .. SA'Length
+                   and then (if Locations'Result (P) > 0
+                             then SA (Locations'Result (P)) = P))
+       and then (for all I in SA'Range =>
+                   (if SA (I) > 0 then Locations'Result (SA (I)) = I));
+
    --  A prefix of distinct marked positions, each followed by an unmarked
    --  position, contains at most half the input positions.
    procedure Half_Bound (SA, Marks : Numbers; M : Natural)

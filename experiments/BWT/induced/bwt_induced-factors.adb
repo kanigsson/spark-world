@@ -5,6 +5,11 @@ package body BWT_Induced.Factors
   with SPARK_Mode
 is
    use BWT;
+   procedure Neighbors (Ends : Numbers; Rows : BWT.Table; P : Positive) is
+   begin
+      null;
+   end Neighbors;
+
    function Rows_Of (Ends : Numbers) return Table is
       N     : constant Natural := Ends'Length;
       Rows  : Table (1 .. N) := (others => (1, 1, 0));

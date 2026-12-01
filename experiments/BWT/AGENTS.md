@@ -29,10 +29,16 @@ precondition remains open. The model proves the bucket type order, generic
 periodicity and stable predecessor order including later-first wrap ties.
 The classifier also proves strict types for non-singletons. These lemmas do
 not prove that the induction loops maintain their ordering invariants.
-The latest prototype run leaves 64 checks open, plus two warnings that
-seeding's final cursor values are overwritten by induction. The full core
-proves 10,944 checks, including the converse from cyclic to finite Lyndon
-factorizations. See the prototype README for current receipts.
+L induction now proves safe head placement, preservation of the seed slots
+and partial permutation, exclusion of duplicate L insertions, and coverage of
+all L rows and singleton factors, for both alphabets. Its occupancy state uses
+proved bucket counts and ghost inverse locations. This is not an ordering proof;
+S induction, naming, reduction and final seed reconstruction remain open.
+The latest complete prototype inventory leaves 58 checks open outside the L
+pass, plus 18 ineffective-assignment warnings for cursor/ghost state. The full
+core recheck proves 10,944 checks. Both initial seeding and the L-pass body prove;
+the final seed reconstruction must still establish the L-pass precondition.
+See the prototype README for current receipts.
 
 `make prove` must report zero unproved checks. It names the pinned prover and
 treats unproved checks as errors. Keep `-U`, or uncalled ghost proof units

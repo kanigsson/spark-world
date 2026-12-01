@@ -4,6 +4,7 @@ private package BWT_Induced.Factors
   with SPARK_Mode
 is
    use type BWT.Table;
+   use type BWT.Rotation;
 
    function Shape (Ends : Numbers) return Boolean
    is (Ends'First = 1
@@ -54,6 +55,41 @@ is
      Post =>
        Layout (Rows_Of'Result, Ends'Length)
        and then Matches (Ends, Rows_Of'Result);
+
+   function Prev (Rows : BWT.Table; P : Positive) return Positive
+   is (if Rows (P).Offset = 0 then P + Rows (P).Length - 1 else P - 1)
+   with
+     Ghost,
+     Pre  => Layout (Rows, Rows'Length) and then P in Rows'Range,
+     Post => Prev'Result in Rows'Range;
+
+   function Next_Pos (Rows : BWT.Table; P : Positive) return Positive
+   is (if Rows (P).Offset + 1 = Rows (P).Length then Rows (P).First else P + 1)
+   with
+     Ghost,
+     Pre  => Layout (Rows, Rows'Length) and then P in Rows'Range,
+     Post => Next_Pos'Result in Rows'Range;
+
+   procedure Neighbors (Ends : Numbers; Rows : BWT.Table; P : Positive)
+   with
+     Ghost,
+     Pre  =>
+       Layout (Rows, Ends'Length)
+       and then Matches (Ends, Rows)
+       and then P in Rows'Range,
+     Post =>
+       Prev (Rows, P) in Rows'Range
+       and then Next_Pos (Rows, P) in Rows'Range
+       and then Prev (Rows, P) = (if Ends (P) > 0 then Ends (P) else P - 1)
+       and then Rows (Prev (Rows, P)) = BWT.Previous (Rows (P))
+       and then Rows (Next_Pos (Rows, P))
+                = (Rows (P).First,
+                   Rows (P).Length,
+                   (if Rows (P).Offset + 1 = Rows (P).Length
+                    then 0
+                    else Rows (P).Offset + 1))
+       and then Next_Pos (Rows, Prev (Rows, P)) = P
+       and then Prev (Rows, Next_Pos (Rows, P)) = P;
 
    procedure Unique (Ends : Numbers; A, B : BWT.Table)
    with

@@ -98,6 +98,12 @@ The 2026-12-01 follow-up proves these components:
 - `Seed_Unsorted`: every marked LMS position is placed exactly once in a
   valid bucket slot, and all other slots remain empty. Distinct seeds have
   distinct slots; the result is a partial permutation.
+- `Induce_L`: given the classifier and seeding contracts, every head insertion
+  has a free slot, preserves the seeds and partial permutation, and puts an L
+  predecessor strictly ahead of its source. Recorded source positions exclude
+  duplicate insertion. The completed scan contains every L row and singleton;
+  the ghost occupancy state also records their exact bucket-prefix counts.
+  `Placement` proves the disjoint-count and slot arguments for both alphabets.
 - `Compact_LMS`: given a permutation, compaction preserves relative order,
   retains every marked position exactly once, and halves the length.
   `Positions.Half_Bound` proves the counting argument by pairing each retained
@@ -114,8 +120,8 @@ factorization, not just structurally valid boundaries, and promise a
 permutation in periodic-word order. The wrappers prove using those contracts;
 this is a **conditional caller result**, not a proof of the encoder.
 
-The remaining work covers bucket occupancy and cursor bounds, uniqueness of
-positions, establishing the permutation precondition of compaction, LMS
+The remaining work covers S-pass occupancy, cursor bounds and uniqueness,
+establishing the permutation precondition of compaction, LMS
 naming, preservation of the Lyndon factorization through reduction, and
 preservation of periodic order through recursion and final induction.
 The recursive variant's dependency is not closed merely by proving the
@@ -126,8 +132,10 @@ symbol bucket, and that singleton cycles precede strict S rotations.
 `Induce_Order` proves that predecessor induction preserves the full periodic
 key, including later-first ties at factor wraps. Equal periodic rows agree
 on whether they wrap, and the reverse scan of singleton factors is ordered.
-These are ingredients for the outstanding induced-order proof, not a proof
-that the implementation maintains the corresponding bucket invariants.
+These order lemmas still need to be connected to ordering invariants in the
+induction passes. The L-pass occupancy and coverage proof does not establish
+periodic order. The S pass needs a different occupancy model because old LMS
+seed copies can coexist temporarily with newly placed S rows.
 
 `make prove-induced` first runs the core's `make prove`, including its `-U`
 coverage and established 20-second/CVC5+Z3+Alt-Ergo settings. It then explicitly
@@ -137,18 +145,23 @@ successful caller cannot hide an unproved helper body. Unproved checks remain
 errors. No check is suppressed or assumed, and all prototype entities are in
 SPARK. The separate core receipt does not prove this prototype.
 
-The latest 2026-12-01 run leaves **64 checks open**: 48 runtime checks,
-six assertions, six contract checks and four initialization checks, all in the two generic sorter bodies.
-The complete core separately proves all 10,944 checks, including all 71
-checks of `Spec_Form_Converse`. Each classifier proves all 251 checks; bucket
-counting proves 41 checks for bytes and 45 for integers. Initial seeding
-proves 65/66 checks for bytes/integers; each compaction instance proves 59,
-and `Half_Bound` proves 42. Emission has no remaining obligation. The latest
-prototype run explicitly covers every prototype source; the core is unchanged
-from the preceding complete 10,944-check run. Flow also notes that the final
-cursor values from seeding are overwritten by induction (two warnings).
-The native suite passes 67,296 cases including five 4 MiB files, and the executable-contract suite passes 73 cases. No new
-performance comparison was run for this proof follow-up.
+The latest 2026-12-01 run leaves **58 checks open**: 40 runtime checks,
+6 assertions, 8 contract checks and 4 initialization checks, all in
+the generic sorter bodies outside the L pass. The complete core recheck proves
+all 10,944 checks. The final prototype run explicitly covers every source,
+including the new placement helpers and both actual alphabet instances. The
+L pass and all its helpers prove; the initial classifier and seeding, conditional
+compaction, cyclic model and emission proofs remain closed. The final call to
+L induction still needs its caller to establish the reconstructed seed state.
+The initial seeding call establishes that state.
+
+Flow reports 18 warnings about ineffective cursor/ghost-state assignments,
+including initial ghost values and final helper outputs. These are separate
+from unproved checks; none is suppressed. The native suite passes 67,296 differential encodings and
+round trips, including five 4 MiB files, and the executable-contract suite passes
+73 cases. Formatting passes. These are incremental proof rechecks with the
+current sources, not a new from-scratch proof timing. No new performance
+comparison was run for this proof follow-up.
 
 The preceding partial-proof commit `b9108df` left 92 checks open, including
 three in emission, and proved only the classifier's structural contract.

@@ -37,6 +37,25 @@ is
       return Result;
    end Inverse;
 
+   function Locations (SA : Numbers) return Numbers is
+      Result : Numbers (1 .. SA'Length) := (others => 0);
+   begin
+      for I in SA'Range loop
+         if SA (I) > 0 then
+            Result (SA (I)) := I;
+         end if;
+         pragma
+           Loop_Invariant
+             (for all P in SA'Range =>
+                Result (P) in 0 .. SA'Length
+                and then (if Result (P) > 0 then SA (Result (P)) = P));
+         pragma
+           Loop_Invariant
+             (for all J in 1 .. I => (if SA (J) > 0 then Result (SA (J)) = J));
+      end loop;
+      return Result;
+   end Locations;
+
    procedure Half_Bound (SA, Marks : Numbers; M : Natural) is
       Seen : BWT.Counting.Flags (1 .. SA'Length) := (others => False);
    begin
