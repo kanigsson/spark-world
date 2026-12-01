@@ -7,6 +7,8 @@ project Induced is
          when "bench" =>
             for Default_Switches ("Ada") use
               ("-gnat2022", "-O2", "-gnatp", "-gnatn", "-gnatwa");
+            for Switches ("bwt_induced-suffixes-fast.adb") use
+              ("-gnat2022", "-O3", "-funroll-loops", "-gnatp", "-gnatn", "-gnatwa");
          when "runtime" =>
             --  Erase ghost proofs, like the core; keep runtime checks.
             for Default_Switches ("Ada") use ("-gnat2022", "-O2", "-gnatwa");

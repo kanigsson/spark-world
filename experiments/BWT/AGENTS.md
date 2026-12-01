@@ -125,3 +125,9 @@ With the optimized suffix arrays, GNATprove FSF 16.1.0 discharged all 27,090
 checks across the core and induced projects, including all four public result
 contracts. The suffix oracle passed 61,244 native checks and 93 checks with
 executable contracts.
+
+The bwt-suffix-fast branch is a performance prototype. Its finite suffix sorter
+uses separate forward and backward induction queues, then refines tied names
+by prefix doubling when many names are distinct. The original PLCP and LCP
+routines are retained. The 27,090-check receipt above belongs to the previous
+sorter. The new sorter's direct correctness proof is in progress.
