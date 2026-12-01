@@ -179,9 +179,7 @@ package BWT_Induced.Placement with SPARK_Mode, Ghost is
        and then Loc'Length = Text'Length,
      Post =>
        Occupied (Text, Marks, Bounds, SA, Cursor, Seen, Loc)
-       and then (for all P in Seen'Range => Seen (P) = 0)
-       and then (for all C in 1 .. Bounds'Last - 1 =>
-                   Model.Count_Marked (Text, Seen, C - 1, Text'Length) = 0);
+       and then (for all P in Seen'Range => Seen (P) = 0);
 
    procedure Coverage
      (Text : Symbols; Marks, Bounds, SA, Cursor, Seen, Loc : Numbers)
@@ -242,175 +240,219 @@ package BWT_Induced.Placement with SPARK_Mode, Ghost is
                    = (if Q = P
                       then Before_Cursor (Symbol'Pos (Text (P)) + 1)
                       else Loc'Old (Q)));
-   --  During S induction, old seed copies may remain in SA. Fresh slots
-   --  alone form the inverse map. Base marks the protected L/singleton rows.
-   --  S induction may temporarily retain an old LMS seed beside its new
-   --  copy. Base records the L rows and singletons already installed at the
-   --  bucket heads; Split is the end of that fixed prefix. Seen and Loc track
-   --  installed rows, while Fresh distinguishes their slots from old seeds.
-   --  Only old seeds may be overwritten. The count equation reserves enough
-   --  tail slots to install each remaining S row exactly once.
+   function Tail_Counts
+     (Text : Symbols; Bounds, Tail, Emitted : Numbers) return Boolean
+   is (for all C in 1 .. Bounds'Last - 1 =>
+         Model.Count_Marked (Text, Emitted, C - 1, Text'Length)
+         = Bounds (C + 1) - Tail (C + 1))
+   with
+     Pre      =>
+       Model.Seed_Input (Text, Emitted)
+       and then Bounds'First = 1
+       and then Bounds'Length >= 2
+       and then Tail'First = 1
+       and then Tail'Length = Bounds'Length,
+     Annotate => (GNATprove, Hide_Info, "Expression_Function_Body");
+
+   --  Only fixed L/singleton entries and the induced S tails own slots.
+   --  Old LMS seeds can still be present in the gap without owning them.
    function Tail_State
-     (Text                                                     : Symbols;
-      Marks, Bounds, Split, Base, SA, Cursor, Seen, Loc, Fresh : Numbers)
+     (Text                                                : Symbols;
+      Marks, Bounds, Heads, Fixed, Emitted, Loc, SA, Tail : Numbers)
       return Boolean
    is (Model.Seed_Input (Text, Marks)
-       and then Model.Seed_Input (Text, Base)
-       and then Model.Seed_Input (Text, Seen)
-       and then Model.Seed_Input (Text, Fresh)
+       and then Model.Seed_Input (Text, Fixed)
+       and then Model.Seed_Input (Text, Emitted)
        and then Buckets (Text, Bounds)
-       and then SA'First = 1
-       and then SA'Length = Text'Length
-       and then (for all P of SA => P in 0 .. Text'Length)
-       and then Split'First = 1
-       and then Split'Length = Bounds'Length
-       and then (for all C of Split => C in 1 .. Text'Length + 1)
-       and then (for all C in 1 .. Bounds'Last - 1 =>
-                   Split (C)
-                   = Bounds (C)
-                     + Model.Count_Marked (Text, Base, C - 1, Text'Length))
-       and then Cursor'First = 1
-       and then Cursor'Length = Bounds'Length
-       and then (for all C of Cursor => C in 1 .. Text'Length + 1)
-       and then (for all C in Cursor'Range => Cursor (C) <= Bounds (C))
-       and then Cursor (1) = Bounds (1)
-       and then (for all C in 2 .. Bounds'Last =>
-                   Cursor (C)
-                   + Model.Count_Marked (Text, Seen, C - 2, Text'Length)
-                   = Bounds (C)
-                     + Model.Count_Marked (Text, Base, C - 2, Text'Length))
+       and then Heads'First = 1
+       and then Heads'Length = Bounds'Length
+       and then Tail'First = 1
+       and then Tail'Length = Bounds'Length
        and then Loc'First = 1
        and then Loc'Length = Text'Length
+       and then SA'First = 1
+       and then SA'Length = Text'Length
+       and then (for all C in 1 .. Bounds'Last - 1 =>
+                   Heads (C)
+                   = Bounds (C)
+                     + Model.Count_Marked (Text, Fixed, C - 1, Text'Length)
+                   and then Tail (C + 1) in Heads (C) .. Bounds (C + 1))
+       and then Tail_Counts (Text, Bounds, Tail, Emitted)
        and then (for all P in Text'Range =>
-                   Base (P) <= 1
-                   and then Seen (P) <= 1
-                   and then (if Base (P) > 0
-                             then Seen (P) > 0 and then Marks (P) = 0)
-                   and then Loc (P) in 0 .. Text'Length
-                   and then (Loc (P) > 0) = (Seen (P) > 0)
-                   and then (if Loc (P) > 0
+                   (if Fixed (P) > 0 then Emitted (P) = 0)
+                   and then (if Fixed (P) > 0 or else Emitted (P) > 0
                              then
-                               Fresh (Loc (P)) = 1
+                               Loc (P) in SA'Range
                                and then SA (Loc (P)) = P
                                and then In_Bucket (Text, Bounds, P, Loc (P))
-                               and then (if Base (P) > 0
+                               and then (if Fixed (P) > 0
                                          then
                                            Loc (P)
-                                           < Split (Symbol'Pos (Text (P)) + 1)
+                                           < Heads (Symbol'Pos (Text (P)) + 1)
                                          else
                                            Loc (P)
-                                           >= Cursor
+                                           >= Tail
                                                 (Symbol'Pos (Text (P)) + 2))))
        and then (for all I in SA'Range =>
-                   Fresh (I) <= 1
-                   and then (if Fresh (I) > 0
-                             then
-                               SA (I) > 0
-                               and then Seen (SA (I)) = 1
-                               and then Loc (SA (I)) = I)
-                   and then (if Fresh (I) = 0 and then SA (I) > 0
-                             then
-                               Marks (SA (I)) > 0
-                               and then In_Bucket (Text, Bounds, SA (I), I))));
+                   (if SA (I) > 0
+                    then
+                      SA (I) in Text'Range
+                      and then In_Bucket (Text, Bounds, SA (I), I)
+                      and then (if Marks (SA (I)) = 0
+                                then
+                                  (Fixed (SA (I)) > 0
+                                   or else Emitted (SA (I)) > 0)
+                                  and then Loc (SA (I)) = I))))
+   with Annotate => (GNATprove, Hide_Info, "Expression_Function_Body");
 
-   procedure Start_Tail
-     (Text                                   : Symbols;
-      Marks, Bounds, Split, Base, SA, Cursor : Numbers;
-      Loc                                    : in out Numbers;
-      Fresh                                  : out Numbers)
+   procedure Read_Tails
+     (Text                                                : Symbols;
+      Marks, Bounds, Heads, Fixed, Emitted, Loc, SA, Tail : Numbers)
    with
      Pre  =>
-       Occupied (Text, Marks, Bounds, SA, Split, Base, Loc)
-       and then Cursor'First = 1
-       and then Cursor'Length = Bounds'Length
-       and then Cursor = Bounds
-       and then Fresh'First = 1
-       and then Fresh'Length = Text'Length,
+       Tail_State (Text, Marks, Bounds, Heads, Fixed, Emitted, Loc, SA, Tail),
      Post =>
-       Tail_State
-         (Text, Marks, Bounds, Split, Base, SA, Cursor, Base, Loc, Fresh);
+       (Model.Seed_Input (Text, Marks)
+        and then Model.Seed_Input (Text, Fixed)
+        and then Model.Seed_Input (Text, Emitted)
+        and then Buckets (Text, Bounds)
+        and then Heads'First = 1
+        and then Heads'Length = Bounds'Length
+        and then Tail'First = 1
+        and then Tail'Length = Bounds'Length
+        and then Loc'First = 1
+        and then Loc'Length = Text'Length
+        and then SA'First = 1
+        and then SA'Length = Text'Length
+        and then (for all C in 1 .. Bounds'Last - 1 =>
+                    Heads (C)
+                    = Bounds (C)
+                      + Model.Count_Marked (Text, Fixed, C - 1, Text'Length)
+                    and then Tail (C + 1) in Heads (C) .. Bounds (C + 1))
 
-   procedure Free_Tail
-     (Text                                                     : Symbols;
-      Marks, Bounds, Split, Base, SA, Cursor, Seen, Loc, Fresh : Numbers;
-      P                                                        : Positive)
+        and then (for all P in Text'Range =>
+                    (if Fixed (P) > 0 then Emitted (P) = 0)
+                    and then (if Fixed (P) > 0 or else Emitted (P) > 0
+                              then
+                                Loc (P) in SA'Range
+                                and then SA (Loc (P)) = P
+                                and then In_Bucket (Text, Bounds, P, Loc (P))
+                                and then (if Fixed (P) > 0
+                                          then
+                                            Loc (P)
+                                            < Heads (Symbol'Pos (Text (P)) + 1)
+                                          else
+                                            Loc (P)
+                                            >= Tail
+                                                 (Symbol'Pos (Text (P)) + 2))))
+        and then (for all I in SA'Range =>
+                    (if SA (I) > 0
+                     then
+                       SA (I) in Text'Range
+                       and then In_Bucket (Text, Bounds, SA (I), I)
+                       and then (if Marks (SA (I)) = 0
+                                 then
+                                   (Fixed (SA (I)) > 0
+                                    or else Emitted (SA (I)) > 0)
+                                   and then Loc (SA (I)) = I))));
+
+   procedure Start_Tails
+     (Text                                       : Symbols;
+      Marks, Bounds, Heads, Fixed, Loc, SA, Tail : Numbers;
+      Emitted                                    : out Numbers)
    with
      Pre  =>
-       Tail_State
-         (Text, Marks, Bounds, Split, Base, SA, Cursor, Seen, Loc, Fresh)
+       Occupied (Text, Marks, Bounds, SA, Heads, Fixed, Loc)
+       and then Tail'First = 1
+       and then Tail'Length = Bounds'Length
+       and then Tail = Bounds
+       and then Emitted'First = 1
+       and then Emitted'Length = Text'Length,
+     Post =>
+       Tail_State (Text, Marks, Bounds, Heads, Fixed, Emitted, Loc, SA, Tail)
+       and then (for all P of Emitted => P = 0);
+
+   procedure Tail_Room
+     (Text                                                : Symbols;
+      Marks, Bounds, Heads, Fixed, Emitted, Loc, SA, Tail : Numbers;
+      P                                                   : Positive)
+   with
+     Pre  =>
+       Tail_State (Text, Marks, Bounds, Heads, Fixed, Emitted, Loc, SA, Tail)
        and then P in Text'Range
-       and then Seen (P) = 0,
+       and then Fixed (P) = 0
+       and then Emitted (P) = 0,
      Post =>
-       Cursor (Symbol'Pos (Text (P)) + 2) >= 2
-       and then Cursor (Symbol'Pos (Text (P)) + 2) - 1 in SA'Range
-       and then Cursor (Symbol'Pos (Text (P)) + 2) - 1
-                >= Split (Symbol'Pos (Text (P)) + 1)
+       Tail (Symbol'Pos (Text (P)) + 2) > Heads (Symbol'Pos (Text (P)) + 1)
+       and then Tail (Symbol'Pos (Text (P)) + 2) - 1 in SA'Range
        and then In_Bucket
-                  (Text, Bounds, P, Cursor (Symbol'Pos (Text (P)) + 2) - 1)
-       and then Fresh (Cursor (Symbol'Pos (Text (P)) + 2) - 1) = 0;
+                  (Text, Bounds, P, Tail (Symbol'Pos (Text (P)) + 2) - 1)
+       and then (for all Q in Text'Range =>
+                   (if Fixed (Q) > 0 or else Emitted (Q) > 0
+                    then Loc (Q) /= Tail (Symbol'Pos (Text (P)) + 2) - 1));
 
    procedure Inserted_Tail
-     (Text                                                             :
-        Symbols;
-      Marks, Bounds, Split, Base, Before_SA, Before_Cursor, SA, Cursor :
-        Numbers;
-      Seen, Loc, Fresh                                                 :
+     (Text                                                          : Symbols;
+      Marks, Bounds, Heads, Fixed, Before_SA, Before_Tail, SA, Tail : Numbers;
+      Emitted, Loc                                                  :
         in out Numbers;
-      P                                                                :
-        Positive)
+      P                                                             : Positive)
    with
      Pre  =>
        Tail_State
          (Text,
           Marks,
           Bounds,
-          Split,
-          Base,
-          Before_SA,
-          Before_Cursor,
-          Seen,
+          Heads,
+          Fixed,
+          Emitted,
           Loc,
-          Fresh)
+          Before_SA,
+          Before_Tail)
        and then P in Text'Range
-       and then Seen (P) = 0
-       and then Before_Cursor (Symbol'Pos (Text (P)) + 2) >= 2
-       and then Before_Cursor (Symbol'Pos (Text (P)) + 2) - 1
-                in Before_SA'Range
+       and then Fixed (P) = 0
+       and then Emitted (P) = 0
+       and then Before_Tail (Symbol'Pos (Text (P)) + 2) - 1 in Before_SA'Range
+       and then Before_Tail (Symbol'Pos (Text (P)) + 2)
+                > Heads (Symbol'Pos (Text (P)) + 1)
+       and then In_Bucket
+                  (Text,
+                   Bounds,
+                   P,
+                   Before_Tail (Symbol'Pos (Text (P)) + 2) - 1)
+       and then (for all Q in Text'Range =>
+                   (if Fixed (Q) > 0 or else Emitted (Q) > 0
+                    then
+                      Loc (Q) /= Before_Tail (Symbol'Pos (Text (P)) + 2) - 1))
        and then SA'First = 1
        and then SA'Length = Text'Length
-       and then Cursor'First = 1
-       and then Cursor'Length = Bounds'Length
+       and then Tail'First = 1
+       and then Tail'Length = Bounds'Length
        and then (for all I in SA'Range =>
                    SA (I)
-                   = (if I = Before_Cursor (Symbol'Pos (Text (P)) + 2) - 1
+                   = (if I = Before_Tail (Symbol'Pos (Text (P)) + 2) - 1
                       then P
                       else Before_SA (I)))
-       and then (for all C in Cursor'Range =>
-                   Cursor (C)
-                   = Before_Cursor (C)
+       and then (for all C in Tail'Range =>
+                   Tail (C)
+                   = Before_Tail (C)
                      - Boolean'Pos (C = Symbol'Pos (Text (P)) + 2)),
      Post =>
-       Tail_State
-         (Text, Marks, Bounds, Split, Base, SA, Cursor, Seen, Loc, Fresh)
-       and then (for all Q in Seen'Range =>
-                   Seen (Q) = (if Q = P then 1 else Seen'Old (Q)))
-       and then (for all Q in Loc'Range =>
-                   Loc (Q)
-                   = (if Q = P
-                      then Before_Cursor (Symbol'Pos (Text (P)) + 2) - 1
-                      else Loc'Old (Q)))
-       and then (for all I in Fresh'Range =>
-                   Fresh (I)
-                   = (if I = Before_Cursor (Symbol'Pos (Text (P)) + 2) - 1
-                      then 1
-                      else Fresh'Old (I)));
-   procedure Finish_Tail
-     (Text                                                     : Symbols;
-      Marks, Bounds, Split, Base, SA, Cursor, Seen, Loc, Fresh : Numbers)
+       Tail_State (Text, Marks, Bounds, Heads, Fixed, Emitted, Loc, SA, Tail)
+       and then (for all Q in Text'Range =>
+                   Emitted (Q) = (if P = Q then 1 else Emitted'Old (Q))
+                   and then Loc (Q)
+                            = (if P = Q
+                               then Tail (Symbol'Pos (Text (P)) + 2)
+                               else Loc'Old (Q)));
+
+   procedure Finish_Tails
+     (Text                                                : Symbols;
+      Marks, Bounds, Heads, Fixed, Emitted, Loc, SA, Tail : Numbers)
    with
      Pre  =>
-       Tail_State
-         (Text, Marks, Bounds, Split, Base, SA, Cursor, Seen, Loc, Fresh)
-       and then (for all P in Text'Range => Seen (P) > 0),
+       Tail_State (Text, Marks, Bounds, Heads, Fixed, Emitted, Loc, SA, Tail)
+       and then (for all P in Text'Range =>
+                   Fixed (P) > 0 or else Emitted (P) > 0),
      Post => Permutation (SA);
 end BWT_Induced.Placement;

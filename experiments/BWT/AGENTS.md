@@ -8,45 +8,27 @@ finite-word induction proof;
 `make prove` checks the sources directly, without an external proof bridge.
 All shipped Ada is in SPARK. [PROOF.md](PROOF.md) maps the proof.
 
-Standing exception: `induced/` is an opt-in induced-sorting prototype in a
-separate `induced.gpr`, not used by the public API. It is in SPARK but has
-outstanding bounds and ordering checks, and no complete functional sorting
-proof. The reduction bound now follows from proved induction and compaction;
-the recursive semantic precondition remains unproved.
-`make prove-induced` deliberately reports these as errors;
-never suppress them or use the core's successful `make prove` receipt as
-evidence for this prototype. `induced/README.md` describes the proof boundary.
-The 2026-12-01 follow-up proves compact boundaries, their ghost reconstruction,
-the classifier's cyclic-order contract, bucket counts and the complete emission
-contract. The byte and integer sorters now require nonincreasing Lyndon cycles
-and promise periodic order; those generic sorting bodies and the reduced
-problem's semantic precondition remain unproved. A green caller is conditional
-on those obligations. The target first runs the core's `prove` target with
-`-U`, then explicitly names every prototype source, including uncalled helpers.
-Runtime tests erase ghost code; `test-induced-contracts` executes it on a small
-corpus. Initial seeding and stable LMS compaction now prove, including the
-halving bound; the first induction call supplies the required permutation. The model proves the bucket type order, generic
-periodicity and stable predecessor order including later-first wrap ties.
-The classifier also proves strict types for non-singletons. These lemmas do
-not prove that the induction loops maintain their ordering invariants.
-L induction now proves safe head placement, preservation of the seed slots
-and partial permutation, exclusion of duplicate L insertions, and coverage of
-all L rows and singleton factors, for both alphabets. Its occupancy state uses
-proved bucket counts and ghost inverse locations. S induction now proves tail
-placement, protection of active rows despite temporary seed duplicates, complete
-coverage and the final permutation. Every induction helper proves for both
-alphabets, and the first compaction call now establishes its precondition.
-Naming now proves bounded monotone labels, equality of raw blocks sharing a
-name, and exact increments at adjacent block boundaries. The reduced-array
-builder proves initialization, ordinal mapping and boundary shape. Selection
-and boundary-closing helpers prove separately. Periodic ordering, reduced
-Lyndon factorization, restoration of recursive results and final seeding remain
-open. The complete prototype inventory leaves 18 checks open in the generic
-sorter bodies, plus 18 ineffective-assignment warnings. No initialization or
-overflow checks remain open. The core is unchanged since its complete
-10,944-check receipt; this follow-up reran every prototype source with that core
-dependency skipped.
-See the prototype README for current receipts.
+`induced/` is a separate opt-in circular induced sorter. Its complete
+`BWT.Is_Bijective_BWT` postcondition, safety checks and termination now prove
+natively for both the byte and recursive integer sorters. The public encoders
+in `src/` still use prefix doubling. The proof does not use the
+Lean bridge.
+
+`make prove-induced` first runs the core's `prove` target with `-U`, then
+explicitly names every induced source, including unused helpers and both
+alphabet instances. Keep that coverage: proving a caller does not discharge
+its callees. `Keys` proves finite typed-LMS ordering and the strict periodic
+order of names; `Expansion` transfers comparisons and proves the reduced
+Lyndon factorization. [The proof map](induced/README.md#functional-proof)
+connects these lemmas to the mutable passes, restoration and emission.
+
+Validation (2026-12-01): the combined target proves all 10,944 core checks
+and 15,458 induced checks under GNATprove FSF 16.1.0, with no assumptions,
+justified checks, skipped proof/flow entities or checks left open. There are
+22 ineffective-assignment flow warnings, recorded rather than suppressed.
+Native tests pass 67,296 encodings and round trips, including five 4 MiB files;
+executable-contract tests pass 73 cases. These are incremental source rechecks,
+not from-scratch proof timings.
 
 `make prove` must report zero unproved checks. It names the pinned prover and
 treats unproved checks as errors. Keep `-U`, or uncalled ghost proof units

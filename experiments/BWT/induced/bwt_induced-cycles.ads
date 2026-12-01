@@ -475,6 +475,16 @@ package BWT_Induced.Cycles with SPARK_Mode, Ghost is
 
    --  Predecessor induction preserves the complete key, including the
    --  later-first tie order when equal cycles wrap at their factor starts.
+   procedure Shift_Letter (Text : Symbols; R : BWT.Rotation; K : Natural)
+   with
+     Pre  =>
+       Supported (Text)
+       and then BWT.Valid (R, Text'Length)
+       and then K <= 4 * BWT.Max_Length,
+     Post =>
+       Letter (Text, BWT.Previous (R), K)
+       = Letter (Text, R, (if K = 0 then R.Length - 1 else K - 1));
+
    procedure Induce_Order (Text : Symbols; Rows : BWT.Table; P, Q : Positive)
    with
      Pre  =>

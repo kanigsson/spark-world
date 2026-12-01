@@ -153,25 +153,24 @@ prefix-doubling encoders do not call. `bin/bench/time_less` (built with
 ### Induced-sorting trial
 
 The opt-in [circular induced sorter](induced/README.md) implements bijective
-encoding in SPARK. It is experimental: its full `Is_Bijective_BWT` contract
-is now stated, with proved factor-boundary construction and structural
-classification. The sorting proof, several safety checks and the emission
-model bridge remain open. The public API still uses the proved doubling
-implementation.
+encoding in SPARK. Its full `Is_Bijective_BWT` contract, safety checks and
+termination now prove natively, including the recursive integer sorter.
+There are no assumptions or external proof bridges. The public API still
+uses prefix doubling.
 
-The 2026-11-30 comparison on the same 51 prefixes, before the proof
-refactoring and with the same compiler, flags, CPU and three-repetition
-protocol, measured:
+The 2026-12-01 comparison after the native proof refactoring uses the same
+51 prefixes, matching production builds, one pinned CPU and the minimum of
+three calls per input. Geometric means are:
 
 | Size | Speedup over doubling (higher is better) | Time / C++ BBWT reference (lower is better) |
 |---|---:|---:|
-| 1 MiB | 1.90× | 0.92× |
-| 4 MiB | 2.03× | 1.05× |
+| 1 MiB | 1.88× | 0.93× |
+| 4 MiB | 2.04× | 1.05× |
 
 All columns match both implementations, and both inverses recover the input.
-The gain is concentrated on difficult inputs: 4 MiB `abba` is 8.67× faster.
-There are regressions: 4 MiB `x-ray` takes 1.35× the doubling time, and a
-separate seeded-random-byte input takes 1.73×. The synthetic inputs are not
+The gain is concentrated on difficult inputs: 4 MiB `abba` is 8.23× faster.
+There are regressions: 4 MiB `x-ray` takes 1.32× the doubling time, and a
+separate seeded-random-byte input takes 1.68×. The synthetic inputs are not
 included in the table's geometric means. Peak process memory on 4 MiB
 `dickens`, `abba` and `dna` falls from about 262 MiB to 91–101 MiB; the C++
 reference uses 37–42 MiB on those inputs.
@@ -179,6 +178,6 @@ reference uses 37–42 MiB on those inputs.
 `make test-induced` runs the prototype comparisons with runtime checks;
 `make test-induced-contracts` also executes ghost contracts on small inputs;
 `make bench-induced` reproduces the three-implementation CSV comparison.
-`make prove-induced` exposes the incomplete proof and currently exits with
-failure. See the prototype README for its exact scope and the proof work
-needed before adoption.
+`make prove-induced` checks the complete native proof, including every core
+and induced source. See the [proof map](induced/README.md#functional-proof)
+for the ordering, reduction and emission arguments.

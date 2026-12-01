@@ -525,16 +525,6 @@ is
       end if;
    end Equal_Horizon;
 
-   procedure Shift_Letter (Text : Symbols; R : BWT.Rotation; K : Natural)
-   with
-     Pre  =>
-       Supported (Text)
-       and then BWT.Valid (R, Text'Length)
-       and then K <= 4 * BWT.Max_Length,
-     Post =>
-       Letter (Text, BWT.Previous (R), K)
-       = Letter (Text, R, (if K = 0 then R.Length - 1 else K - 1));
-
    procedure Shift_Letter (Text : Symbols; R : BWT.Rotation; K : Natural) is
       pragma
         Annotate (GNATprove, Unhide_Info, "Expression_Function_Body", Letter);

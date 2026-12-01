@@ -162,104 +162,184 @@ is
                   + Model.Count_Marked (Text, Seen, E - 1, Text'Length));
       end loop;
    end Inserted;
-   procedure Start_Tail
-     (Text                                   : Symbols;
-      Marks, Bounds, Split, Base, SA, Cursor : Numbers;
-      Loc                                    : in out Numbers;
-      Fresh                                  : out Numbers)
-   is
-      Original : constant Numbers := Loc;
-   begin
-      for P in Loc'Range loop
-         if Marks (P) > 0 then
-            Loc (P) := 0;
-         end if;
-         pragma
-           Loop_Invariant
-             (for all Q in 1 .. P =>
-                Loc (Q) = (if Marks (Q) > 0 then 0 else Original (Q)));
-         pragma
-           Loop_Invariant
-             (for all Q in P + 1 .. Loc'Last => Loc (Q) = Original (Q));
-      end loop;
-      Fresh := (others => 0);
-      for I in SA'Range loop
-         if SA (I) > 0 and then Base (SA (I)) > 0 then
-            Fresh (I) := 1;
-         end if;
-         pragma
-           Loop_Invariant
-             (for all J in 1 .. I =>
-                Fresh (J)
-                = Boolean'Pos (SA (J) > 0 and then Base (SA (J)) > 0));
-      end loop;
-   end Start_Tail;
+   procedure Tail_Count_At
+     (Text : Symbols; Bounds, Tail, Emitted : Numbers; C : Positive)
+   with
+     Pre  =>
+       Model.Seed_Input (Text, Emitted)
+       and then Bounds'First = 1
+       and then Bounds'Length >= 2
+       and then Tail'First = 1
+       and then Tail'Length = Bounds'Length
+       and then C < Bounds'Last
+       and then Tail_Counts (Text, Bounds, Tail, Emitted),
+     Post =>
+       Model.Count_Marked (Text, Emitted, C - 1, Text'Length)
+       = Bounds (C + 1) - Tail (C + 1);
 
-   procedure Free_Tail
-     (Text                                                     : Symbols;
-      Marks, Bounds, Split, Base, SA, Cursor, Seen, Loc, Fresh : Numbers;
-      P                                                        : Positive)
+   procedure Tail_Count_At
+     (Text : Symbols; Bounds, Tail, Emitted : Numbers; C : Positive)
    is
-      After : Numbers := Seen;
-      C     : constant Natural := Symbol'Pos (Text (P));
-      Tail  : constant Positive := Cursor (C + 2);
+      pragma
+        Annotate
+          (GNATprove, Unhide_Info, "Expression_Function_Body", Tail_Counts);
    begin
-      After (P) := 1;
-      Marked_Change (Text, Seen, After, P, C, Text'Length);
+      null;
+   end Tail_Count_At;
+
+   procedure Make_Tail_Counts (Text : Symbols; Bounds, Tail, Emitted : Numbers)
+   with
+     Pre  =>
+       Model.Seed_Input (Text, Emitted)
+       and then Bounds'First = 1
+       and then Bounds'Length >= 2
+       and then Tail'First = 1
+       and then Tail'Length = Bounds'Length
+       and then (for all C in 1 .. Bounds'Last - 1 =>
+                   Model.Count_Marked (Text, Emitted, C - 1, Text'Length)
+                   = Bounds (C + 1) - Tail (C + 1)),
+     Post => Tail_Counts (Text, Bounds, Tail, Emitted);
+
+   procedure Make_Tail_Counts (Text : Symbols; Bounds, Tail, Emitted : Numbers)
+   is
+      pragma
+        Annotate
+          (GNATprove, Unhide_Info, "Expression_Function_Body", Tail_Counts);
+   begin
+      null;
+   end Make_Tail_Counts;
+
+   procedure Read_Tails
+     (Text                                                : Symbols;
+      Marks, Bounds, Heads, Fixed, Emitted, Loc, SA, Tail : Numbers)
+   is
+      pragma
+        Annotate
+          (GNATprove, Unhide_Info, "Expression_Function_Body", Tail_State);
+   begin
+      null;
+   end Read_Tails;
+
+   procedure Start_Tails
+     (Text                                       : Symbols;
+      Marks, Bounds, Heads, Fixed, Loc, SA, Tail : Numbers;
+      Emitted                                    : out Numbers)
+   is
+      pragma
+        Annotate
+          (GNATprove, Unhide_Info, "Expression_Function_Body", Tail_State);
+   begin
+      Emitted := (others => 0);
+      for C in 1 .. Bounds'Last - 1 loop
+         Empty_Count (Text, Emitted, C - 1, Text'Length);
+         Model.Count_Successor (Text, C - 1, Text'Length);
+         Disjoint_Counts (Text, Fixed, Emitted, C - 1, Text'Length);
+         pragma
+           Assert
+             (Model.Count_Marked (Text, Emitted, C - 1, Text'Length)
+                = Bounds (C + 1) - Tail (C + 1));
+         pragma Assert (Tail (C + 1) in Heads (C) .. Bounds (C + 1));
+         pragma
+           Loop_Invariant
+             (for all D in 1 .. C =>
+                Model.Count_Marked (Text, Emitted, D - 1, Text'Length)
+                = Bounds (D + 1) - Tail (D + 1));
+         pragma
+           Loop_Invariant
+             (for all D in 1 .. C =>
+                Tail (D + 1) in Heads (D) .. Bounds (D + 1));
+      end loop;
+      Make_Tail_Counts (Text, Bounds, Tail, Emitted);
+   end Start_Tails;
+
+   procedure Tail_Room
+     (Text                                                : Symbols;
+      Marks, Bounds, Heads, Fixed, Emitted, Loc, SA, Tail : Numbers;
+      P                                                   : Positive)
+   is
+      pragma
+        Annotate
+          (GNATprove, Unhide_Info, "Expression_Function_Body", Tail_State);
+      C     : constant Natural := Symbol'Pos (Text (P));
+      Added : Numbers := Emitted;
+   begin
+      Tail_Count_At (Text, Bounds, Tail, Emitted, C + 1);
+      Added (P) := 1;
+      Marked_Change (Text, Emitted, Added, P, C, Text'Length);
+      Disjoint_Counts (Text, Added, Fixed, C, Text'Length);
       Model.Count_Successor (Text, C, Text'Length);
-      pragma Assert (Tail > Split (C + 1));
-      pragma Assert (Tail >= 2);
-      pragma Assert (Tail - 1 in SA'Range);
-      pragma Assert (In_Bucket (Text, Bounds, P, Tail - 1));
-      if Fresh (Tail - 1) > 0 then
-         Same_Bucket (Text, Bounds, P, SA (Tail - 1), Tail - 1);
-         pragma Assert (False);
-      end if;
-   end Free_Tail;
+      pragma Assert (Tail (C + 2) > Heads (C + 1));
+      declare
+         Slot : constant Positive := Tail (C + 2) - 1;
+      begin
+         pragma Assert (In_Bucket (Text, Bounds, P, Slot));
+         for Q in Text'Range loop
+            if (Fixed (Q) > 0 or else Emitted (Q) > 0) and then Loc (Q) = Slot
+            then
+               Same_Bucket (Text, Bounds, P, Q, Slot);
+               pragma Assert (False);
+            end if;
+            pragma
+              Loop_Invariant
+                (for all R in Text'First .. Q =>
+                   (if Fixed (R) > 0 or else Emitted (R) > 0
+                    then Loc (R) /= Slot));
+         end loop;
+      end;
+   end Tail_Room;
 
    procedure Inserted_Tail
-     (Text                                                             :
-        Symbols;
-      Marks, Bounds, Split, Base, Before_SA, Before_Cursor, SA, Cursor :
-        Numbers;
-      Seen, Loc, Fresh                                                 :
+     (Text                                                          : Symbols;
+      Marks, Bounds, Heads, Fixed, Before_SA, Before_Tail, SA, Tail : Numbers;
+      Emitted, Loc                                                  :
         in out Numbers;
-      P                                                                :
-        Positive)
+      P                                                             : Positive)
    is
-      Original_Seen : constant Numbers := Seen;
-      C             : constant Natural := Symbol'Pos (Text (P));
+      pragma
+        Annotate
+          (GNATprove, Unhide_Info, "Expression_Function_Body", Tail_State);
+      Added : Numbers := Emitted;
+      C     : constant Natural := Symbol'Pos (Text (P));
    begin
-      Free_Tail
-        (Text,
-         Marks,
-         Bounds,
-         Split,
-         Base,
-         Before_SA,
-         Before_Cursor,
-         Seen,
-         Loc,
-         Fresh,
-         P);
-      Seen (P) := 1;
-      Loc (P) := Before_Cursor (C + 2) - 1;
-      Fresh (Loc (P)) := 1;
-      for D in 2 .. Bounds'Last loop
-         Marked_Change (Text, Original_Seen, Seen, P, D - 2, Text'Length);
+      Added (P) := 1;
+      for B in 1 .. Bounds'Last - 1 loop
+         Tail_Count_At (Text, Bounds, Before_Tail, Emitted, B);
+         Marked_Change (Text, Emitted, Added, P, B - 1, Text'Length);
+         pragma
+           Assert
+             (Tail (B + 1) = Before_Tail (B + 1) - Boolean'Pos (B = C + 1));
+         pragma
+           Assert
+             (Model.Count_Marked (Text, Added, B - 1, Text'Length)
+                = Bounds (B + 1) - Tail (B + 1));
          pragma
            Loop_Invariant
-             (for all E in 2 .. D =>
-                Cursor (E)
-                + Model.Count_Marked (Text, Seen, E - 2, Text'Length)
-                = Bounds (E)
-                  + Model.Count_Marked (Text, Base, E - 2, Text'Length));
+             (for all D in 1 .. B =>
+                Model.Count_Marked (Text, Added, D - 1, Text'Length)
+                = Bounds (D + 1) - Tail (D + 1));
       end loop;
+      Make_Tail_Counts (Text, Bounds, Tail, Added);
+      Emitted := Added;
+      Loc (P) := Tail (C + 2);
    end Inserted_Tail;
-   procedure Finish_Tail
-     (Text                                                     : Symbols;
-      Marks, Bounds, Split, Base, SA, Cursor, Seen, Loc, Fresh : Numbers) is
+
+   procedure Finish_Tails
+     (Text                                                : Symbols;
+      Marks, Bounds, Heads, Fixed, Emitted, Loc, SA, Tail : Numbers)
+   is
+      pragma
+        Annotate
+          (GNATprove, Unhide_Info, "Expression_Function_Body", Tail_State);
    begin
-      Positions.Total_Coverage (SA, Loc);
-   end Finish_Tail;
+      pragma Assert (Permutation (Loc));
+      declare
+         Inv : constant Numbers := Positions.Inverse (Loc);
+      begin
+         for I in SA'Range loop
+            pragma Assert (Loc (Inv (I)) = I);
+            pragma Assert (SA (I) = Inv (I));
+            pragma Loop_Invariant (for all J in 1 .. I => SA (J) = Inv (J));
+         end loop;
+      end;
+   end Finish_Tails;
 end BWT_Induced.Placement;

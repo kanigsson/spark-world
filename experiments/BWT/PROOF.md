@@ -22,8 +22,8 @@ that from Duval's `Factorization`, through `Lyndon_Least` and `Lyndon_Omega`.
 and `Lyndon_Omega`. Together with `Factorizations.Unique`, this identifies
 factor tables across the finite-word and public cyclic specifications without
 exposing either constructor's body. The experimental induced encoder uses
-this bridge; its remaining proof obligations are recorded in
-[induced/README.md](induced/README.md#proof-boundary).
+this equivalence; its complete native SPARK proof is mapped in
+[induced/README.md](induced/README.md#functional-proof).
 
 `Classical_Rows_Unique` and `Bijective_Rows_Unique` show that the tables are
 determined: any distinct, sorted arrangement of the same rows is the table.

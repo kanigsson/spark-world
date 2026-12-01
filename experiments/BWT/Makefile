@@ -72,8 +72,8 @@ bench-reference:
 	@GPRBUILD="$(GPRBUILD)" JOBS=$(JOBS) bench/reference/build.sh >&2
 	@python3 bench/reference/run.py $(CORPORA) $(CORPORA_SIZES)
 
-# Opt-in induced-sorting trial. It is separate from the proved public API;
-# its outstanding checks are documented in induced/README.md and AGENTS.md.
+# Opt-in induced sorter with a complete native SPARK functional proof.
+# It remains separate from the prefix-doubling public API.
 .PHONY: test-induced test-induced-contracts prove-induced bench-induced
 test-induced:
 	$(GPRBUILD) -P induced_tests.gpr -j$(JOBS)
