@@ -131,3 +131,13 @@ uses separate forward and backward induction queues, then refines tied names
 by prefix doubling when many names are distinct. The original PLCP and LCP
 routines are retained. The 27,090-check receipt above belongs to the previous
 sorter. The new sorter's direct correctness proof is in progress.
+
+The finite sorter's proof is split across the byte, 16-bit and recursive
+integer instances. The classification pass records all LMS positions and
+the four counts per letter. `Fast.Order.Reduce_Order` proves the transfer
+from fragment names to complete suffix order. `Fast.Pairs.Sort` proves
+ordering, preservation of key-position pairs and termination for the sparse
+group sort. The induction queues, sparse rank updates and final bucket
+passes still have open obligations. A proof of `Construct` alone uses the
+internal sorter's contract. Use the full `prove-induced` target for an
+end-to-end receipt.

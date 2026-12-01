@@ -2,13 +2,17 @@ with "bwt.gpr";
 project Induced is
    for Source_Dirs use ("induced");
    for Object_Dir use "obj/" & BWT.Build & "/induced";
+   --  The finite sorter specializes its alphabet loops and sparse group sort.
+   Sort_Switches := ("-gnat2022", "-O3", "-funroll-loops", "-gnatp", "-gnatn", "-gnatwa");
+
    package Compiler is
       case BWT.Build is
          when "bench" =>
             for Default_Switches ("Ada") use
               ("-gnat2022", "-O2", "-gnatp", "-gnatn", "-gnatwa");
-            for Switches ("bwt_induced-suffixes-fast.adb") use
-              ("-gnat2022", "-O3", "-funroll-loops", "-gnatp", "-gnatn", "-gnatwa");
+            for Switches ("bwt_induced-suffixes-fast.adb") use Sort_Switches;
+            for Switches ("bwt_induced-suffixes-fast-pairs.adb") use Sort_Switches;
+            for Switches ("bwt_induced-suffixes-fast-rounds.adb") use Sort_Switches;
          when "runtime" =>
             --  Erase ghost proofs, like the core; keep runtime checks.
             for Default_Switches ("Ada") use ("-gnat2022", "-O2", "-gnatwa");
