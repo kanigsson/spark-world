@@ -116,6 +116,17 @@ The 2026-12-01 follow-up proves these components:
   LMS position with its distinct unmarked successor. The proved L/S passes now
   supply the permutation at the first compaction call, closing that dependency
   of the reduction bound.
+- `Name_LMS`: names remain positive exactly at the retained positions, are
+  bounded by the number of rows, and are monotone in compacted order. Equal
+  names imply equal raw blocks. The first name is one; each subsequent name
+  increases by exactly one when its block differs from the preceding block.
+  Ghost representatives and equality lemmas supply the group argument.
+- `Build_Reduced`: every reduced symbol and position is initialized, symbols
+  are within the reduced alphabet, and positions map selection ordinals back
+  to original positions in increasing order. The output ends have a valid
+  boundary shape and mark the first output and retained factor starts. `Selection.Prefix_Count`
+  connects the compacted set to the number of writes; `Factors.Close_Partition`
+  proves each boundary update. This establishes shape, not Lyndon minimality.
 - `BWT_Induced.Emission`: the complete emission contract now proves. The new
   core `Factorizations.Spec_Form_Converse` derives finite Lyndon factors from
   cyclic minimality. Finite-factor uniqueness then identifies the internal
@@ -127,10 +138,11 @@ factorization, not just structurally valid boundaries, and promise a
 permutation in periodic-word order. The wrappers prove using those contracts;
 this is a **conditional caller result**, not a proof of the encoder.
 
-The remaining work covers LMS naming, construction and initialization of the
-reduced arrays, preservation of the Lyndon factorization through reduction,
-final seed reconstruction, and periodic ordering through recursion and both
-induction passes. The first compaction call now establishes its precondition;
+The remaining work covers preservation of the Lyndon factorization through
+reduction, restoring the recursively ordered positions, final seed
+reconstruction, and periodic ordering through recursion and both induction
+passes. The raw-block naming contract still needs the preliminary finite LMS
+order argument to establish strict periodic order between different names. The first compaction call now establishes its precondition;
 the reduction bound follows from proved induction and compaction. The semantic
 precondition of the recursive call is still open.
 
@@ -152,19 +164,21 @@ successful caller cannot hide an unproved helper body. Unproved checks remain
 errors. No check is suppressed or assumed, and all prototype entities are in
 SPARK. The separate core receipt does not prove this prototype.
 
-The latest 2026-12-01 run leaves **42 checks open**: 28 runtime checks,
-4 assertions, 6 contract checks and 4 initialization checks, all in
-the generic sorter bodies outside the induction passes. The final prototype
-run explicitly covers every source, including unused helpers and both actual
-alphabet instances. Both induction passes and all their helpers prove. The
-final induction call still needs the reconstructed seed-state precondition;
-the initial call establishes that state.
+The latest 2026-12-01 run leaves **18 checks open**: 8 runtime checks,
+2 loop-invariant checks and 8 contract checks, all in the generic sorter bodies.
+The runtime checks concern final seeding; the loop-invariant and an additional
+caller-precondition check concern restoring recursive results. The generic
+sorter postconditions and recursive factorization preconditions remain open.
+No initialization or overflow checks remain open. The final prototype run
+explicitly covers every source, including unused helpers and both actual
+alphabet instances. Naming and its helpers prove 298 checks per alphabet;
+`Build_Reduced` proves 104 per alphabet. `Selection` proves all 146 checks.
+The induction, classifier, initial seeding, compaction, cyclic model and emission
+proofs remain closed.
 
 The core is unchanged since its preceding complete 10,944-check receipt.
 This follow-up reran the complete prototype target with `-o prove`, explicitly
 skipping that unchanged core dependency; it is not a new combined core receipt.
-The classifier, initial seeding, compaction, cyclic model and emission proofs
-remain closed.
 
 Flow reports 18 ineffective-assignment warnings for initial ghost values and
 unused cursor/ghost outputs. These are separate from unproved checks; none is

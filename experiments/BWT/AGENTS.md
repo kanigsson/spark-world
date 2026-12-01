@@ -10,7 +10,7 @@ All shipped Ada is in SPARK. [PROOF.md](PROOF.md) maps the proof.
 
 Standing exception: `induced/` is an opt-in induced-sorting prototype in a
 separate `induced.gpr`, not used by the public API. It is in SPARK but has
-outstanding initialization and bounds checks, and no functional sorting
+outstanding bounds and ordering checks, and no complete functional sorting
 proof. The reduction bound now follows from proved induction and compaction;
 the recursive semantic precondition remains unproved.
 `make prove-induced` deliberately reports these as errors;
@@ -25,8 +25,7 @@ on those obligations. The target first runs the core's `prove` target with
 `-U`, then explicitly names every prototype source, including uncalled helpers.
 Runtime tests erase ghost code; `test-induced-contracts` executes it on a small
 corpus. Initial seeding and stable LMS compaction now prove, including the
-halving bound, conditional on induction supplying a permutation; that call
-precondition remains open. The model proves the bucket type order, generic
+halving bound; the first induction call supplies the required permutation. The model proves the bucket type order, generic
 periodicity and stable predecessor order including later-first wrap ties.
 The classifier also proves strict types for non-singletons. These lemmas do
 not prove that the induction loops maintain their ordering invariants.
@@ -37,11 +36,16 @@ proved bucket counts and ghost inverse locations. S induction now proves tail
 placement, protection of active rows despite temporary seed duplicates, complete
 coverage and the final permutation. Every induction helper proves for both
 alphabets, and the first compaction call now establishes its precondition.
-This is not an ordering proof: naming, reduction, final seed reconstruction
-and periodic ordering remain open. The complete prototype inventory leaves
-42 open checks outside the induction passes and 18 ineffective-assignment
-warnings. The core is unchanged since its complete 10,944-check receipt; this
-follow-up reran every prototype source with that core dependency skipped.
+Naming now proves bounded monotone labels, equality of raw blocks sharing a
+name, and exact increments at adjacent block boundaries. The reduced-array
+builder proves initialization, ordinal mapping and boundary shape. Selection
+and boundary-closing helpers prove separately. Periodic ordering, reduced
+Lyndon factorization, restoration of recursive results and final seeding remain
+open. The complete prototype inventory leaves 18 checks open in the generic
+sorter bodies, plus 18 ineffective-assignment warnings. No initialization or
+overflow checks remain open. The core is unchanged since its complete
+10,944-check receipt; this follow-up reran every prototype source with that core
+dependency skipped.
 See the prototype README for current receipts.
 
 `make prove` must report zero unproved checks. It names the pinned prover and

@@ -5,6 +5,12 @@ package body BWT_Induced.Factors
   with SPARK_Mode
 is
    use BWT;
+   procedure Close_Partition (Before, After : Numbers; First, Last : Positive)
+   is
+   begin
+      null;
+   end Close_Partition;
+
    procedure Neighbors (Ends : Numbers; Rows : BWT.Table; P : Positive) is
    begin
       null;

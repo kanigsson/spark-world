@@ -19,6 +19,38 @@ is
                                 then Ends (Ends (P) + 1) > 0))))
    with Ghost;
 
+   --  Closed factors precede First; the current factor and the unused tail
+   --  still have zero ends. Closing the current factor advances First.
+   function Open_Partition (Ends : Numbers; First : Positive) return Boolean
+   is (Ends'First = 1
+       and then Ends'Length <= BWT.Max_Length
+       and then First <= Ends'Length + 1
+       and then (if First > 1 then Ends (1) > 0)
+       and then (for all P in 1 .. First - 1 =>
+                   (if Ends (P) > 0
+                    then
+                      Ends (P) in P .. First - 1
+                      and then (for all Q in P + 1 .. Ends (P) => Ends (Q) = 0)
+                      and then (if Ends (P) < First - 1
+                                then Ends (Ends (P) + 1) > 0)))
+       and then (for all P in First .. Ends'Last => Ends (P) = 0))
+   with Ghost;
+
+   procedure Close_Partition (Before, After : Numbers; First, Last : Positive)
+   with
+     Ghost,
+     Pre  =>
+       Open_Partition (Before, First)
+       and then First <= Last
+       and then Last <= Before'Length
+       and then After'First = 1
+       and then After'Length = Before'Length
+       and then (for all P in After'Range =>
+                   After (P) = (if P = First then Last else Before (P))),
+     Post =>
+       Open_Partition (After, Last + 1)
+       and then (if Last = After'Length then Shape (After));
+
    function Matches (Ends : Numbers; Rows : BWT.Table) return Boolean
    is (Ends'First = 1
        and then Ends'Length <= BWT.Max_Length

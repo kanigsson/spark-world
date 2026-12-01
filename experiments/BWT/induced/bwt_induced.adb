@@ -8,6 +8,7 @@ with BWT_Induced.Byte_Cycle_Proofs;
 with BWT_Induced.Factors;
 with BWT_Induced.Emission;
 with BWT_Induced.Positions;
+with BWT_Induced.Selection;
 with BWT.Bijective;
 
 --  Circular SA-IS, following Bannai, Karkkainen, Koppl and Piatkowski,
@@ -1244,6 +1245,469 @@ is
          Induce_L;
          Induce_S;
       end Induce;
+      function Same_Block (Lengths : Numbers; P, Q : Positive) return Boolean
+      is (Lengths (P) = Lengths (Q)
+          and then (for all J in 0 .. Lengths (P) - 1 =>
+                      Text (P + J) = Text (Q + J)))
+      with
+        Ghost,
+        Pre      =>
+          Model.Supported (Text)
+          and then Lengths'First = 1
+          and then Lengths'Length = N
+          and then P in 1 .. N
+          and then Q in 1 .. N
+          and then (for all R in 1 .. N => Lengths (R) <= N - R + 1),
+        Annotate => (GNATprove, Hide_Info, "Expression_Function_Body");
+
+      procedure Block_Transitive (Lengths : Numbers; P, Q, R : Positive)
+      with
+        Ghost,
+        Pre  =>
+          Model.Supported (Text)
+          and then Lengths'First = 1
+          and then Lengths'Length = N
+          and then P in 1 .. N
+          and then Q in 1 .. N
+          and then R in 1 .. N
+          and then (for all K in 1 .. N => Lengths (K) <= N - K + 1)
+          and then Same_Block (Lengths, P, Q)
+          and then Same_Block (Lengths, Q, R),
+        Post => Same_Block (Lengths, P, R);
+
+      procedure Block_Transitive (Lengths : Numbers; P, Q, R : Positive) is
+         pragma
+           Annotate
+             (GNATprove, Unhide_Info, "Expression_Function_Body", Same_Block);
+      begin
+         null;
+      end Block_Transitive;
+
+      function Equal_Blocks (P, Q, Length : Positive) return Boolean
+      with
+        Inline,
+        Pre  =>
+          Model.Supported (Text)
+          and then P in 1 .. N
+          and then Q in 1 .. N
+          and then Length <= N - P + 1
+          and then Length <= N - Q + 1,
+        Post =>
+          Equal_Blocks'Result
+          = (for all J in 0 .. Length - 1 => Text (P + J) = Text (Q + J));
+
+      function Equal_Blocks (P, Q, Length : Positive) return Boolean is
+      begin
+         for J in 0 .. Length - 1 loop
+            if Text (P + J) /= Text (Q + J) then
+               return False;
+            end if;
+            pragma
+              Loop_Invariant
+                (for all K in 0 .. J => Text (P + K) = Text (Q + K));
+         end loop;
+         return True;
+      end Equal_Blocks;
+
+      procedure Common_Block (Lengths : Numbers; P, Q, R : Positive)
+      with
+        Ghost,
+        Pre  =>
+          Model.Supported (Text)
+          and then Lengths'First = 1
+          and then Lengths'Length = N
+          and then P in 1 .. N
+          and then Q in 1 .. N
+          and then R in 1 .. N
+          and then (for all K in 1 .. N => Lengths (K) <= N - K + 1)
+          and then Same_Block (Lengths, P, R)
+          and then Same_Block (Lengths, Q, R),
+        Post => Same_Block (Lengths, P, Q);
+      procedure Common_Block (Lengths : Numbers; P, Q, R : Positive) is
+         pragma
+           Annotate
+             (GNATprove, Unhide_Info, "Expression_Function_Body", Same_Block);
+      begin
+         null;
+      end Common_Block;
+
+      procedure Equal_Groups (Lengths, Reps : Numbers; Count : Natural)
+      with
+        Ghost,
+        Pre  =>
+          Model.Supported (Text)
+          and then Lengths'First = 1
+          and then Lengths'Length = N
+          and then (for all K in 1 .. N => Lengths (K) <= N - K + 1)
+          and then SA'First = 1
+          and then SA'Length = N
+          and then Count <= N
+          and then (for all J in 1 .. Count =>
+                      SA (J) in 1 .. N
+                      and then Names (SA (J)) in Reps'Range
+                      and then Reps (Names (SA (J))) in 1 .. N
+                      and then Same_Block
+                                 (Lengths, SA (J), Reps (Names (SA (J))))),
+        Post =>
+          (for all I in 1 .. Count =>
+             (for all J in 1 .. Count =>
+                (if Names (SA (I)) = Names (SA (J))
+                 then Same_Block (Lengths, SA (I), SA (J)))));
+      procedure Equal_Groups (Lengths, Reps : Numbers; Count : Natural) is
+      begin
+         for I in 1 .. Count loop
+            for J in 1 .. Count loop
+               if Names (SA (I)) = Names (SA (J)) then
+                  Common_Block
+                    (Lengths, SA (I), SA (J), Reps (Names (SA (I))));
+               end if;
+               pragma
+                 Loop_Invariant
+                   (for all K in 1 .. J =>
+                      (if Names (SA (I)) = Names (SA (K))
+                       then Same_Block (Lengths, SA (I), SA (K))));
+            end loop;
+            pragma
+              Loop_Invariant
+                (for all H in 1 .. I =>
+                   (for all J in 1 .. Count =>
+                      (if Names (SA (H)) = Names (SA (J))
+                       then Same_Block (Lengths, SA (H), SA (J)))));
+         end loop;
+      end Equal_Groups;
+
+      procedure Block_Equal (Lengths : Numbers; P, Q : Positive)
+      with
+        Ghost,
+        Pre  =>
+          Model.Supported (Text)
+          and then Lengths'First = 1
+          and then Lengths'Length = N
+          and then P in 1 .. N
+          and then Q in 1 .. N
+          and then (for all K in 1 .. N => Lengths (K) <= N - K + 1)
+          and then Lengths (P) = Lengths (Q)
+          and then (for all J in 0 .. Lengths (P) - 1 =>
+                      Text (P + J) = Text (Q + J)),
+        Post => Same_Block (Lengths, P, Q);
+      procedure Block_Equal (Lengths : Numbers; P, Q : Positive) is
+         pragma
+           Annotate
+             (GNATprove, Unhide_Info, "Expression_Function_Body", Same_Block);
+      begin
+         null;
+      end Block_Equal;
+
+      --  Compare the current block with the representative of the previous
+      --  name, then transfer that result to the preceding compacted row.
+      procedure Block_Compared
+        (Lengths : Numbers; P, Q : Positive; Different : Boolean)
+      with
+        Ghost,
+        Pre  =>
+          Model.Supported (Text)
+          and then Lengths'First = 1
+          and then Lengths'Length = N
+          and then P in 1 .. N
+          and then Q in 1 .. N
+          and then (for all K in 1 .. N => Lengths (K) <= N - K + 1)
+          and then Different
+                   = (Lengths (P) /= Lengths (Q)
+                      or else not (for all J in 0 .. Lengths (P) - 1 =>
+                                     Text (P + J) = Text (Q + J))),
+        Post => Different = not Same_Block (Lengths, P, Q);
+      procedure Block_Compared
+        (Lengths : Numbers; P, Q : Positive; Different : Boolean)
+      is
+         pragma
+           Annotate
+             (GNATprove, Unhide_Info, "Expression_Function_Body", Same_Block);
+      begin
+         null;
+      end Block_Compared;
+
+      procedure Group_Comparison (Lengths : Numbers; P, Q, R : Positive)
+      with
+        Ghost,
+        Pre  =>
+          Model.Supported (Text)
+          and then Lengths'First = 1
+          and then Lengths'Length = N
+          and then P in 1 .. N
+          and then Q in 1 .. N
+          and then R in 1 .. N
+          and then (for all K in 1 .. N => Lengths (K) <= N - K + 1)
+          and then Same_Block (Lengths, Q, R),
+        Post => Same_Block (Lengths, P, Q) = Same_Block (Lengths, P, R);
+      procedure Group_Comparison (Lengths : Numbers; P, Q, R : Positive) is
+      begin
+         if Same_Block (Lengths, P, R) then
+            Common_Block (Lengths, P, Q, R);
+         elsif Same_Block (Lengths, P, Q) then
+            Block_Transitive (Lengths, P, Q, R);
+            pragma Assert (False);
+         end if;
+      end Group_Comparison;
+
+      procedure Name_LMS
+      with
+        Inline,
+        Pre  =>
+          Model.Supported (Text)
+          and then SA'First = 1
+          and then SA'Length = N
+          and then M <= N / 2
+          and then Labels = 0
+          and then (for all P in 1 .. N => Names (P) <= N - P + 1)
+          and then (for all I in 1 .. M =>
+                      SA (I) in 1 .. N and then Names (SA (I)) > 0)
+          and then (for all I in 1 .. M =>
+                      (for all J in I + 1 .. M => SA (I) /= SA (J)))
+          and then (for all P in 1 .. N =>
+                      (if Names (P) > 0
+                       then (for some I in 1 .. M => SA (I) = P))),
+        Post =>
+          Labels <= M
+          and then (if M > 0
+                    then
+                      Labels > 0
+                      and then Names (SA (1)) = 1
+                      and then Names (SA (M)) = Labels)
+          and then (for all I in 2 .. M =>
+                      Names (SA (I))
+                      = Names (SA (I - 1))
+                        + Boolean'Pos
+                            (not Same_Block (Names'Old, SA (I), SA (I - 1))))
+          and then (for all P in 1 .. N =>
+                      (Names (P) > 0) = (Names'Old (P) > 0)
+                      and then Names (P) <= Labels)
+          and then (for all I in 1 .. M =>
+                      (for all J in I .. M =>
+                         Names (SA (I)) <= Names (SA (J))))
+          and then (for all I in 1 .. M =>
+                      (for all J in 1 .. M =>
+                         (if Names (SA (I)) = Names (SA (J))
+                          then Same_Block (Names'Old, SA (I), SA (J)))));
+
+      procedure Name_LMS is
+         Lengths         : constant Numbers (1 .. N) := Names
+         with Ghost;
+         Reps            : Numbers (1 .. N) := (others => 0)
+         with Ghost;
+         Previous        : Natural := 0;
+         Previous_Length : Natural := 0;
+         Different       : Boolean;
+      begin
+         for I in 1 .. M loop
+            pragma Loop_Invariant (Labels <= I - 1);
+            pragma
+              Loop_Invariant
+                (if I > 1
+                   then
+                     Names (SA (1)) = 1 and then Names (SA (I - 1)) = Labels);
+            pragma
+              Loop_Invariant
+                (for all J in 2 .. I - 1 =>
+                   Names (SA (J))
+                   = Names (SA (J - 1))
+                     + Boolean'Pos
+                         (not Same_Block (Lengths, SA (J), SA (J - 1))));
+            pragma
+              Loop_Invariant
+                (if I = 1
+                   then Previous = 0 and then Previous_Length = 0
+                   else
+                     Previous in 1 .. N
+                     and then Previous_Length = Lengths (Previous)
+                     and then Previous_Length > 0
+                     and then Labels > 0);
+            pragma
+              Loop_Invariant
+                (for all P in 1 .. N =>
+                   (Names (P) > 0) = (Lengths (P) > 0)
+                   and then (if (for all J in 1 .. I - 1 => SA (J) /= P)
+                             then Names (P) = Lengths (P)));
+            pragma
+              Loop_Invariant
+                (for all J in 1 .. I - 1 => Names (SA (J)) in 1 .. Labels);
+            pragma
+              Loop_Invariant
+                (for all J in 1 .. I - 1 =>
+                   (for all K in J .. I - 1 =>
+                      Names (SA (J)) <= Names (SA (K))));
+            pragma
+              Loop_Invariant (for all K in 1 .. Labels => Reps (K) in 1 .. N);
+            pragma
+              Loop_Invariant (if Labels > 0 then Previous = Reps (Labels));
+            pragma
+              Loop_Invariant
+                (for all J in 1 .. I - 1 =>
+                   Same_Block (Lengths, SA (J), Reps (Names (SA (J)))));
+            declare
+               P         : constant Positive := SA (I);
+               Length    : constant Positive := Names (P);
+               Old_Label : constant Natural := Labels
+               with Ghost;
+            begin
+               pragma Assert (Length = Lengths (P));
+               Different := Length /= Previous_Length;
+               if not Different then
+                  Different := not Equal_Blocks (P, Previous, Length);
+               end if;
+               if I > 1 then
+                  Block_Compared (Lengths, P, Previous, Different);
+                  Group_Comparison (Lengths, P, SA (I - 1), Previous);
+               end if;
+               pragma
+                 Assert
+                   (if I > 1
+                      then
+                        Different = not Same_Block (Lengths, P, SA (I - 1)));
+               if Different then
+                  Labels := Labels + 1;
+                  Reps (Labels) := P;
+                  Block_Equal (Lengths, P, P);
+                  Previous := P;
+                  Previous_Length := Length;
+               else
+                  Block_Equal (Lengths, P, Previous);
+               end if;
+               pragma Assert (for all J in 1 .. I - 1 => SA (J) /= P);
+               pragma
+                 Assert (for all J in 1 .. I - 1 => Names (SA (J)) <= Labels);
+               pragma Assert (Same_Block (Lengths, P, Reps (Labels)));
+               pragma
+                 Assert
+                   (for all J in 1 .. I - 1 =>
+                      Same_Block (Lengths, SA (J), Reps (Names (SA (J)))));
+               pragma Assert (Labels = Old_Label + Boolean'Pos (Different));
+               Names (P) := Labels;
+               pragma
+                 Assert
+                   (if I = 1
+                      then Names (SA (1)) = 1
+                      else
+                        Names (SA (I))
+                        = Names (SA (I - 1))
+                          + Boolean'Pos
+                              (not Same_Block (Lengths, SA (I), SA (I - 1))));
+            end;
+         end loop;
+         Equal_Groups (Lengths, Reps, M);
+      end Name_LMS;
+      procedure Build_Reduced (Reduced, Reduced_Ends, Positions : out Numbers)
+      with
+        Inline,
+        Relaxed_Initialization => (Reduced, Positions),
+        Pre                    =>
+          Model.Supported (Text)
+          and then M in 1 .. N / 2
+          and then Labels in 1 .. M
+          and then (for all P in 1 .. N => Names (P) <= Labels)
+          and then Selection.Count (Names, N) = M
+          and then Reduced'First = 1
+          and then Reduced'Length = M
+          and then Reduced_Ends'First = 1
+          and then Reduced_Ends'Length = M
+          and then Positions'First = 1
+          and then Positions'Length = M,
+        Post                   =>
+          Reduced'Initialized
+          and then Positions'Initialized
+          and then Factors.Shape (Reduced_Ends)
+          and then (for all I in 1 .. M =>
+                      Positions (I) in 1 .. N
+                      and then Names (Positions (I)) > 0
+                      and then Reduced (I) = Names (Positions (I)) - 1
+                      and then Reduced (I) < Labels
+                      and then Selection.Count (Names, Positions (I)) = I
+                      and then (Reduced_Ends (I) > 0)
+                               = (I = 1 or else Starts (Positions (I))))
+          and then (for all I in 1 .. M =>
+                      (for all J in I + 1 .. M =>
+                         Positions (I) < Positions (J)))
+          and then (for all P in 1 .. N =>
+                      (if Names (P) > 0
+                       then
+                         Selection.Count (Names, P) in 1 .. M
+                         and then Positions (Selection.Count (Names, P)) = P));
+
+      procedure Build_Reduced (Reduced, Reduced_Ends, Positions : out Numbers)
+      is
+         Out_Pos      : Natural := 0;
+         Factor_Start : Positive := 1;
+      begin
+         Reduced_Ends := (others => 0);
+         for P in 1 .. N loop
+            pragma Loop_Invariant (Out_Pos <= M);
+            pragma Loop_Invariant (Out_Pos = Selection.Count (Names, P - 1));
+            pragma Loop_Invariant (Factor_Start <= Out_Pos + 1);
+            pragma
+              Loop_Invariant (if Out_Pos > 0 then Factor_Start <= Out_Pos);
+            pragma
+              Loop_Invariant
+                (Factors.Open_Partition (Reduced_Ends, Factor_Start));
+            pragma
+              Loop_Invariant
+                (for all I in 1 .. Out_Pos =>
+                   Reduced (I)'Initialized
+                   and then Positions (I)'Initialized
+                   and then Positions (I) in 1 .. P - 1
+                   and then Names (Positions (I)) > 0
+                   and then Reduced (I) = Names (Positions (I)) - 1
+                   and then Reduced (I) < Labels
+                   and then Selection.Count (Names, Positions (I)) = I
+                   and then (Reduced_Ends (I) > 0)
+                            = (I /= Factor_Start
+                               and then (I = 1
+                                         or else Starts (Positions (I)))));
+            pragma
+              Loop_Invariant
+                (if Out_Pos > 0
+                   then
+                     Factor_Start = 1
+                     or else Starts (Positions (Factor_Start)));
+            pragma
+              Loop_Invariant
+                (for all Q in 1 .. P - 1 =>
+                   (if Names (Q) > 0
+                    then
+                      Selection.Count (Names, Q) in 1 .. Out_Pos
+                      and then Positions
+                                 (Selection.Count (Names, Q))'Initialized
+                      and then Positions (Selection.Count (Names, Q)) = Q));
+            if Names (P) /= 0 then
+               Selection.Monotone (Names, P, N);
+               pragma Assert (Out_Pos < M);
+               if Starts (P) then
+                  if Out_Pos /= 0 then
+                     declare
+                        Before : constant Numbers := Reduced_Ends
+                        with Ghost;
+                     begin
+                        Reduced_Ends (Factor_Start) := Out_Pos;
+                        Factors.Close_Partition
+                          (Before, Reduced_Ends, Factor_Start, Out_Pos);
+                     end;
+                  end if;
+                  Factor_Start := Out_Pos + 1;
+               end if;
+               Out_Pos := Out_Pos + 1;
+               Positions (Out_Pos) := P;
+               Reduced (Out_Pos) := Names (P) - 1;
+            end if;
+         end loop;
+         pragma Assert (Out_Pos = M);
+         pragma Assert (Reduced'Initialized and then Positions'Initialized);
+         Selection.Ordered_Ordinals (Positions, Names);
+         declare
+            Before : constant Numbers := Reduced_Ends
+            with Ghost;
+         begin
+            Reduced_Ends (Factor_Start) := M;
+            Factors.Close_Partition (Before, Reduced_Ends, Factor_Start, M);
+         end;
+      end Build_Reduced;
    begin
       if N = 0 then
          SA := (others => 0);
@@ -1256,64 +1720,26 @@ is
 
       --  Compact the LMS order. Lengths in Names are replaced with ranks.
       Compact_LMS;
-      declare
-         Previous        : Natural := 0;
-         Previous_Length : Natural := 0;
-         Different       : Boolean;
-      begin
-         for I in 1 .. M loop
-            declare
-               P      : constant Positive := SA (I);
-               Length : constant Positive := Names (P);
-            begin
-               Different := Length /= Previous_Length;
-               if not Different then
-                  for J in 0 .. Length - 1 loop
-                     if Text (P + J) /= Text (Previous + J) then
-                        Different := True;
-                        exit;
-                     end if;
-                  end loop;
-               end if;
-               if Different then
-                  Labels := Labels + 1;
-                  Previous := P;
-                  Previous_Length := Length;
-               end if;
-               Names (P) := Labels;
-            end;
-         end loop;
-      end;
+      Name_LMS;
+      Selection.Prefix_Count (SA, Names, M);
       pragma Assert (if M > 0 then Labels in 1 .. M);
       if Labels < M then
          declare
             Reduced_Length : constant Natural := M;
             Reduced        : Numbers (1 .. Reduced_Length);
-            Reduced_Ends   : Numbers (1 .. Reduced_Length) := (others => 0);
+            Reduced_Ends   : Numbers (1 .. Reduced_Length);
             Positions      : Numbers (1 .. Reduced_Length);
             Order          : Numbers (1 .. Reduced_Length);
-            Out_Pos        : Natural := 0;
-            Factor_Start   : Positive := 1;
          begin
-            for P in 1 .. N loop
-               if Names (P) /= 0 then
-                  if Starts (P) then
-                     if Out_Pos /= 0 then
-                        Reduced_Ends (Factor_Start) := Out_Pos;
-                     end if;
-                     Factor_Start := Out_Pos + 1;
-                  end if;
-                  Out_Pos := Out_Pos + 1;
-                  Positions (Out_Pos) := P;
-                  Reduced (Out_Pos) := Names (P) - 1;
-               end if;
-            end loop;
-            pragma Assert (Out_Pos = M);
-            Reduced_Ends (Factor_Start) := M;
+            Build_Reduced (Reduced, Reduced_Ends, Positions);
             Sort_Integers (Reduced, Reduced_Ends, Labels, Order);
             for I in 1 .. M loop
                SA (I) := Positions (Order (I));
+               pragma
+                 Loop_Invariant
+                   (for all J in 1 .. I => SA (J) = Positions (Order (J)));
             end loop;
+            Selection.Reordered (SA, Names, Order, Positions);
          end;
       end if;
       for I in M + 1 .. N loop
