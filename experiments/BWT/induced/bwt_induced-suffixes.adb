@@ -4,8 +4,45 @@ with BWT_Induced.Suffixes.Kasai;
 package body BWT_Induced.Suffixes
   with SPARK_Mode
 is
+   --  Number document ends in text order so the sorter needs one bucket
+   --  per document end, even when the documents themselves are long.
+   function Ordered_Ends
+     (Stops : Boundaries; Text : Numbers; Last, Count : Natural) return Boolean
+   is (for all I in 1 .. Last =>
+         (if Stops (I)
+          then
+            Text (I + 1) in 1 .. Count
+            and then (for all J in I + 1 .. Last =>
+                        (if Stops (J) then Text (I + 1) < Text (J + 1)))))
+   with
+     Ghost,
+     Pre =>
+       Stops'First = 1
+       and then Last <= Stops'Length
+       and then Text'First = 1
+       and then Last < Text'Last;
+
+   function Encoded
+     (S : String; Stops : Boundaries; Text : Numbers; Count : Natural)
+      return Boolean
+   is (Count <= Stops'Length
+       and then Ordered_Ends (Stops, Text, Stops'Length, Count)
+       and then (for all I in S'Range =>
+                   (if not Is_Stop (Stops, I)
+                    then Text (I + 1) = Count + 1 + Character'Pos (S (I)))))
+   with
+     Ghost,
+     Pre =>
+       Supported (S, Stops)
+       and then Text'First = 1
+       and then Text'Length = S'Length + 1;
+
    procedure Decode_Order
-     (S : String; Stops : Boundaries; Text, SA : Numbers; Result : Positions)
+     (S        : String;
+      Stops    : Boundaries;
+      Text, SA : Numbers;
+      Result   : Positions;
+      Count    : Natural)
    with
      Ghost,
      Pre  =>
@@ -17,7 +54,7 @@ is
        and then SA (1) = 1
        and then Result'First = 1
        and then Result'Length = S'Length
-       and then (for all I in S'Range => Text (I + 1) = Key (S, Stops, I))
+       and then Encoded (S, Stops, Text, Count)
        and then (for all R in Result'Range => Result (R) = SA (R + 1) - 1)
        and then (for all I in 2 .. SA'Last =>
                    (for all J in I + 1 .. SA'Last =>
@@ -30,7 +67,7 @@ is
           Supported (S, Stops)
           and then Text'First = 1
           and then Text'Length = S'Length + 1
-          and then (for all I in S'Range => Text (I + 1) = Key (S, Stops, I))
+          and then Encoded (S, Stops, Text, Count)
           and then A in S'Range
           and then B in S'Range
           and then Finite_LE (Text, A + 1, B + 1),
@@ -45,8 +82,7 @@ is
              Supported (S, Stops)
              and then Text'First = 1
              and then Text'Length = S'Length + 1
-             and then (for all I in S'Range =>
-                         Text (I + 1) = Key (S, Stops, I))
+             and then Encoded (S, Stops, Text, Count)
              and then A in S'Range
              and then B in S'Range
              and then Common (S, Stops, A, B, K),
@@ -98,24 +134,40 @@ is
       Text   : Numbers (1 .. S'Length + 1) := [others => 0];
       SA     : Numbers (Text'Range);
       Result : Positions (S'Range) := [others => 1];
+      Count  : Natural := 0;
    begin
+      for P in Stops'Range loop
+         if Stops (P) then
+            Count := Count + 1;
+            Text (P + 1) := Count;
+         end if;
+         pragma Loop_Invariant (Count <= P);
+         pragma Loop_Invariant (Ordered_Ends (Stops, Text, P, Count));
+         pragma Loop_Invariant (Text (1) = 0);
+      end loop;
       for P in S'Range loop
-         Text (P + 1) := Key (S, Stops, P);
+         if not Is_Stop (Stops, P) then
+            Text (P + 1) := Count + 1 + Character'Pos (S (P));
+         end if;
+         pragma
+           Loop_Invariant (Ordered_Ends (Stops, Text, Stops'Length, Count));
          pragma
            Loop_Invariant
-             (for all I in 1 .. P => Text (I + 1) = Key (S, Stops, I));
+             (for all I in 1 .. P =>
+                (if not Is_Stop (Stops, I)
+                 then Text (I + 1) = Count + 1 + Character'Pos (S (I))));
          pragma Loop_Invariant (Text (1) = 0);
          pragma
            Loop_Invariant
-             (for all I in 2 .. P + 1 => Text (I) in 1 .. Stops'Length + 256);
+             (for all I in 2 .. P + 1 => Text (I) in 1 .. Count + 256);
       end loop;
-      Sort_Marked (Text, Stops'Length + 257, SA);
+      Sort_Marked (Text, Count + 257, SA);
       for R in Result'Range loop
          Result (R) := SA (R + 1) - 1;
          pragma
            Loop_Invariant (for all I in 1 .. R => Result (I) = SA (I + 1) - 1);
       end loop;
-      Decode_Order (S, Stops, Text, SA, Result);
+      Decode_Order (S, Stops, Text, SA, Result, Count);
       return Result;
    end Generalized_Suffix_Array;
 
@@ -126,22 +178,27 @@ is
      (S : String; SA : Positions; Stops : Boundaries := No_Boundaries)
       return Lengths
    is
-      Rank   : Positions (S'Range) := [others => 1];
+      Rank   : constant Positions := BWT.Permutations.Inverse (SA)
+      with Ghost;
       Result : Lengths (S'Range) := [others => 0];
       H      : Natural := 0;
+
+      function Predecessor (P : Positive) return Natural
+      is (if Rank (P) = 1 then 0 else SA (Rank (P) - 1))
+      with
+        Ghost,
+        Pre =>
+          P in Rank'Range and then SA'First = 1 and then Rank (P) in SA'Range;
    begin
+      --  Store each suffix's lexicographic predecessor (Phi) in the output.
+      --  The text-order scan consumes each link before replacing it.
       for R in SA'Range loop
-         Rank (SA (R)) := R;
-         pragma Loop_Invariant (for all I in 1 .. R => Rank (SA (I)) = I);
-         pragma Loop_Invariant (for all V of Rank => V in SA'Range);
+         Result (SA (R)) := (if R = 1 then 0 else SA (R - 1));
+         pragma
+           Loop_Invariant
+             (for all I in 1 .. R => Result (SA (I)) = Predecessor (SA (I)));
       end loop;
-      declare
-         Inv : constant Positions := BWT.Permutations.Inverse (SA)
-         with Ghost;
-      begin
-         pragma Assert (for all P in S'Range => Rank (P) = Inv (P));
-         pragma Assert (for all P in S'Range => SA (Rank (P)) = P);
-      end;
+      pragma Assert (for all P in S'Range => Result (P) = Predecessor (P));
       for P in S'Range loop
          pragma
            Assert
@@ -149,17 +206,18 @@ is
                 then
                   Rank (P) > 1
                   and then Common (S, Stops, P, SA (Rank (P) - 1), H));
-         if Rank (P) = 1 then
+         if Result (P) = 0 then
             H := 0;
          else
             declare
-               Q : constant Positive := SA (Rank (P) - 1);
+               Q     : constant Positive := Result (P);
+               Limit : constant Natural := S'Last - Positive'Max (P, Q) + 1;
             begin
-               while H <= S'Last - P
-                 and then H <= S'Last - Q
-                 and then not Is_Stop (Stops, P + H)
-                 and then not Is_Stop (Stops, Q + H)
+               while H < Limit
                  and then S (P + H) = S (Q + H)
+                 and then (Stops'Length = 0
+                           or else (not Stops (P + H)
+                                    and then not Stops (Q + H)))
                loop
                   pragma Loop_Invariant (Common (S, Stops, P, Q, H));
                   pragma Loop_Variant (Increases => H);
@@ -174,6 +232,9 @@ is
             end;
          end if;
          Result (P) := H;
+         pragma
+           Loop_Invariant
+             (for all I in P + 1 .. S'Last => Result (I) = Predecessor (I));
          pragma
            Loop_Invariant
              (for all I in 1 .. P =>
@@ -202,14 +263,6 @@ is
       return Result;
    end Permuted_LCP;
 
-   function LCP (PLCP : Lengths; SA : Positions) return Lengths is
-      Result : Lengths (SA'Range) := [others => 0];
-   begin
-      for R in SA'Range loop
-         Result (R) := PLCP (SA (R));
-         pragma
-           Loop_Invariant (for all I in 1 .. R => Result (I) = PLCP (SA (I)));
-      end loop;
-      return Result;
-   end LCP;
+   function LCP (PLCP : Lengths; SA : Positions) return Lengths
+   is ([for R in SA'Range => PLCP (SA (R))]);
 end BWT_Induced.Suffixes;

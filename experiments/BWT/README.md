@@ -112,9 +112,14 @@ marker or document end. Ordinary inputs allow up to `BWT.Max_Length - 1`
 bytes. A nonempty mask must end in a stop and allows up to
 `BWT.Max_Length - 257` positions, including the document ends. The bounds
 reserve space for the marker and for disjoint byte and boundary keys.
-Working storage grows linearly and uses the stack, as in the BWT encoders.
+The sorter numbers document ends consecutively in text order. For a
+collection of `d` documents, it needs `d + 257` alphabet symbols regardless
+of the document lengths. Working storage grows linearly and uses the stack,
+as in the BWT encoders.
 
-PLCP uses Kasai's linear-time scan in text order. After a match of length
+PLCP first writes the lexicographic predecessor of each suffix into the
+result array. Kasai's linear-time scan visits those links in text order,
+replacing each one with its prefix length. After a match of length
 `h`, the next suffix can reuse its first `h - 1` matching bytes when `h > 0`.
 LCP gathers those lengths in suffix order. Its first entry is zero.
 

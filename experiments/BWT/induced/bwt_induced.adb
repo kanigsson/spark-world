@@ -92,21 +92,22 @@ is
    procedure Sort
      (Text : Symbols; Ends : Numbers; Alphabet : Positive; SA : out Numbers)
    is
-      N         : constant Natural := Text'Length;
-      Rows      : constant BWT.Table := Factors.Rows_Of (Ends)
+      N          : constant Natural := Text'Length;
+      One_Factor : constant Boolean := N > 0 and then Ends (1) = N;
+      Rows       : constant BWT.Table := Factors.Rows_Of (Ends)
       with Ghost;
-      Starts    : Flags (1 .. N) := (others => False);
-      S_Type    : Flags (1 .. N) := (others => False);
-      Special   : Flags (1 .. N) := (others => False);
-      Bounds    : Numbers (1 .. Alphabet + 1) := (others => 0);
-      Cursor    : Numbers (1 .. Alphabet + 1);
-      Names     : Numbers (1 .. N) := (others => 0);
-      Lengths   : Numbers (1 .. N)
+      Starts     : Flags (1 .. N) := (others => False);
+      S_Type     : Flags (1 .. N) := (others => False);
+      Special    : Flags (1 .. N) := (others => False);
+      Bounds     : Numbers (1 .. Alphabet + 1) := (others => 0);
+      Cursor     : Numbers (1 .. Alphabet + 1);
+      Names      : Numbers (1 .. N) := (others => 0);
+      Lengths    : Numbers (1 .. N)
       with Ghost;
-      Seen, Loc : Numbers (1 .. N) := (others => 0)
+      Seen, Loc  : Numbers (1 .. N) := (others => 0)
       with Ghost;
-      M         : Natural := 0;
-      Labels    : Natural := 0;
+      M          : Natural := 0;
+      Labels     : Natural := 0;
 
       function LMS (P : Positive) return Boolean
       is (Starts (P)
@@ -667,6 +668,15 @@ is
                       and then (Names (P) > 0)
                                = (LMS (P) and then not Special (P))))
       with Ghost;
+
+      --  Finite suffix sorting has a single factor, including at recursive
+      --  levels. Its start can be recognized without a random bitmap read.
+      function Factor_Start (P : Positive) return Boolean
+      is (if One_Factor then P = 1 else Starts (P))
+      with
+        Inline,
+        Pre  => Classified and then P in 1 .. N,
+        Post => Factor_Start'Result = Starts (P);
 
       --  A bank records its physical rows by inverse slot. Each unequal-head
       --  comparison is immediate. Equal-head induced pairs reduce to earlier
@@ -1831,7 +1841,11 @@ is
          end Complete_L;
       begin
          Start_L_Heads;
-         Skip_Special;
+         if One_Factor and then N > 1 then
+            Special_Pos := 0;
+         else
+            Skip_Special;
+         end if;
          for I in 1 .. N loop
             Open_L_Heads;
             Prepare_L_Slot (I);
@@ -1843,7 +1857,7 @@ is
                   with Ghost;
                begin
                   Factors.Neighbors (Ends, Rows, Q);
-                  P := (if Starts (P) then Ends (P) else P - 1);
+                  P := (if Factor_Start (P) then Ends (P) else P - 1);
                   if not S_Type (P) then
                      Factors.Neighbors (Ends, Rows, P);
                      pragma Assert (Factors.Next_Pos (Rows, P) = Q);
@@ -3004,7 +3018,7 @@ is
                Placing.Read_Tails
                  (Text, Names, Bounds, Heads, Fixed, Emitted, Loc, SA, Cursor);
                P := SA (I);
-               if P /= 0 and then not Starts (P) then
+               if P /= 0 and then not Factor_Start (P) then
                   P := P - 1;
                   if S_Type (P) then
                      Before_S (P, I);
@@ -3646,17 +3660,15 @@ is
           and then Placing.Seeded (Text, Names, Bounds, SA)
           and then Placing.Buckets (Text, Bounds)
           and then Measured
+          and then (for all P in 1 .. N => Names (P) <= N - P + 1)
           and then (for all P in 1 .. N =>
-                      Names (P) <= N - P + 1
-                      and then (if Names (P) > 0
-                                then
-                                  P < N
-                                  and then Names (P + 1) = 0
-                                  and then Ends (Rows (P).First) > 0
-                                  and then Exact_Span
-                                             (Names,
-                                              P,
-                                              Ends (Rows (P).First)))),
+                      (if Names (P) > 0 then P < N and then Names (P + 1) = 0))
+          and then (for all P in 1 .. N =>
+                      (if Names (P) > 0
+                       then
+                         Ends (Rows (P).First) > 0
+                         and then Exact_Span
+                                    (Names, P, Ends (Rows (P).First)))),
         Post               => Model.Ordered (Text, Rows, SA),
         Subprogram_Variant => (Decreases => Text'Length, Decreases => 0);
       procedure Sort_Seeded is

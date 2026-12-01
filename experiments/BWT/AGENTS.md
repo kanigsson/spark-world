@@ -121,7 +121,7 @@ compares bytes through the first document end, using the end position to
 break ties. `Suffixes.Kasai` proves the lower bound carried between PLCP
 iterations. Keep the suffix units in the full `prove-induced` target.
 
-With the suffix arrays included, GNATprove FSF 16.1.0 discharged all 27,038
+With the optimized suffix arrays, GNATprove FSF 16.1.0 discharged all 27,090
 checks across the core and induced projects, including all four public result
 contracts. The suffix oracle passed 61,244 native checks and 93 checks with
 executable contracts.
