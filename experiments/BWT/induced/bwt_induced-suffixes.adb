@@ -101,6 +101,36 @@ is
       return Result;
    end Permuted_LCP;
 
-   function LCP (PLCP : Lengths; SA : Positions) return Lengths
-   is ([for R in SA'Range => PLCP (SA (R))]);
+   function LCP (PLCP : Lengths; SA : Positions) return Lengths is
+      Result : Lengths (SA'Range)
+      with Relaxed_Initialization;
+      R      : Positive := 1;
+   begin
+      while R + 7 <= SA'Length loop
+         pragma Loop_Invariant (R in 1 .. SA'Length + 1);
+         pragma
+           Loop_Invariant
+             (for all J in 1 .. R - 1 =>
+                Result (J)'Initialized and then Result (J) = PLCP (SA (J)));
+         pragma Loop_Variant (Increases => R);
+         Result (R .. R + 7) :=
+           [PLCP (SA (R)),
+            PLCP (SA (R + 1)),
+            PLCP (SA (R + 2)),
+            PLCP (SA (R + 3)),
+            PLCP (SA (R + 4)),
+            PLCP (SA (R + 5)),
+            PLCP (SA (R + 6)),
+            PLCP (SA (R + 7))];
+         R := R + 8;
+      end loop;
+      for J in R .. SA'Last loop
+         Result (J) := PLCP (SA (J));
+         pragma
+           Loop_Invariant
+             (for all I in 1 .. J =>
+                Result (I)'Initialized and then Result (I) = PLCP (SA (I)));
+      end loop;
+      return Result;
+   end LCP;
 end BWT_Induced.Suffixes;
