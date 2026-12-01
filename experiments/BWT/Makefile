@@ -101,3 +101,12 @@ bench-induced:
 	@$(GPRBUILD) -P induced_bench.gpr -XBWT_BUILD=bench -j$(JOBS) >&2
 	@python3 bench/reference/compare_induced.py bin/bench/bwt_file \
 	  bin/bench/induced_file obj/reference/ref $(CORPORA) $(CORPORA_SIZES)
+
+.PHONY: test-suffixes test-suffixes-contracts
+test-suffixes:
+	$(GPRBUILD) -P induced_tests.gpr test_suffixes.adb -j$(JOBS)
+	bin/runtime/test_suffixes
+
+test-suffixes-contracts:
+	$(GPRBUILD) -P induced_tests.gpr -XBWT_BUILD=checks test_suffixes.adb -j$(JOBS)
+	bin/checks/test_suffixes --contracts
