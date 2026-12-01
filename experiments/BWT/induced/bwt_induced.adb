@@ -1,3 +1,4 @@
+with BWT_Induced.Marked;
 with BWT_Induced.Expansion;
 with BWT_Induced.Byte_Expansion;
 with BWT_Induced.Number_Expansion;
@@ -3814,7 +3815,13 @@ is
       Ends : Numbers (Text'Range) := [others => 0];
    begin
       Ends (1) := Text'Length;
-      Sort_Integers (Text, Ends, Alphabet, SA);
+      declare
+         Rows : constant BWT.Table := Factors.Rows_Of (Ends) with Ghost;
+      begin
+         Marked.Single_Factor (Text, Rows);
+         Sort_Integers (Text, Ends, Alphabet, SA);
+         Marked.Marker_First (Text, Rows, SA);
+      end;
    end Sort_Marked;
 
    procedure Sort_Bytes (S : String; Ends : Numbers; SA : out Numbers)

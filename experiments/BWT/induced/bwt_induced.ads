@@ -41,5 +41,6 @@ private
      Pre => Text'First = 1 and then Text'Length in 1 .. BWT.Max_Length
        and then SA'First = 1 and then SA'Length = Text'Length
        and then Alphabet <= BWT.Max_Length and then Text (1) = 0
-       and then (for all P in 2 .. Text'Last => Text (P) in 1 .. Alphabet - 1);
+       and then (for all P in 2 .. Text'Last => Text (P) in 1 .. Alphabet - 1),
+     Post => Permutation (SA) and then SA (1) = 1;
 end BWT_Induced;
