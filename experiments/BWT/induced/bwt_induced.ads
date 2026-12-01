@@ -1,7 +1,7 @@
 with BWT;
 
---  Experimental circular induced sorter. The functional postcondition below
---  is a proof obligation, not yet a completed theorem. The public BWT API
+--  Experimental circular induced sorter. The complete encoding contract is proved.
+--  The public BWT API
 --  does not use this prototype.
 
 package BWT_Induced
@@ -35,4 +35,11 @@ private
                    (for all J in SA'Range =>
                       (if I /= J then SA (I) /= SA (J)))))
    with Ghost;
+   --  Text starts with a unique least symbol. Sort its single Lyndon factor.
+   procedure Sort_Marked (Text : Numbers; Alphabet : Positive; SA : out Numbers)
+   with
+     Pre => Text'First = 1 and then Text'Length in 1 .. BWT.Max_Length
+       and then SA'First = 1 and then SA'Length = Text'Length
+       and then Alphabet <= BWT.Max_Length and then Text (1) = 0
+       and then (for all P in 2 .. Text'Last => Text (P) in 1 .. Alphabet - 1);
 end BWT_Induced;
