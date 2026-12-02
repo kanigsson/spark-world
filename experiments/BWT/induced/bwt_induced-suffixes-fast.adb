@@ -46,11 +46,16 @@ is
           Ordered,
           Index'Last)
    is
+      pragma
+        Annotate
+          (GNATprove, Hide_Info, "Expression_Function_Body", Prefixes.Ranked);
       Text            : constant Numbers :=
         Names.Initial_Text (Pos, Ordered, Index'Last)
       with Ghost;
       M               : constant Natural := Pos'Length;
-      A, Rank, Key    : Slots (1 .. M);
+      A, Rank         : Slots (1 .. M);
+      Key             : Slots (1 .. M)
+      with Relaxed_Initialization;
       Open, Following : Groups.Group_List (1 .. M / 2)
       with Relaxed_Initialization;
       Count           : Natural := 0;

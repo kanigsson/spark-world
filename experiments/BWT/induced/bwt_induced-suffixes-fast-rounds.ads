@@ -3,6 +3,7 @@ with BWT_Induced.Suffixes.Fast.Groups;
 with BWT_Induced.Suffixes.Fast.Names;
 with BWT_Induced.Suffixes.Fast.Pairs;
 with BWT_Induced.Suffixes.Fast.Prefixes;
+with BWT_Induced.Suffixes.Fast.Codes;
 with BWT_Induced.Suffixes.Fast.Order;
 
 private package BWT_Induced.Suffixes.Fast.Rounds
@@ -119,12 +120,9 @@ is
        and then (for all I in Before'Range =>
                    (for all J in Before'Range =>
                       Prefixes.Numeric_Order (After (I), After (J))
-                      = (if Before (I) /= Before (J)
-                         then Prefixes.Numeric_Order (Before (I), Before (J))
-                         else
-                           Prefixes.Numeric_Order
-                             (Prefixes.Second (Before, I, Width),
-                              Prefixes.Second (Before, J, Width))))))
+                      = Codes.Order_Of
+                          (Codes.Value (Before, I, Width),
+                           Codes.Value (Before, J, Width)))))
    with Ghost;
 
    procedure Extend (Text : Numbers; Before, After : Slots; Width : Positive)

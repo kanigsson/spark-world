@@ -33,6 +33,25 @@ is
        (for all I in 1 .. Used =>
           (for all J in I + 1 .. Used => G (J).Last < G (I).First));
 
+   function Owners (G : Group_List; Used, N : Natural) return Slots
+   with
+     Ghost,
+     Relaxed_Initialization => G,
+     Pre                    => Descending (G, Used, N),
+     Post                   =>
+       Owners'Result'First = 1
+       and then Owners'Result'Last = N
+       and then (for all I in 1 .. N =>
+                   Owners'Result (I) in 0 .. Used
+                   and then (if Owners'Result (I) > 0
+                             then
+                               I
+                               in G (Owners'Result (I)).First
+                                .. G (Owners'Result (I)).Last))
+       and then (for all H in 1 .. Used =>
+                   (for all I in G (H).First .. G (H).Last =>
+                      Owners'Result (I) = H));
+
    procedure Append
      (G : in out Group_List; Used : in out Natural; N, First, Last : Positive)
    with

@@ -16,6 +16,27 @@ is
       end loop;
    end Disjoint;
 
+   function Owners (G : Group_List; Used, N : Natural) return Slots is
+      Result : Slots (1 .. N) := [others => 0];
+   begin
+      Disjoint (G, Used, N);
+      for H in 1 .. Used loop
+         Result (G (H).First .. G (H).Last) := [others => H];
+         pragma
+           Loop_Invariant
+             (for all I in 1 .. N =>
+                Result (I) in 0 .. H
+                and then (if Result (I) > 0
+                          then
+                            I in G (Result (I)).First .. G (Result (I)).Last));
+         pragma
+           Loop_Invariant
+             (for all J in 1 .. H =>
+                (for all I in G (J).First .. G (J).Last => Result (I) = J));
+      end loop;
+      return Result;
+   end Owners;
+
    procedure Append
      (G : in out Group_List; Used : in out Natural; N, First, Last : Positive)
    is
