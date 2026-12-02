@@ -203,15 +203,7 @@ is
             Right_Base := Natural'Max (M, Left_Total);
             pragma Assert (Seeds (Keys (T), First + 1) = M - 1);
             pragma Assert (Right_Base + Right_Total <= N);
-            for I in reverse 2 .. M loop
-               declare
-                  P : constant Positive := Pos (I);
-                  C : constant Natural := Code (P);
-               begin
-                  SA (Seed_End (C)) := P;
-                  Seed_End (C) := Seed_End (C) - 1;
-               end;
-            end loop;
+            Place_Seeds (T, Pos, Seed_End, SA);
             for C in Alphabet loop
                if Hist (C) (False, True) > 0 then
                   SA (Seed_End (C) + 1) := -SA (Seed_End (C) + 1);

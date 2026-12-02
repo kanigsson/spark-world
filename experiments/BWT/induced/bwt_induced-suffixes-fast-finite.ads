@@ -195,6 +195,76 @@ is
        and then Seeds (Text, P) <= Population (Text, P, Limit, Left),
      Subprogram_Variant => (Decreases => Text'Last - P);
 
+   --  Move a bucket cursor across a text interval with no LMS position.
+   procedure Seed_Interval (Text : Numbers; A, B : Positive; Letter : Natural)
+   with
+     Pre                =>
+       Text'First = 1
+       and then Text'Length < BWT.Max_Length
+       and then A in 2 .. B
+       and then B <= Text'Last + 1,
+     Post               =>
+       Seeds (Text, A) >= Seeds (Text, B)
+       and then (if Seeds (Text, A) = Seeds (Text, B)
+                 then
+                   Occ (Text, A, Letter, False, True)
+                   = Occ (Text, B, Letter, False, True)),
+     Subprogram_Variant => (Decreases => B - A);
+
+   procedure Population_Order
+     (Text : Numbers; P : Positive; Low, High : Natural; Kind : Queue_Kind)
+   with
+     Pre                =>
+       Text'First = 1
+       and then Text'Length < BWT.Max_Length
+       and then P in 2 .. Text'Last + 1
+       and then Low <= High,
+     Post               =>
+       Population (Text, P, Low, Kind) <= Population (Text, P, High, Kind),
+     Subprogram_Variant => (Decreases => Text'Last - P);
+
+   function Seed_Cursor
+     (Text : Numbers; First, From, Letter : Positive) return Integer
+   is (Population (Text, First + 1, Letter, Left)
+       - Occ (Text, From, Letter, False, True))
+   with
+     Pre =>
+       Text'First = 1
+       and then Text'Length < BWT.Max_Length
+       and then First in 2 .. Text'Last
+       and then From in 2 .. Text'Last + 1;
+
+   procedure Seed_Row (Text : Numbers; First, P : Positive)
+   with
+     Pre  =>
+       Text'First = 1
+       and then Text'Length < BWT.Max_Length
+       and then First in 2 .. Text'Last
+       and then P in First + 1 .. Text'Last
+       and then Text (P) > 0
+       and then Seed (Text, P),
+     Post =>
+       Seed_Cursor (Text, First, P + 1, Text (P))
+       in Population (Text, First + 1, Text (P) - 1, Left)
+        + 1
+        .. Population (Text, First + 1, Text (P), Left);
+
+   procedure Separate_Seeds (Text : Numbers; First, P, Q : Positive)
+   with
+     Pre  =>
+       Text'First = 1
+       and then Text'Length < BWT.Max_Length
+       and then First in 2 .. Text'Last
+       and then P in First + 1 .. Text'Last
+       and then Q in P + 1 .. Text'Last
+       and then Text (P) > 0
+       and then Text (Q) > 0
+       and then Seed (Text, P)
+       and then Seed (Text, Q),
+     Post =>
+       Seed_Cursor (Text, First, P + 1, Text (P))
+       /= Seed_Cursor (Text, First, Q + 1, Text (Q));
+
    function Ends_Through (Stops : Boundaries; P : Natural) return Natural
    is (if P = 0
        then 0

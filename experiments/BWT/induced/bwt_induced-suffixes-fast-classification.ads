@@ -18,7 +18,7 @@ package BWT_Induced.Suffixes.Fast.Classification with SPARK_Mode is
    type Counts is array (Boolean, Boolean) of Natural;
    type Histogram is array (Natural range <>) of Counts;
 
-   type Bins is array (Natural range <>) of Integer;
+   subtype Bins is Bucket_Values;
 
    function Exact_Counts
      (Text : Numbers; Hist : Histogram; From : Positive := 2) return Boolean
@@ -150,4 +150,49 @@ package BWT_Induced.Suffixes.Fast.Classification with SPARK_Mode is
                             = Finite.Population
                                 (Keys (T), First + 1, C + 1, Finite.Seeds_Only)
                               + Boolean'Pos (Symbol'Pos (T (First)) <= C));
+   function Filled (SA : Slots; Lo, Hi : Integer) return Boolean
+   is (Lo in 0 .. SA'Last
+       and then Hi in Lo .. SA'Last
+       and then (for all R in Lo + 1 .. Hi => SA (R)'Initialized))
+   with
+     Ghost,
+     Relaxed_Initialization => SA,
+     Pre                    => SA'First = 1 and then SA'Last < BWT.Max_Length;
+
+   procedure Place_Seeds
+     (T : Symbols; Pos : Slots; Seed_End : in out Bins; SA : out Slots)
+   with
+     Relaxed_Initialization => SA,
+     Pre                    =>
+       Seed_End'First = 0
+       and then Seed_End'Last in 0 .. BWT.Max_Length - 1
+       and then Admissible (T, Seed_End'Last + 1)
+       and then Finite.Landmarks (Keys (T), Pos)
+       and then (for all I in Pos'Range =>
+                   (for all J in I + 1 .. Pos'Last => Pos (I) < Pos (J)))
+       and then Pos'Length > 0
+       and then SA'First = 1
+       and then SA'Last = T'Last
+       and then (for all C in Seed_End'Range =>
+                   Seed_End (C)
+                   = Finite.Population
+                       (Keys (T), Pos (1) + 1, C + 1, Finite.Left)),
+     Post                   =>
+       (for all C in Seed_End'Range =>
+          Seed_End (C)
+          = Finite.Seed_Cursor (Keys (T), Pos (1), Pos (1) + 1, C + 1)
+          and then Filled
+                     (SA,
+                      Seed_End (C),
+                      Finite.Population
+                        (Keys (T), Pos (1) + 1, C + 1, Finite.Left)))
+       and then (for all J in 2 .. Pos'Last =>
+                   (declare
+                      R : constant Integer :=
+                        Finite.Seed_Cursor
+                          (Keys (T), Pos (1), Pos (J) + 1, Keys (T) (Pos (J)));
+                    begin
+                      R in SA'Range
+                      and then SA (R)'Initialized
+                      and then SA (R) = Pos (J)));
 end BWT_Induced.Suffixes.Fast.Classification;

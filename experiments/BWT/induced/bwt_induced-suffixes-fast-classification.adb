@@ -198,4 +198,129 @@ is
       end loop;
       Queue_Totals (Text, First + 1, Hist'Last + 1);
    end Open_Queues;
+   procedure Place_Seeds
+     (T : Symbols; Pos : Slots; Seed_End : in out Bins; SA : out Slots)
+   is
+      Text   : constant Numbers := Keys (T)
+      with Ghost;
+      First  : constant Positive := Pos (1);
+      M      : constant Positive := Pos'Last;
+      function Rows return Positions
+      with
+        Ghost,
+        Pre  =>
+          Landmarks (Text, Pos)
+          and then Pos'Length > 0
+          and then First = Pos (1)
+          and then (for all V of Text => V > 0)
+          and then (for all I in Pos'Range =>
+                      (for all J in I + 1 .. Pos'Last => Pos (I) < Pos (J))),
+        Post =>
+          Rows'Result'First = 2
+          and then Rows'Result'Last = Pos'Last
+          and then (for all I in 2 .. Pos'Last =>
+                      Rows'Result (I) in Text'Range
+                      and then Rows'Result (I)
+                               = Seed_Cursor
+                                   (Text, First, Pos (I) + 1, Text (Pos (I)))
+                      and then (for all J in I + 1 .. Pos'Last =>
+                                  Rows'Result (I) /= Rows'Result (J)))
+      is
+         R : Positions (2 .. Pos'Last) := [others => 1];
+      begin
+         for I in reverse R'Range loop
+            Seed_Row (Text, First, Pos (I));
+            R (I) := Seed_Cursor (Text, First, Pos (I) + 1, Text (Pos (I)));
+            for J in I + 1 .. Pos'Last loop
+               Separate_Seeds (Text, First, Pos (I), Pos (J));
+               pragma
+                 Loop_Invariant (for all H in I + 1 .. J => R (H) /= R (I));
+            end loop;
+            pragma
+              Loop_Invariant
+                (for all H in I .. Pos'Last =>
+                   R (H) in Text'Range
+                   and then R (H)
+                            = Seed_Cursor
+                                (Text, First, Pos (H) + 1, Text (Pos (H)))
+                   and then (for all J in H + 1 .. Pos'Last =>
+                               R (H) /= R (J)));
+         end loop;
+         return R;
+      end Rows;
+      At_Row : constant Positions := Rows
+      with Ghost;
+      procedure Gap (A, B : Positive)
+      with
+        Ghost,
+        Pre  =>
+          Text'First = 1
+          and then Text'Length < BWT.Max_Length
+          and then First in 2 .. Text'Last
+          and then A in First + 1 .. B
+          and then B <= Text'Last + 1
+          and then Seeds (Text, A) = Seeds (Text, B)
+          and then Seed_End'Last < BWT.Max_Length,
+        Post =>
+          (for all C in Seed_End'Range =>
+             Seed_Cursor (Text, First, A, C + 1)
+             = Seed_Cursor (Text, First, B, C + 1))
+      is
+      begin
+         for C in Seed_End'Range loop
+            Seed_Interval (Text, A, B, C + 1);
+            pragma
+              Loop_Invariant
+                (for all D in Seed_End'First .. C =>
+                   Seed_Cursor (Text, First, A, D + 1)
+                   = Seed_Cursor (Text, First, B, D + 1));
+         end loop;
+      end Gap;
+   begin
+      Gap (Pos (M) + 1, Text'Last + 1);
+      for I in reverse 1 .. M loop
+         pragma
+           Loop_Invariant
+             (for all C in Seed_End'Range =>
+                Seed_End (C) = Seed_Cursor (Text, First, Pos (I) + 1, C + 1));
+         pragma
+           Loop_Invariant
+             (for all C in Seed_End'Range =>
+                Filled
+                  (SA,
+                   Seed_End (C),
+                   Population (Text, First + 1, C + 1, Left)));
+         pragma
+           Loop_Invariant
+             (for all J in I + 1 .. M =>
+                SA (At_Row (J))'Initialized
+                and then SA (At_Row (J)) = Pos (J));
+         exit when I = 1;
+         declare
+            P : constant Positive := Pos (I);
+            C : constant Natural := Symbol'Pos (T (P));
+         begin
+            pragma Assert (Pos (I - 1) + 1 < P);
+            Seed_Row (Text, First, P);
+            pragma Assert (Seed_End (C) = At_Row (I));
+            pragma
+              Assert
+                (for all D in Seed_End'Range =>
+                   Seed_Cursor (Text, First, P, D + 1)
+                   = Seed_End (D) - Boolean'Pos (C = D));
+            SA (Seed_End (C)) := P;
+            pragma
+              Assert
+                (for all J in I .. M =>
+                   SA (At_Row (J))'Initialized
+                   and then SA (At_Row (J)) = Pos (J));
+            Seed_End (C) := Seed_End (C) - 1;
+            pragma
+              Assert
+                (for all D in Seed_End'Range =>
+                   Seed_End (D) = Seed_Cursor (Text, First, P, D + 1));
+            Gap (Pos (I - 1) + 1, P);
+         end;
+      end loop;
+   end Place_Seeds;
 end BWT_Induced.Suffixes.Fast.Classification;

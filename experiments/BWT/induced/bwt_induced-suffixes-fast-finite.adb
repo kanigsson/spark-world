@@ -30,6 +30,43 @@ is
       end if;
    end Queue_Totals;
 
+   procedure Seed_Interval (Text : Numbers; A, B : Positive; Letter : Natural)
+   is
+   begin
+      if A < B then
+         Seed_Interval (Text, A + 1, B, Letter);
+      end if;
+   end Seed_Interval;
+
+   procedure Population_Order
+     (Text : Numbers; P : Positive; Low, High : Natural; Kind : Queue_Kind) is
+   begin
+      if P <= Text'Last then
+         Population_Order (Text, P + 1, Low, High, Kind);
+      end if;
+   end Population_Order;
+
+   procedure Seed_Row (Text : Numbers; First, P : Positive) is
+   begin
+      Next_Queue_Bucket (Text, First + 1, Text (P));
+      Count_Suffix (Text, First + 1, P, Text (P), False, True);
+   end Seed_Row;
+
+   procedure Separate_Seeds (Text : Numbers; First, P, Q : Positive) is
+   begin
+      if Text (P) = Text (Q) then
+         Count_Suffix (Text, P + 1, Q, Text (Q), False, True);
+      else
+         Seed_Row (Text, First, P);
+         Seed_Row (Text, First, Q);
+         if Text (P) < Text (Q) then
+            Population_Order (Text, First + 1, Text (P), Text (Q) - 1, Left);
+         else
+            Population_Order (Text, First + 1, Text (Q), Text (P) - 1, Left);
+         end if;
+      end if;
+   end Separate_Seeds;
+
    procedure Count_Order (Stops : Boundaries; A, B : Natural) is
    begin
       if A < B then
