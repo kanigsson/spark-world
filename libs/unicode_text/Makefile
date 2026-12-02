@@ -13,6 +13,7 @@ test:
 	./obj/runtime_tests/utf_8_tests
 	./obj/runtime_tests/plain_string_tests
 	./obj/runtime_tests/bounded_string_tests
+	./obj/runtime_tests/owned_string_tests
 
 # Analyze the library and proof clients against SPARKlib's public contracts.
 prove: build
@@ -20,3 +21,8 @@ prove: build
 
 flow: build
 	$(GNATPROVE) $(PROOF_FLAGS) --mode=flow
+
+# Deliberately faulty clients are checked separately from the positive proof.
+.PHONY: test-reclamation
+test-reclamation: build
+	python3 tests/reclamation/check.py $(GNATPROVE)

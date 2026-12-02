@@ -1,11 +1,11 @@
 # Unicode Text Library Design
 
-Status: Milestone 6 complete; Milestone 7 planned
+Status: Milestones 1–6 complete. The SPARK owning-string part of Milestone 7 is implemented and proved.
 
 This document defines a proposed SPARK-compatible string library whose only
 concrete encoding is UTF-8. The library is intended to support ordinary Ada
 `String` values, fixed-capacity bounded strings, safe read-only views, and
-possibly an owning resizable representation later. All representations share
+an owning representation with optional growth. All representations share
 one mathematical model: a finite sequence of Unicode scalar values.
 
 The provisional library and root package name is `Unicode_Text`. The project
@@ -615,32 +615,34 @@ span operations remain the canonical value-level interface. Scoped anonymous
 observers may supplement them where an API can consume the observer within its
 lexical lifetime.
 
-## 14. Possible owned unbounded strings
+## 14. Owned strings
 
-An owning resizable representation can use the same model. Capacity and
-allocation are representation details, and resizing has the simple abstract
-contract:
+`Unicode_Text.Owned.Owned_String` is limited private. It owns a pool-specific
+access to a `String` and a count of used bytes. The type invariant requires the
+active prefix to be valid UTF-8. A null pointer is the canonical reclaimed
+state. A reserved owner with zero used bytes still needs reclamation.
 
-```text
-Model(S) = Model(S)'Old.
-```
+| Requirement | Public contract and implementation |
+| --- | --- |
+| Transfer a buffer | `Adopt` consumes the caller's pointer, preserves its capacity and active prefix, and establishes the corresponding scalar model. The implementation moves the nonempty allocation directly. |
+| Append without growth | `Owned.Append` requires enough remaining capacity. Its two overloads specify the exact byte-length increase and scalar or text concatenation. The implementation writes the new bytes into the existing array. |
+| Preserve text while growing | `Growing.Reserve` specifies the resulting capacity and preserves the length and model. Growing append specifies both the appended text and the exact growth rule, including saturation at `Natural'Last`. Reallocation prepares the replacement before freeing the old buffer. |
+| Read, clear and clone | `To_String` returns one-based UTF-8 with the same model. `Clear` establishes empty text at the old capacity. `Clone` gives the target the source model and exactly the active byte length in capacity. Each owner can then be destroyed independently. |
+| Release storage | `Destroy` deallocates the buffer and establishes `Is_Reclaimed`. `Needs_Reclamation` and `Is_Reclaimed` make the release obligation visible to clients. GNATprove also checks the annotations against the full view. |
 
-The difficult part is allocator ownership, alias exclusion, reclamation, and
-the boundary around any operation not supported in SPARK. These difficulties
-do not require a different text model. An owning representation should be
-deferred until the bounded API and client proof suite are stable.
+The 2026-08-28 experiment proved 95 checks for a direct owner and 108 in
+the private wrapper implementation. Three end-of-scope checks in clients of
+that wrapper remained open even at a 120-second timeout. The implementation hides its
+private part from client proofs with `Hide_Info` and proves that part in SPARK.
+The separate `Owned_String_Proofs` client exercises both return paths, including
+independent cleanup of a clone, and composes adoption, reservation, append and
+reuse for arbitrary valid input. `make test-reclamation` removes cleanup from
+two paths in a separate negative fixture and requires both leak diagnostics.
 
-The 2026-08-28 ownership spike proved 95 checks for a direct pool-specific
-owner, including allocation, reallocation, clone, clear, deallocation, scoped
-observation, and reclamation on every tested exit. It also proved all 108 checks
-in a limited-private wrapper implementation. However, modular clients of that
-wrapper retained unproved end-of-scope reclamation VCs after calling its public
-destruction operation: two checks in the ownership client and one in the view
-client timed out under the ordinary settings and still timed out with a
-120-second limit. This makes the public ownership representation and its
-modular reclamation contract an explicit feasibility gate, not an API detail to
-settle after implementation. The reproducible sources and exact expected
-results are recorded in `tests/spikes`.
+These contracts cover calls satisfying their preconditions and normal returns,
+including explicit early returns. Allocation requires sufficient storage.
+Physical addresses are outside the scalar model. A runtime test inspects the
+backing address across adoption, in-place append, clear, and growth.
 
 ## 15. Operations
 
@@ -1267,13 +1269,8 @@ threshold.
 - Retain source-plus-span values as the canonical SPARK view. Add scoped
   anonymous constant observers only for APIs whose complete use remains inside
   the borrow lifetime; do not plan a record-stored pointer view.
-- Select an owning representation by a focused proof experiment. Acceptance
-  requires modular client proofs of reclamation, not only proof of allocation,
-  resize, and destruction inside the implementation. Compare at least a direct
-  pool-specific owner with a private wrapper or a justified ownership boundary.
-- Once that gate passes, add the smallest resizable UTF-8 owner without changing
-  the common model: reserve, scalar/string append, capacity-preserving clear,
-  procedure-based clone, and explicit destruction.
+- Completed: the limited SPARK owner, growth operations, and modular client
+  proofs of explicit reclamation described in section 14.
 - Add a limited controlled Full Ada facade only after the SPARK owner's
   destruction contract proves modularly. Keep COW and non-limited `Adjust`
   semantics out of this milestone unless runtime evidence justifies them.
