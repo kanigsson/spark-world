@@ -2,6 +2,7 @@ with BWT_Induced.Suffixes.Fast.Finite;
 with BWT_Induced.Suffixes.Fast.Order;
 with BWT_Induced.Suffixes.Fast.Induction;
 with BWT_Induced.Suffixes.Fast.Tags;
+with BWT_Induced.Suffixes.Fast.Restore_Model;
 with BWT_Induced.Suffixes.Fast.Rounds;
 with BWT_Induced.Suffixes.Fast.Prefixes;
 with BWT_Induced.Suffixes.Fast.Names;
@@ -337,43 +338,89 @@ is
                          and then Tail (C) = Through (Keys (T), 1, C + 1)),
            Post => Induction.At_Ranks (Keys (T), SA)
          is
+            package Proof renames Restore_Model;
+            W : constant Proof.Witness := Proof.Model (Keys (T), SA)
+            with Ghost;
          begin
-            SA (Head (Code (N))) := Tags.Store (N, T (N - 1) < T (N));
-            Head (Code (N)) := Head (Code (N)) + 1;
+            Proof.Start (Keys (T), W, SA, Head);
+            declare
+               Old_SA   : constant Slots := SA
+               with Ghost;
+               Old_Head : constant Buckets := Head
+               with Ghost;
+               C        : constant Natural := Code (N);
+            begin
+               Proof.Prepare (Keys (T), W, SA, Head, True, 0);
+               pragma Assert (Keys (T) (N) = C + 1);
+               SA (Head (C)) := Tags.Store (N, T (N - 1) < T (N));
+               Head (C) := Head (C) + 1;
+               Proof.Advance
+                 (Keys (T), W, Old_SA, SA, Old_Head, Head, True, 0);
+            end;
             for I in SA'Range loop
+               pragma
+                 Loop_Invariant
+                   (Proof.In_State (Keys (T), W, SA, Head, True, I));
                declare
-                  V : constant Integer := SA (I);
+                  Old_SA   : constant Slots := SA
+                  with Ghost;
+                  Old_Head : constant Buckets := Head
+                  with Ghost;
+                  V        : constant Integer := SA (I);
                begin
+                  Proof.Prepare (Keys (T), W, SA, Head, True, I);
                   SA (I) := Tags.Toggle (V);
                   if V in 2 .. Tags.Flag - 1 then
                      declare
                         P : constant Positive := V - 1;
                         C : constant Natural := Code (P);
                      begin
+                        pragma
+                          Assert
+                            (P = Proof.Emit (Keys (T), W, True, I)
+                               and then Keys (T) (P) = C + 1);
                         SA (Head (C)) :=
                           Tags.Store (P, T (Positive'Max (1, P - 1)) < T (P));
                         Head (C) := Head (C) + 1;
                      end;
                   end if;
+                  Proof.Advance
+                    (Keys (T), W, Old_SA, SA, Old_Head, Head, True, I);
                end;
             end loop;
+            Proof.Turn (Keys (T), W, SA, Head, Tail);
             for I in reverse SA'Range loop
+               pragma
+                 Loop_Invariant
+                   (Proof.In_State (Keys (T), W, SA, Tail, False, I));
                declare
-                  V : constant Integer := SA (I);
+                  Old_SA   : constant Slots := SA
+                  with Ghost;
+                  Old_Tail : constant Buckets := Tail
+                  with Ghost;
+                  V        : constant Integer := SA (I);
                begin
+                  Proof.Prepare (Keys (T), W, SA, Tail, False, I);
                   SA (I) := Tags.Payload (V);
                   if V in 2 .. Tags.Flag - 1 then
                      declare
                         P : constant Positive := V - 1;
                         C : constant Natural := Code (P);
                      begin
+                        pragma
+                          Assert
+                            (P = Proof.Emit (Keys (T), W, False, I)
+                               and then Keys (T) (P) = C + 1);
                         SA (Tail (C)) :=
                           Tags.Store (P, T (Positive'Max (1, P - 1)) > T (P));
                         Tail (C) := Tail (C) - 1;
                      end;
                   end if;
+                  Proof.Advance
+                    (Keys (T), W, Old_SA, SA, Old_Tail, Tail, False, I);
                end;
             end loop;
+            Proof.Finish (Keys (T), W, SA, Tail);
          end Restore;
       begin
          if N <= 1 then

@@ -128,8 +128,7 @@ executable contracts.
 
 The bwt-suffix-fast branch is a performance prototype. Its finite suffix sorter
 uses separate forward and backward induction queues, then refines tied names
-by prefix doubling when many names are distinct. The original PLCP and LCP
-routines are retained. The 27,090-check receipt above belongs to the previous
+by prefix doubling when many names are distinct. PLCP retains the original algorithm and LCP gathers eight rows per loop. The 27,090-check receipt above belongs to the previous
 sorter. The new sorter's direct correctness proof is in progress.
 
 The finite sorter's proof is split across the byte, 16-bit and recursive
@@ -137,7 +136,8 @@ integer instances. The classification pass records all LMS positions and
 the four counts per letter. `Fast.Order.Reduce_Order` proves the transfer
 from fragment names to complete suffix order. `Fast.Pairs.Sort` proves
 ordering, preservation of key-position pairs and termination for the sparse
-group sort. The induction queues, sparse rank updates and final bucket
-passes still have open obligations. A proof of `Construct` alone uses the
-internal sorter's contract. Use the full `prove-induced` target for an
-end-to-end receipt.
+group sort. The sparse rank refinement, initial LMS placement and final
+forward and backward bucket passes have direct proofs. The remaining open
+obligations concern partial induction and LMS naming and reseeding. A proof
+of `Construct` alone uses the internal sorter's contract. Use the full
+`prove-induced` target for an end-to-end receipt.
