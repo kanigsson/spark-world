@@ -6,6 +6,26 @@ is
       null;
    end Same_Order;
 
+   --  Insertion sort has just moved the smaller key to the left of its
+   --  predecessor. The untouched tail is already in ascending order.
+   procedure Ordered_Pair_And_Tail (K : Slots; I, H : Positive)
+   with
+     Ghost,
+     Pre  =>
+       I > K'First
+       and then I <= H
+       and then H <= K'Last
+       and then H < Integer'Last
+       and then K (I - 1) <= K (I)
+       and then (for all J in I + 1 .. H => K (I) <= K (J))
+       and then Ascending (K, I + 1, H),
+     Post => Ascending (K, I - 1, H)
+   is
+   begin
+      pragma Assert (for all J in I .. H => K (I - 1) <= K (J));
+      pragma Assert (Ascending (K, I, H));
+   end Ordered_Pair_And_Tail;
+
    procedure Sort (A, K : in out Slots) is
       Base_A : constant Slots (A'Range) := A
       with Ghost;
@@ -140,7 +160,18 @@ is
                          (if X not in Lo .. Hi then K (X) = K'Loop_Entry (X)));
                   pragma Loop_Variant (Decreases => I);
                   exit when I = Lo or else K (I - 1) <= K (I);
-                  Swap (I, I - 1);
+                  declare
+                     Before : constant Slots := K
+                     with Ghost;
+                  begin
+                     pragma
+                       Assert (for all Y in I + 1 .. H => K (I - 1) <= K (Y));
+                     Swap (I, I - 1);
+                     Same_Order (Before, K, I + 1, H);
+                     pragma Assert (for all Y in I + 1 .. H => K (I) <= K (Y));
+                     pragma Assert (K (I - 1) <= K (I));
+                     Ordered_Pair_And_Tail (K, I, H);
+                  end;
                   I := I - 1;
                end loop;
                pragma Assert (Ascending (K, Lo, H));
