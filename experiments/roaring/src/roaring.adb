@@ -30,10 +30,29 @@ package body Roaring with SPARK_Mode is
 
    procedure Set (B : in out Bitmap; V : Value; Present : Boolean := True) is
       K : constant Block_Key := Block_Key (V / 256);
-      Bits : Block := Get (B, K);
+      S : constant Slot := Slot (V mod 256);
+      C : constant Directory.Cursor := Directory.Find (B.Data, K);
+      Remove_Block : Boolean;
    begin
-      Bits (Slot (V mod 256)) := Present;
-      Put (B, K, Bits);
+      if Directory.Has_Element (B.Data, C) then
+         declare
+            Bits : constant not null access Block := Directory.Reference (B.Data, C);
+         begin
+            Bits (S) := Present;
+            Remove_Block := not Present and then Bits.all = Empty_Block;
+         end;
+         if Remove_Block then
+            Directory.Delete (B.Data, K);
+         end if;
+      elsif Present then
+         declare
+            Bits : Block := Empty_Block;
+         begin
+            Bits (S) := True;
+            Capacity (B);
+            Directory.Insert (B.Data, K, Bits);
+         end;
+      end if;
    end Set;
    function Next_Block (B : Bitmap; From : Position) return Position is
       use Directory.Formal_Model;
