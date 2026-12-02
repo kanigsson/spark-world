@@ -5,6 +5,7 @@ with Unicode_Text.Bounded;
 with Unicode_Text.UTF_8;
 
 procedure Bounded_String_Tests is
+   use type Scalar_Value;
 
    package Empty_Only is new Unicode_Text.Bounded (Capacity => 0);
    package Short_Text is new Unicode_Text.Bounded (Capacity => 3);

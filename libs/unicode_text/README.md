@@ -1,49 +1,41 @@
 # Unicode Text
 
-`Unicode_Text` is a SPARK-compatible UTF-8 text library under development.
-The complete design and implementation milestones are described in
-[`design.md`](docs/design.md).
+`Unicode_Text` works with UTF-8 bytes in ordinary Ada strings and with
+fixed-capacity bounded strings. Byte offsets are zero-based relative to the
+start of the input, including when the Ada string has a lower bound other
+than 1. Scalar positions are one-based.
 
-Milestones 1 through 6 provide the Unicode scalar types, the shared ghost text
-model, strict UTF-8 validation, single-scalar encoding and decoding, validation
-error offsets, code-point length and indexed access, forward cursors, plain
-prefix/suffix/comparison operations, compositional byte-range and
-byte-concatenation proof relations, byte/model bridge lemmas, and proof clients.
-They also provide generic fixed-byte-capacity bounded strings with construction,
-conversion, clearing, append, equality, indexed access, and forward iteration.
-Milestone 5 adds byte spans, code-point slices, forward and reverse scalar
-search, substring search, containment, bounded wrappers, and model-level
-first/last-occurrence contracts. Milestone 6 adds allocation-free scalar and
-substring split iterators returning byte spans, including model-level
-reconstruction and delimiter-absence contracts.
+| Package | Operations |
+| --- | --- |
+| `Unicode_Text` | Unicode code points and scalar values. The scalar subtype excludes surrogates. |
+| `Unicode_Text.UTF_8` | Strict UTF-8 validation with the byte offset of the first malformed sequence, ASCII detection, encoded widths, single-scalar encoding and decoding. |
+| `Unicode_Text.UTF_8` | Byte and scalar lengths, indexed scalar access, forward cursors, half-open byte spans, and slices by span or scalar range. Prefix and suffix tests and lexicographic comparison use scalar values. |
+| `Unicode_Text.UTF_8` | Forward and reverse scalar search, forward substring search, and containment. Split on a scalar or a nonempty UTF-8 delimiter and iterate over spans in the original string. Leading, trailing and adjacent delimiters preserve empty fields. |
+| `Unicode_Text.Bounded` | Generic strings with a fixed byte capacity. Construct, convert, clear, append a scalar or string, compare for equality, traverse, slice and search. |
+| `Unicode_Text.Models` | Ghost sequences of scalars and proof relations for concatenation, slices, search and split reconstruction. The UTF-8 operations connect the byte representation to this model. |
 
-The current version is `0.6.0`. Releases follow Semantic Versioning; the
-repository's version and compatibility policy are described in
-[`VERSION`](VERSION), [`CHANGELOG.md`](CHANGELOG.md), and the versioning section
-of [`design.md`](docs/design.md#20-versioning-and-compatibility).
+The codec, text model, spans, cursors and comparison use the
+`SPARK.Strings.Unicode` packages shipped with SPARK Pro. Search, splitting,
+bounded storage and additional proof lemmas live here. The public units expose
+SPARKlib's scalar, width, span, cursor and comparison types as subtypes.
+In clients, `use type Unicode_Text.Scalar_Value;` makes the scalar operators
+visible. The same Ada rule applies to the other subtypes.
 
-Build the library-only project and prove the library plus proof clients with:
+## Build, test and prove
 
-```sh
-gprbuild -P unicode_text_lib.gpr
-../../tools/gnatprove -P unicode_text.gpr -XSPARKLIB_EXTERNALLY_BUILT=true
-```
-
-Run the exhaustive scalar round-trip, malformed-input, and plain-string tests
-with:
+Use a matching GNAT, GPRbuild and SPARK Pro environment, with its SPARKlib
+projects on `GPR_PROJECT_PATH`. Run these targets from this directory.
 
 ```sh
-gprbuild -P tests/runtime/runtime_tests.gpr
-./obj/runtime_tests/utf_8_tests
-./obj/runtime_tests/plain_string_tests
-./obj/runtime_tests/bounded_string_tests
+make build
+make test
+make flow
+make prove
 ```
 
-`unicode_text_lib.gpr` is the production project exposed by the Alire crate.
-It contains only the units under `src/`.  `unicode_text.gpr` is the proof
-umbrella: it imports the production project and adds `tests/proof` and the
-application-owned `sparklib.gpr`.  Build and proof artifacts are written below
-`obj/` and `proof/` and are intentionally ignored by Git.
+Clients import `unicode_text_lib.gpr`. The proof project `unicode_text.gpr`
+also includes the proof clients. The three runtime suites cover every Unicode
+scalar value, malformed UTF-8, plain strings, and bounded strings.
 
-The library is licensed under the Apache License 2.0 with LLVM Exceptions
-(`Apache-2.0 WITH LLVM-exception`). See [`LICENSE`](LICENSE).
+The current version is `0.7.0-dev`. See the [design](docs/design.md),
+[change history](CHANGELOG.md) and [license](LICENSE).

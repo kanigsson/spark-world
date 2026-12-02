@@ -1,4 +1,4 @@
-with "../../unicode_text.gpr";
+with "../../unicode_text_lib.gpr";
 with "../../../../tools/testing/testing.gpr";
 
 project Runtime_Tests is

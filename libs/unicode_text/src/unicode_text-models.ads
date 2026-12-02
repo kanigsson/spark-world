@@ -1,51 +1,26 @@
 pragma Ada_2022;
 
 with SPARK.Big_Integers; use SPARK.Big_Integers;
-with SPARK.Containers.Functional.Infinite_Sequences;
+with SPARK.Strings.Unicode.Models;
 
 package Unicode_Text.Models
-  with SPARK_Mode
+  with SPARK_Mode, Ghost => SPARKlib_Logic
 is
 
-   package Scalar_Sequences is new
-     SPARK.Containers.Functional.Infinite_Sequences
-       (Element_Type         => Scalar_Value,
-        Use_Logical_Equality => True);
+   package Scalar_Sequences renames
+     SPARK.Strings.Unicode.Models.Scalar_Sequences;
    use type Scalar_Sequences.Sequence;
 
-   subtype Text is Scalar_Sequences.Sequence;
+   subtype Text is SPARK.Strings.Unicode.Models.Text;
 
    function Is_Prefix (Prefix, Whole : Text) return Boolean
-   is (Scalar_Sequences.Length (Prefix) <= Scalar_Sequences.Length (Whole)
-       and then (for all I in Prefix =>
-                   Scalar_Sequences.Get (Prefix, I)
-                   = Scalar_Sequences.Get (Whole, I)))
-   with Ghost => Static;
+   renames SPARK.Strings.Unicode.Models.Is_Prefix;
 
    function Is_Suffix (Suffix, Whole : Text) return Boolean
-   is (Scalar_Sequences.Length (Suffix) <= Scalar_Sequences.Length (Whole)
-       and then (for all I in Suffix =>
-                   Scalar_Sequences.Get (Suffix, I)
-                   = Scalar_Sequences.Get
-                       (Whole,
-                        Scalar_Sequences.Length (Whole)
-                        - Scalar_Sequences.Length (Suffix)
-                        + I)))
-   with Ghost => Static;
+   renames SPARK.Strings.Unicode.Models.Is_Suffix;
 
    function Is_Lexicographically_Less (Left, Right : Text) return Boolean
-   is ((Scalar_Sequences.Length (Left) < Scalar_Sequences.Length (Right)
-        and then Is_Prefix (Left, Right))
-       or else (for some I in Left =>
-                  I <= Scalar_Sequences.Length (Right)
-                  and then (for all J in Left =>
-                              (if J < I
-                               then
-                                 Scalar_Sequences.Get (Left, J)
-                                 = Scalar_Sequences.Get (Right, J)))
-                  and then Scalar_Sequences.Get (Left, I)
-                           < Scalar_Sequences.Get (Right, I)))
-   with Ghost => Static;
+   renames SPARK.Strings.Unicode.Models.Is_Lexicographically_Less;
 
    function Is_Append
      (Before : Text; Value : Scalar_Value; After : Text) return Boolean
@@ -56,27 +31,12 @@ is
    with Ghost => Static;
 
    function Is_Concatenation (Left, Right, Result : Text) return Boolean
-   is (Scalar_Sequences.Length (Result)
-       = Scalar_Sequences.Length (Left) + Scalar_Sequences.Length (Right)
-       and then (for all I in Left =>
-                   Scalar_Sequences.Get (Result, I)
-                   = Scalar_Sequences.Get (Left, I))
-       and then (for all I in Right =>
-                   Scalar_Sequences.Get
-                     (Result, Scalar_Sequences.Length (Left) + I)
-                   = Scalar_Sequences.Get (Right, I)))
-   with Ghost => Static;
+   renames SPARK.Strings.Unicode.Models.Is_Concatenation;
 
    function Is_Slice
      (Source : Text; First : Big_Positive; Count : Big_Natural; Result : Text)
       return Boolean
-   is (First <= Scalar_Sequences.Length (Source) + 1
-       and then Count <= Scalar_Sequences.Length (Source) - (First - 1)
-       and then Scalar_Sequences.Length (Result) = Count
-       and then (for all I in Result =>
-                   Scalar_Sequences.Get (Result, I)
-                   = Scalar_Sequences.Get (Source, First + I - 1)))
-   with Ghost => Static;
+   renames SPARK.Strings.Unicode.Models.Is_Slice;
 
    function Contains (Haystack, Needle : Text) return Boolean
    is (Scalar_Sequences.Length (Needle) = 0

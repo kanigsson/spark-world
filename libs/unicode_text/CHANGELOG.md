@@ -5,6 +5,10 @@ follow [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+- Use SPARK Pro and its `SPARK.Strings.Unicode` packages for the scalar types,
+  ghost model and UTF-8 operations. Client code that relied on a package
+  `use` clause for operators on those types may need a `use type` clause.
+
 ## [0.6.0] - 2026-08-28
 
 ### Added

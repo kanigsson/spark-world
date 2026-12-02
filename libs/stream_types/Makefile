@@ -1,5 +1,6 @@
 include ../../tools/project.mk
-GNATPROVE ?= $(SPARK_WORLD_PROVE)
+# unicode_text uses the SPARKlib Unicode units shipped with SPARK Pro.
+GNATPROVE ?= gnatprove
 PROVE_JOBS ?= 4
 .PHONY: build test prove flow
 build:

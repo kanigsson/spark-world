@@ -94,8 +94,8 @@ ignored as specified. Unknown *local* symbol slots are preserved as symbol zero.
 ## Build and verification
 
 Use one matching compiler/prover installation for the project and dependencies.
-Developer-specific binary locations belong in an ignored local.mk; tool
-versions come from [toolchain.mk](../../tools/toolchain.mk).
+Developer-specific binary locations belong in an ignored local.mk. The
+formatter version comes from [toolchain.mk](../../tools/toolchain.mk).
 
 ```sh
 make build
@@ -106,7 +106,7 @@ make format-check
 ```
 
 Builds and tests keep runtime checks and contracts enabled. The proof target
-uses the repository's pinned prover and analyzes this library; dependencies
+uses SPARK Pro from the environment and analyzes this library; dependencies
 retain their own proof targets. No codec source is outside SPARK.
 SPARKlib is treated as externally built, using its installed contracts, as in
 unicode_text's proof target. A whole-dependency analysis currently includes

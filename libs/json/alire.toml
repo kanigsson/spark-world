@@ -1,5 +1,5 @@
 name = "json"
-description = "RFC 8259 JSON pull parser in SPARK (no heap, slice-returning, AoRTE-focused)"
+description = "Heap-free RFC 8259 JSON pull parser in SPARK with slice-based access"
 version = "0.1.0-dev"
 
 authors = ["Johannes Kanig"]
@@ -13,7 +13,7 @@ project-files = ["json.gpr"]
 "*".contracts = "Yes"
 
 [[depends-on]]
-unicode_text = "^0.5.0"
+unicode_text = "^0.7.0-dev"
 
 # No Alire index in this workspace; pin the sibling crate by path.
 [[pins]]

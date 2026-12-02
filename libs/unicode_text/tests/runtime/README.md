@@ -22,11 +22,4 @@ construction and copying, all append forms, clearing, equality independent of
 unused storage, indexed access, and cursor iteration. Its Milestone 5 cases
 cover bounded slices and ordinary/bounded needle search wrappers.
 
-Run it from the repository root with:
-
-```sh
-gprbuild -P tests/runtime/runtime_tests.gpr
-./obj/runtime_tests/utf_8_tests
-./obj/runtime_tests/plain_string_tests
-./obj/runtime_tests/bounded_string_tests
-```
+Run all three suites with `make test` from the library directory.

@@ -13,7 +13,7 @@ The display app owns OS stream I/O. Keep transport and presentation policy out
 of this library. Text input and a general Ion Schema validator are deferred.
 
 make prove uses SPARKLIB_EXTERNALLY_BUILT=true, as unicode_text does: SPARKlib
-is installed with the pinned prover. Whole-dependency analysis currently has
+is installed with SPARK Pro. Whole-dependency analysis currently has
 three unproved range checks in SPARKlib's floating-point lemmas. Record those
 as upstream checks; the Silver claim and strict checks-as-errors target cover
 the Ion sources. No check in Ion is suppressed or justified.

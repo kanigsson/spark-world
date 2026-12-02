@@ -9,9 +9,8 @@ concatenation, slicing, and containment, guarding against vacuous results.
 model lemma retained in Milestone 1.
 
 `Byte_Layer_Proofs` checks the public scalar round-trip theorem and supplies
-non-vacuous witnesses at every UTF-8 width and scalar boundary. The byte-layer
-implementation itself proves bounds safety, strict recursive progress, scalar
-range safety, validation/model agreement, and the encoding/decoding formulas.
+non-vacuous witnesses at every UTF-8 width and scalar boundary. The codec and
+its contracts come from the SPARK Pro installation.
 
 `Plain_String_Proofs` proves cursor counting, model-order iteration, equality
 of active storage prefixes, and model concatenation after appending valid text
@@ -41,7 +40,7 @@ growth as the model API evolves.
 Run them together with the library proof using:
 
 ```sh
-gnatprove -P unicode_text.gpr
+make prove
 ```
 
 The proof project uses all available provers with a 30-second per-attempt

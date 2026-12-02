@@ -111,7 +111,7 @@ gprbuild -P json.gpr                  # release: -O2, checks suppressed
 gprbuild -P json.gpr -XMODE=debug    # debug: -gnata, -O0
 ```
 
-The Alire manifest declares `unicode_text ^0.5.0` and pins it by path within
+The Alire manifest declares `unicode_text ^0.7.0-dev` and pins it by path within
 this repository. `unicode_text` exposes a library-only production project;
 its proof clients are not part of this library.
 

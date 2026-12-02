@@ -1,12 +1,10 @@
+with SPARK.Strings.Unicode;
+
 package Unicode_Text
   with SPARK_Mode
 is
-
-   type Code_Point is range 0 .. 16#10_FFFF#;
-
-   subtype Scalar_Value is Code_Point
-   with
-     Static_Predicate =>
-       Scalar_Value in 16#0000# .. 16#D7FF# | 16#E000# .. 16#10_FFFF#;
+   subtype Code_Point is SPARK.Strings.Unicode.Code_Point;
+   subtype Scalar_Value is SPARK.Strings.Unicode.Scalar_Value;
+   use type Code_Point;
 
 end Unicode_Text;

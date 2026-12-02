@@ -6,6 +6,7 @@ with Unicode_Text.UTF_8;  use Unicode_Text.UTF_8;
 package body Plain_String_Proofs
   with SPARK_Mode
 is
+   use type Scalar_Value;
 
    procedure Count_With_Cursor (S : String; Count : out Natural) is
       Cursor : Cursor_Type := First (S);
@@ -13,6 +14,7 @@ is
    begin
       Count := 0;
       while Has_Element (S, Cursor) loop
+         pragma Loop_Invariant (Static => Count <= Code_Point_Length (S));
          pragma Loop_Invariant (Static => Is_Valid_Cursor (S, Cursor));
          pragma
            Loop_Invariant

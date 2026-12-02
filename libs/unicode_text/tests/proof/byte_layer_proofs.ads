@@ -5,6 +5,7 @@ with Unicode_Text.UTF_8;  use Unicode_Text.UTF_8;
 package Byte_Layer_Proofs
   with SPARK_Mode
 is
+   use type Scalar_Value, Encoded_Width;
    use type Scalar_Sequences.Sequence;
 
    procedure Scalar_Round_Trip (Value : Scalar_Value)

@@ -6,6 +6,7 @@ with Unicode_Text;          use Unicode_Text;
 with Unicode_Text.UTF_8;    use Unicode_Text.UTF_8;
 
 procedure Plain_String_Tests is
+   use type Scalar_Value, Cursor_Index, Comparison_Result, Byte_Span;
 
    function C (Value : Octet) return Character
    is (Character'Val (Value));

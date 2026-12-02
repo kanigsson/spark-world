@@ -1,6 +1,6 @@
 name = "unicode_text"
 description = "SPARK-compatible UTF-8 text operations and bounded strings"
-version = "0.6.0"
+version = "0.7.0-dev"
 
 authors = ["Johannes Kanig"]
 maintainers = ["Johannes Kanig <johannes.kanig@gmail.com>"]

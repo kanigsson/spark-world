@@ -81,7 +81,7 @@ make flow
 make test
 ```
 
-The proof target uses the pinned prover and externally built SPARKlib, leaving
+The proof target uses SPARK Pro and externally built SPARKlib, leaving
 dependencies to their own proof targets. make test runs both clients' integration
 tests. No general ISL validator is shipped with this library.
 

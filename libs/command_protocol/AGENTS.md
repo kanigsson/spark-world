@@ -9,6 +9,6 @@ Pure SPARK with caller-owned buffers. Silver covers runtime safety, flow and
 termination. OS I/O and filesystem enumeration belong to the apps. Generic Ion
 writing belongs to libs/ion; fix codec shortcomings there.
 
-make prove/flow uses the pinned prover, externally built SPARKlib and
+make prove/flow uses SPARK Pro, externally built SPARKlib and
 --no-subprojects. Prove libs/ion separately when it changes. make test runs both
 clients' protocol tests. Keep the versioned wire format documented in README.md.
