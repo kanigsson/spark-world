@@ -31,6 +31,8 @@ at various stages of completion. A more or less complete list:
 
 - BWT: implementation and complete proof of Burrows-Wheeler transform, including
        bijective form.
+- [roaring](experiments/roaring/README.md) implements 32-bit bitmaps with proved
+  set operations and a portable Roaring codec.
 
 The structured-shell ecosystem and its type system are documented in
 [docs/ION_TYPES.md](docs/ION_TYPES.md).
