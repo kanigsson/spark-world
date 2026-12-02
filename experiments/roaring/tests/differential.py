@@ -52,12 +52,20 @@ def run(library):
 
     with tempfile.TemporaryDirectory() as tmp:
         a, b, out = [Path(tmp) / path for path in ("a", "b", "out")]
+        values = Path(tmp) / "values"
         for i, m in enumerate(maps):
+            values.write_bytes(b"".join(struct.pack("<I", v) for v in cases[i]))
+            subprocess.run(["bin/driver", "--values", values, out], check=True)
+            encoded = out.read_bytes()
+            built = read(encoded, len(encoded))
+            assert built and equal(m, built)
+            free(built)
             for runs in (False, True):
                 if runs:
                     optimize(m)
                 a.write_bytes(wire(m))
                 check(m)
+                subprocess.run(["bin/driver", "--members", a, values], check=True)
             other = maps[(i+3) % len(maps)]
             b.write_bytes(wire(other))
             for op, fn in ops.items():
@@ -89,7 +97,7 @@ def run(library):
             assert subprocess.run(["bin/driver", a, out]).returncode == 1
     for m in maps:
         free(m)
-    print(f"{len(maps)*6+1} CRoaring comparisons and {len(bad)} malformed inputs passed")
+    print(f"{len(maps)*9+1} CRoaring comparisons and {len(bad)} malformed inputs passed")
 
 
 if __name__ == "__main__":

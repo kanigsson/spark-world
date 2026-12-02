@@ -1,8 +1,11 @@
 with Ada.Containers; use Ada.Containers;
-package body Roaring with SPARK_Mode is
+
+package body Roaring
+  with SPARK_Mode
+is
    -- Distinct sorted 24-bit keys fit comfortably in the map index type.
-   procedure Capacity (B : Bitmap) with Ghost,
-     Post => Directory.Length (B.Data) < Count_Type'Last
+   procedure Capacity (B : Bitmap)
+   with Ghost, Post => Directory.Length (B.Data) < Count_Type'Last
    is
       use Directory.Formal_Model;
       S : constant K.Sequence := Keys (B.Data);
@@ -22,8 +25,7 @@ package body Roaring with SPARK_Mode is
       Directory.Move (Target.Data, Source.Data);
    end Move;
 
-   procedure Put (B : in out Bitmap; K : Block_Key; Bits : Block)
-   is
+   procedure Put (B : in out Bitmap; K : Block_Key; Bits : Block) is
    begin
       if Bits = Empty_Block then
          Directory.Exclude (B.Data, K);
@@ -34,14 +36,15 @@ package body Roaring with SPARK_Mode is
    end Put;
 
    procedure Set (B : in out Bitmap; V : Value; Present : Boolean := True) is
-      K : constant Block_Key := Block_Key (V / 256);
-      S : constant Slot := Slot (V mod 256);
-      C : constant Directory.Cursor := Directory.Find (B.Data, K);
+      K            : constant Block_Key := Block_Key (V / 256);
+      S            : constant Slot := Slot (V mod 256);
+      C            : constant Directory.Cursor := Directory.Find (B.Data, K);
       Remove_Block : Boolean;
    begin
       if Directory.Has_Element (B.Data, C) then
          declare
-            Bits : constant not null access Block := Directory.Reference (B.Data, C);
+            Bits : constant not null access Block :=
+              Directory.Reference (B.Data, C);
          begin
             Bits (S) := Present;
             Remove_Block := not Present and then Bits.all = Empty_Block;
@@ -61,7 +64,8 @@ package body Roaring with SPARK_Mode is
    end Set;
    function Next_Block (B : Bitmap; From : Position) return Position is
       use Directory.Formal_Model;
-      S : constant K.Sequence := Keys (B.Data) with Ghost;
+      S : constant K.Sequence := Keys (B.Data)
+      with Ghost;
       C : Directory.Cursor;
    begin
       if From = End_Key then
@@ -71,12 +75,17 @@ package body Roaring with SPARK_Mode is
       if Directory.Has_Element (B.Data, C) then
          declare
             Key : constant Block_Key := Directory.Key (B.Data, C);
-            Idx : constant Count_Type := P.Get (Positions (B.Data), C) with Ghost;
+            Idx : constant Count_Type := P.Get (Positions (B.Data), C)
+            with Ghost;
          begin
-            pragma Assert (for all J in From .. Key - 1 =>
-              (if Find (S, J) > 0 then Find (S, J) >= Idx));
-            pragma Assert (for all J in From .. Key - 1 =>
-              (if Find (S, J) > 0 then Find (S, J) < Idx));
+            pragma
+              Assert
+                (for all J in From .. Key - 1 =>
+                   (if Find (S, J) > 0 then Find (S, J) >= Idx));
+            pragma
+              Assert
+                (for all J in From .. Key - 1 =>
+                   (if Find (S, J) > 0 then Find (S, J) < Idx));
             return Key;
          end;
       end if;
@@ -89,7 +98,9 @@ package body Roaring with SPARK_Mode is
    begin
       while I < End_Key loop
          pragma Loop_Variant (Increases => I);
-         pragma Loop_Invariant (for all K in 0 .. I - 1 => Get (B, K) = Empty_Block);
+         pragma
+           Loop_Invariant
+             (for all K in 0 .. I - 1 => Get (B, K) = Empty_Block);
          declare
             K : constant Position := Next_Block (B, I);
          begin
@@ -100,7 +111,8 @@ package body Roaring with SPARK_Mode is
                      pragma Assert (Contains (B, Value (K) * 256 + Value (S)));
                      return False;
                   end if;
-                  pragma Loop_Invariant (for all J in 0 .. S => not Get (B, K) (J));
+                  pragma
+                    Loop_Invariant (for all J in 0 .. S => not Get (B, K) (J));
                end loop;
             end if;
             I := K + 1;
@@ -111,26 +123,36 @@ package body Roaring with SPARK_Mode is
 
    function Combine (Left, Right : Bitmap; Op : Operation) return Bitmap is
       Result : Bitmap;
-      I : Position := 0;
+      I      : Position := 0;
    begin
       while I < End_Key loop
          pragma Loop_Variant (Increases => I);
-         pragma Loop_Invariant (for all K in Block_Key =>
-            (for all S in Slot => Get (Result, K) (S) =
-               (K < I and then Apply (Op, Get (Left, K) (S), Get (Right, K) (S)))));
+         pragma
+           Loop_Invariant
+             (for all K in Block_Key =>
+                (for all S in Slot =>
+                   Get (Result, K) (S)
+                   = (K < I
+                      and then Apply
+                                 (Op,
+                                  Get (Left, K) (S),
+                                  Get (Right, K) (S)))));
          declare
-            K : constant Position := Position'Min
-              (Next_Block (Left, I), Next_Block (Right, I));
+            K : constant Position :=
+              Position'Min (Next_Block (Left, I), Next_Block (Right, I));
          begin
             if K = End_Key then
                I := End_Key;
             else
                declare
-                  L : constant Block := Get (Left, K);
-                  R : constant Block := Get (Right, K);
-                  Bits : constant Block := (case Op is when Union => L or R,
-                    when Intersection => L and R, when Difference => L and not R,
-                    when Symmetric_Difference => L xor R);
+                  L    : constant Block := Get (Left, K);
+                  R    : constant Block := Get (Right, K);
+                  Bits : constant Block :=
+                    (case Op is
+                       when Union                => L or R,
+                       when Intersection         => L and R,
+                       when Difference           => L and not R,
+                       when Symmetric_Difference => L xor R);
                begin
                   Put (Result, K, Bits);
                end;
@@ -144,8 +166,10 @@ package body Roaring with SPARK_Mode is
       S : Sets.Set := Sets.Empty_Set;
    begin
       for V in Value loop
-         pragma Loop_Invariant (for all X in Value =>
-           Sets.Contains (S, X) = (X < V and then Contains (B, X)));
+         pragma
+           Loop_Invariant
+             (for all X in Value =>
+                Sets.Contains (S, X) = (X < V and then Contains (B, X)));
          if Contains (B, V) then
             S := Sets.Add (S, V);
          end if;
@@ -154,7 +178,8 @@ package body Roaring with SPARK_Mode is
    end Model;
 
    function Cardinality (B : Bitmap) return Count is
-      S : Sets.Set := Sets.Empty_Set with Ghost;
+      S : Sets.Set := Sets.Empty_Set
+      with Ghost;
       N : Count := 0;
       I : Position := 0;
    begin
@@ -162,8 +187,11 @@ package body Roaring with SPARK_Mode is
          pragma Loop_Variant (Increases => I);
          pragma Loop_Invariant (N <= Count (I) * 256);
          pragma Loop_Invariant (Sets.Length (S) = Big.To_Big_Integer (N));
-         pragma Loop_Invariant (for all X in Value => Sets.Contains (S, X) =
-           (X / 256 < Value (I) and then Contains (B, X)));
+         pragma
+           Loop_Invariant
+             (for all X in Value =>
+                Sets.Contains (S, X)
+                = (X / 256 < Value (I) and then Contains (B, X)));
          declare
             K : constant Position := Next_Block (B, I);
          begin
@@ -173,14 +201,20 @@ package body Roaring with SPARK_Mode is
                begin
                   for J in Slot loop
 
-                        pragma Loop_Invariant (N <= Count (K) * 256 + Count (J));
-                        pragma Loop_Invariant (Sets.Length (S) = Big.To_Big_Integer (N));
-                        pragma Loop_Invariant (for all X in Value => Sets.Contains (S, X) =
-                          (X < Value (K) * 256 + Value (J) and then Contains (B, X)));
-                        if Bits (J) then
-                           S := Sets.Add (S, Value (K) * 256 + Value (J));
-                           N := N + 1;
-                        end if;
+                     pragma Loop_Invariant (N <= Count (K) * 256 + Count (J));
+                     pragma
+                       Loop_Invariant
+                         (Sets.Length (S) = Big.To_Big_Integer (N));
+                     pragma
+                       Loop_Invariant
+                         (for all X in Value =>
+                            Sets.Contains (S, X)
+                            = (X < Value (K) * 256 + Value (J)
+                               and then Contains (B, X)));
+                     if Bits (J) then
+                        S := Sets.Add (S, Value (K) * 256 + Value (J));
+                        N := N + 1;
+                     end if;
                   end loop;
                end;
                I := K + 1;

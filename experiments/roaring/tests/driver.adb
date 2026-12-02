@@ -1,10 +1,11 @@
-with SPARK.Big_Integers; use type SPARK.Big_Integers.Big_Integer;
+with SPARK.Big_Integers;
+use type SPARK.Big_Integers.Big_Integer;
 with Ada.Command_Line; use Ada.Command_Line;
 with Ada.Streams.Stream_IO;
-with Roaring; use Roaring;
+with Roaring;          use Roaring;
 with Roaring.Reference;
 with Roaring.Portable; use Roaring.Portable;
-with Test_Checks; use Test_Checks;
+with Test_Checks;      use Test_Checks;
 
 procedure Driver is
    package IO renames Ada.Streams.Stream_IO;
@@ -14,7 +15,9 @@ procedure Driver is
    begin
       IO.Open (F, IO.In_File, Path);
       declare
-         Raw : Ada.Streams.Stream_Element_Array (1 .. Ada.Streams.Stream_Element_Offset (IO.Size (F)));
+         Raw  :
+           Ada.Streams.Stream_Element_Array
+             (1 .. Ada.Streams.Stream_Element_Offset (IO.Size (F)));
          Last : Ada.Streams.Stream_Element_Offset;
       begin
          IO.Read (F, Raw, Last);
@@ -31,8 +34,10 @@ procedure Driver is
    end Read;
 
    procedure Write (Path : String; D : Bytes) is
-      F : IO.File_Type;
-      Raw : Ada.Streams.Stream_Element_Array (1 .. Ada.Streams.Stream_Element_Offset (D'Length));
+      F   : IO.File_Type;
+      Raw :
+        Ada.Streams.Stream_Element_Array
+          (1 .. Ada.Streams.Stream_Element_Offset (D'Length));
    begin
       for I in Raw'Range loop
          Raw (I) := Ada.Streams.Stream_Element (D (D'First + Address (I) - 1));
@@ -44,8 +49,8 @@ procedure Driver is
 
    procedure Compare_Reference is
       Left, Right : Bitmap;
-      L, R : Sets.Set := Sets.Empty_Set;
-      V : Value;
+      L, R        : Sets.Set := Sets.Empty_Set;
+      V           : Value;
    begin
       for I in 0 .. 191 loop
          V := Value ((I * 31) mod 97) * 65_537;
@@ -58,39 +63,72 @@ procedure Driver is
       end loop;
       for Op in Operation loop
          declare
-            Actual : constant Bitmap := Combine (Left, Right, Op);
+            Actual   : constant Bitmap := Combine (Left, Right, Op);
             Expected : constant Sets.Set := Reference.Combine (L, R, Op);
          begin
             for I in 0 .. 97 loop
                V := Value (I) * 65_537;
                Check (Contains (Actual, V) = Sets.Contains (Expected, V));
             end loop;
-            Check (Big.To_Big_Integer (Cardinality (Actual)) = Sets.Length (Expected));
+            Check
+              (Big.To_Big_Integer (Cardinality (Actual))
+               = Sets.Length (Expected));
          end;
       end loop;
    end Compare_Reference;
 
+   procedure Check_Values (Raw : Bytes; B : in out Bitmap; Build : Boolean) is
+   begin
+      if Raw'Length mod 4 /= 0 then
+         raise Program_Error with "truncated uint32 file";
+      end if;
+      for J in 0 .. Raw'Length / 4 - 1 loop
+         declare
+            P : constant Address := Raw'First + 4 * Address (J);
+            V : Value := 0;
+         begin
+            for I in reverse 0 .. 3 loop
+               V := V * 256 + Value (Raw (P + Address (I)));
+            end loop;
+            if Build then
+               Set (B, V);
+            elsif not Contains (B, V) then
+               raise Program_Error with "missing value" & V'Image;
+            end if;
+         end;
+      end loop;
+      if Cardinality (B) /= Count (Raw'Length / 4) then
+         raise Program_Error
+           with "cardinality differs from distinct input count";
+      end if;
+   end Check_Values;
+
    A, B : Bitmap;
-   OK : Boolean;
+   OK   : Boolean;
 begin
    if Argument_Count = 0 then
       Start ("Roaring");
       Compare_Reference;
       for Runs in Boolean loop
          declare
-            Name : constant String := (if Runs then "bitmapwithruns" else "bitmapwithoutruns");
+            Name : constant String :=
+              (if Runs then "bitmapwithruns" else "bitmapwithoutruns");
          begin
             Decode (Read ("tests/data/" & Name & ".bin"), A, OK);
             Check (OK and then Cardinality (A) = 200_100, Name);
             for V in Value range 0 .. 800_000 loop
-               if Contains (A, V) /= ((V < 100_000 and V mod 1000 = 0) or
-                 (V in 300_000 .. 599_999 and V mod 3 = 0) or V in 700_000 .. 799_999)
+               if Contains (A, V)
+                 /= ((V < 100_000 and V mod 1000 = 0)
+                     or (V in 300_000 .. 599_999 and V mod 3 = 0)
+                     or V in 700_000 .. 799_999)
                then
                   raise Program_Error with Name & V'Image;
                end if;
             end loop;
             Decode (Encode (A), B, OK);
-            Check (OK and then Is_Empty (Combine (A, B, Symmetric_Difference)), "round trip");
+            Check
+              (OK and then Is_Empty (Combine (A, B, Symmetric_Difference)),
+               "round trip");
          end;
       end loop;
       Set (A, Value'Last);
@@ -101,6 +139,15 @@ begin
       Decode ([0, 0], A, OK);
       Check (not OK and then Cardinality (A) = 200_100, "transactional error");
       Report;
+   elsif Argument (1) = "--values" then
+      Check_Values (Read (Argument (2)), A, Build => True);
+      Write (Argument (3), Encode (A));
+   elsif Argument (1) = "--members" then
+      Decode (Read (Argument (2)), A, OK);
+      if not OK then
+         raise Program_Error with "reference bitmap rejected";
+      end if;
+      Check_Values (Read (Argument (3)), A, Build => False);
    else
       Decode (Read (Argument (1)), A, OK);
       if not OK then
