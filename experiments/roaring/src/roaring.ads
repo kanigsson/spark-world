@@ -7,8 +7,9 @@ package Roaring with SPARK_Mode is
    type Count is range 0 .. 2**32;
    type Bitmap is private with
      Default_Initial_Condition => Is_Empty (Bitmap);
-   function Is_Empty (B : Bitmap) return Boolean;
    function Contains (B : Bitmap; V : Value) return Boolean;
+   function Is_Empty (B : Bitmap) return Boolean with
+     Post => Is_Empty'Result = (for all V in Value => not Contains (B, V));
 
    package Sets is new SPARK.Containers.Functional.Sets (Value);
    function Model (B : Bitmap) return Sets.Set with Ghost,
@@ -46,12 +47,13 @@ private
       else Empty_Block);
    function Contains (B : Bitmap; V : Value) return Boolean is
      (Get (B, Block_Key (V / 256)) (Slot (V mod 256)));
-   function Is_Empty (B : Bitmap) return Boolean is (Directory.Is_Empty (B.Data));
    End_Key : constant := 2**24;
    subtype Position is Natural range 0 .. End_Key;
    function Next_Block (B : Bitmap; From : Position) return Position
      with Post => Next_Block'Result >= From and then
        (for all J in From .. Next_Block'Result - 1 => Get (B, J) = Empty_Block);
+   procedure Move (Target, Source : in out Bitmap)
+     with Post => (for all V in Value => Contains (Target, V) = Contains (Source'Old, V));
    procedure Put (B : in out Bitmap; K : Block_Key; Bits : Block)
      with Post => Get (B, K) = Bits and then
        (for all J in Block_Key => (if J /= K then Get (B, J) = Get (B'Old, J)));

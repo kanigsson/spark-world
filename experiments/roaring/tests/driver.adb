@@ -1,6 +1,8 @@
+with SPARK.Big_Integers; use type SPARK.Big_Integers.Big_Integer;
 with Ada.Command_Line; use Ada.Command_Line;
 with Ada.Streams.Stream_IO;
 with Roaring; use Roaring;
+with Roaring.Reference;
 with Roaring.Portable; use Roaring.Portable;
 with Test_Checks; use Test_Checks;
 
@@ -40,11 +42,40 @@ procedure Driver is
       IO.Close (F);
    end Write;
 
+   procedure Compare_Reference is
+      Left, Right : Bitmap;
+      L, R : Sets.Set := Sets.Empty_Set;
+      V : Value;
+   begin
+      for I in 0 .. 191 loop
+         V := Value ((I * 31) mod 97) * 65_537;
+         Set (Left, V, I mod 3 /= 0);
+         L := Reference.Updated (L, V, I mod 3 /= 0);
+         if I mod 4 = 0 then
+            Set (Right, V);
+            R := Reference.Updated (R, V, True);
+         end if;
+      end loop;
+      for Op in Operation loop
+         declare
+            Actual : constant Bitmap := Combine (Left, Right, Op);
+            Expected : constant Sets.Set := Reference.Combine (L, R, Op);
+         begin
+            for I in 0 .. 97 loop
+               V := Value (I) * 65_537;
+               Check (Contains (Actual, V) = Sets.Contains (Expected, V));
+            end loop;
+            Check (Big.To_Big_Integer (Cardinality (Actual)) = Sets.Length (Expected));
+         end;
+      end loop;
+   end Compare_Reference;
+
    A, B : Bitmap;
    OK : Boolean;
 begin
    if Argument_Count = 0 then
       Start ("Roaring");
+      Compare_Reference;
       for Runs in Boolean loop
          declare
             Name : constant String := (if Runs then "bitmapwithruns" else "bitmapwithoutruns");

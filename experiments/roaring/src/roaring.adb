@@ -17,6 +17,11 @@ package body Roaring with SPARK_Mode is
       end if;
    end Capacity;
 
+   procedure Move (Target, Source : in out Bitmap) is
+   begin
+      Directory.Move (Target.Data, Source.Data);
+   end Move;
+
    procedure Put (B : in out Bitmap; K : Block_Key; Bits : Block)
    is
    begin
@@ -78,6 +83,31 @@ package body Roaring with SPARK_Mode is
       pragma Assert (for all J in From .. Block_Key'Last => Find (S, J) = 0);
       return End_Key;
    end Next_Block;
+
+   function Is_Empty (B : Bitmap) return Boolean is
+      I : Position := 0;
+   begin
+      while I < End_Key loop
+         pragma Loop_Variant (Increases => I);
+         pragma Loop_Invariant (for all K in 0 .. I - 1 => Get (B, K) = Empty_Block);
+         declare
+            K : constant Position := Next_Block (B, I);
+         begin
+            exit when K = End_Key;
+            if Get (B, K) /= Empty_Block then
+               for S in Slot loop
+                  if Get (B, K) (S) then
+                     pragma Assert (Contains (B, Value (K) * 256 + Value (S)));
+                     return False;
+                  end if;
+                  pragma Loop_Invariant (for all J in 0 .. S => not Get (B, K) (J));
+               end loop;
+            end if;
+            I := K + 1;
+         end;
+      end loop;
+      return True;
+   end Is_Empty;
 
    function Combine (Left, Right : Bitmap; Op : Operation) return Bitmap is
       Result : Bitmap;
