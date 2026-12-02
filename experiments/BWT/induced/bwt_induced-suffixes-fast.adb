@@ -197,7 +197,10 @@ is
          M          : Natural := 0;
          function Code (P : Positive) return Natural
          is (Symbol'Pos (T (P)))
-         with Inline, Pre => P in T'Range, Post => Code'Result in Alphabet;
+         with
+           Inline,
+           Pre  => P in T'Range and then Symbol'Pos (T (P)) in Alphabet,
+           Post => Code'Result in Alphabet;
 
          procedure Order_LMS (Pos : Slots; SA : out Slots)
          with
