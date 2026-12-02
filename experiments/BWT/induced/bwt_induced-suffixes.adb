@@ -16,11 +16,12 @@ is
      (S : String; SA : Positions; Stops : Boundaries := No_Boundaries)
       return Lengths
    is
-      Rank      : constant Positions := BWT.Permutations.Inverse (SA)
+      Rank             : constant Positions := BWT.Permutations.Inverse (SA)
       with Ghost;
-      Result    : Lengths (S'Range) := [others => 0];
-      H         : Natural := 0;
-      Zero_Ends : constant Boolean :=
+      Result           : Lengths (S'Range) := [others => 0];
+      H                : Natural := 0;
+      Next_Predecessor : Natural := 0;
+      Zero_Ends        : constant Boolean :=
         Stops'Length > 0
         and then (for all I in S'Range =>
                     Stops (I) = (S (I) = Character'Val (0)));
@@ -107,11 +108,24 @@ is
                   and then Common (S, Stops, P, SA (Rank (P) - 1), H));
          if Result (P) = 0 then
             H := 0;
+            Next_Predecessor := 0;
          else
             declare
                Q : constant Positive := Result (P);
             begin
-               Extend (P, Q, H);
+               --  Consecutive predecessor positions inherit the exact LCP
+               --  from the previous pair after dropping its first byte.
+               if Q /= Next_Predecessor then
+                  Extend (P, Q, H);
+               end if;
+               if H > 0 then
+                  Next_Predecessor := Q + 1;
+                  if Q < S'Last and then P < S'Last then
+                     Kasai.Next_Exact (S, Stops, P, Q, H);
+                  end if;
+               else
+                  Next_Predecessor := 0;
+               end if;
                if H > 1 then
                   Kasai.Symmetric (S, Stops, P, Q, H);
                   Kasai.Carry (S, Stops, SA, Rank, Q, P, H - 1);
@@ -143,6 +157,13 @@ is
                   and then Rank (P + 1) > 1
                   and then Common
                              (S, Stops, P + 1, SA (Rank (P + 1) - 1), H - 1));
+         pragma
+           Loop_Invariant
+             (if Next_Predecessor in S'Range and then P < S'Last
+                then
+                  H > 0
+                  and then Common (S, Stops, P + 1, Next_Predecessor, H - 1)
+                  and then not Common (S, Stops, P + 1, Next_Predecessor, H));
          if H > 0 then
             H := H - 1;
          end if;

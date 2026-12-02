@@ -67,6 +67,16 @@ is
       end if;
    end Prepend;
 
+   procedure Next_Exact
+     (S : String; Stops : Boundaries; A, B, Length : Positive) is
+   begin
+      Drop_First (S, Stops, A, B, Length - 1);
+      if Common (S, Stops, A + 1, B + 1, Length) then
+         Shorten (S, Stops, A, B, Length, 1);
+         Prepend (S, Stops, A, B, Length);
+      end if;
+   end Next_Exact;
+
    --  Distinct suffixes cannot agree on an end marker. Equal keys following
    --  a common prefix therefore extend that prefix by one data byte.
    procedure Extend
