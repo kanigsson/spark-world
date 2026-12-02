@@ -2,6 +2,7 @@ with Ada.Assertions;
 with Ada.Strings.Unbounded; use Ada.Strings.Unbounded;
 with Ada.Text_IO;           use Ada.Text_IO;
 with Test_Checks;           use Test_Checks;
+with Unicode_Text.UTF_8.Editing;
 with Unicode_Text;          use Unicode_Text;
 with Unicode_Text.UTF_8;    use Unicode_Text.UTF_8;
 
@@ -10,6 +11,45 @@ procedure Plain_String_Tests is
 
    function C (Value : Octet) return Character
    is (Character'Val (Value));
+
+   procedure Check_Buffer_Edits is
+      Four   : constant String := Encode_One (16#10_FFFF#);
+      Buffer : String (Positive'Last - 7 .. Positive'Last) := "A!!!!!!!";
+      Used   : Natural := 1;
+   begin
+      Unicode_Text.UTF_8.Append (Buffer, Used, 16#10_FFFF#);
+      Check
+        (Used = 5 and then Buffer = "A" & Four & "!!!",
+         "append preserves both sides");
+      Unicode_Text.UTF_8.Append (Buffer, Used, 0);
+      Unicode_Text.UTF_8.Editing.Replace_Slice (Buffer, Used, 1, 0, "xy");
+      Check
+        (Used = 8 and then Buffer = "xyA" & Four & Character'First,
+         "insert shifts overlapping suffix right");
+      begin
+         Unicode_Text.UTF_8.Editing.Replace_Slice (Buffer, Used, 2, 0, "!");
+         Check (False, "insertion beyond capacity rejected");
+      exception
+         when Ada.Assertions.Assertion_Error =>
+            Check
+              (Used = 8 and then Buffer = "xyA" & Four & Character'First,
+               "insufficient byte capacity rejected before mutation");
+      end;
+      Unicode_Text.UTF_8.Editing.Replace_Slice (Buffer, Used, 3, 2, "!");
+      Check
+        (Used = 4
+         and then Buffer (Buffer'First .. Buffer'First + 3)
+                  = "xy!" & Character'First,
+         "replace mixed-width scalars and shift suffix left");
+      Unicode_Text.UTF_8.Editing.Replace_Slice (Buffer, Used, 5, 0, Four);
+      Check
+        (Used = 8 and then Buffer = "xy!" & Character'First & Four,
+         "append through edit at largest index");
+      Unicode_Text.UTF_8.Editing.Replace_Slice (Buffer, Used, 1, 5, "");
+      Check (Used = 0, "delete entire buffer");
+      Unicode_Text.UTF_8.Editing.Replace_Slice (Buffer, Used, 1, 0, "");
+      Check (Used = 0, "empty edit on empty text");
+   end Check_Buffer_Edits;
 
    procedure Check_Executable_Precondition is
       Raised : Boolean := False;
@@ -224,6 +264,7 @@ begin
       Check (not Has_Value, "completed split remains exhausted");
    end;
 
+   Check_Buffer_Edits;
    Check_Executable_Precondition;
    Check_Empty_Split_Separator;
 

@@ -69,6 +69,35 @@ is
    is (if Count = 0 then "" else S (S'First .. S'Last - (S'Length - Count)))
    with Ghost => Static, Pre => Count <= S'Length;
 
+   --  Append to the valid prefix of caller-provided storage. Bytes outside
+   --  the encoding, including unused storage, retain their values.
+   procedure Append
+     (Buffer : in out String; Used : in out Natural; Value : Scalar_Value)
+   with
+     Global => null,
+     Pre    =>
+       (Runtime =>
+          Used <= Buffer'Length
+          and then Natural (Encoding_Width (Value)) <= Buffer'Length - Used,
+        Static  => Is_Valid_UTF_8 (Prefix_Bytes (Buffer, Used))),
+     Post   =>
+       (Runtime => Used = Used'Old + Natural (Encoding_Width (Value)),
+        Static  =>
+          Is_Valid_UTF_8 (Prefix_Bytes (Buffer, Used))
+          and then Is_Append
+                     (Model (Prefix_Bytes (Buffer'Old, Used'Old)),
+                      Value,
+                      Model (Prefix_Bytes (Buffer, Used)))
+          and then Same_Bytes (Buffer'Old, 0, Buffer, 0, Used'Old)
+          and then Same_Bytes
+                     (Encode_One (Value),
+                      0,
+                      Buffer,
+                      Used'Old,
+                      Natural (Encoding_Width (Value)))
+          and then Same_Bytes
+                     (Buffer'Old, Used, Buffer, Used, Buffer'Length - Used));
+
    function Is_Byte_Concatenation (Left, Right, Result : String) return Boolean
    is (Result'Length = Left'Length + Right'Length
        and then Same_Bytes (Left, 0, Result, 0, Left'Length)
@@ -537,6 +566,24 @@ is
        and then Model (Encode_One (Value)) = [Value];
 
 private
+   procedure Lemma_Decode_Encode_At (S : String; Offset : Natural)
+   with
+     Ghost  => Static,
+     Global => null,
+     Pre    => Offset < S'Length and then Valid_At (S, Offset),
+     Post   =>
+       Decode_One (S, Offset).Width
+       = Encoding_Width (Decode_One (S, Offset).Value)
+       and then (for all I in
+                   Natural
+                     range 0 .. Natural (Decode_One (S, Offset).Width) - 1 =>
+                   Octet_At (S, Offset + I)
+                   = Octet_At (Encode_One (Decode_One (S, Offset).Value), I))
+       and then (for all I in
+                   Natural
+                     range 0 .. Natural (Decode_One (S, Offset).Width) - 1 =>
+                   S (S'First + Offset + I)
+                   = Encode_One (Decode_One (S, Offset).Value) (1 + I));
 
    package Cursor_Index_Conversions is new Signed_Conversions (Cursor_Index);
 

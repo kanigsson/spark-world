@@ -49,24 +49,6 @@ is
                    and then Natural (Unicode_Text.UTF_8.Encoding_Width (Value))
                             <= Pos - Pos'Old);
 
-   --  Append one complete canonical encoding. Out_Pos is advanced only
-   --  after every byte has been written.
-
-   procedure Append_Scalar
-     (Output  : in out String;
-      Out_Pos : in out Natural;
-      Value   : in Unicode_Text.Scalar_Value)
-   with
-     Global => null,
-     Pre    =>
-       Output'Last < Positive'Last
-       and then Out_Pos <= Output'Length
-       and then Natural (Unicode_Text.UTF_8.Encoding_Width (Value))
-                <= Output'Length - Out_Pos,
-     Post   =>
-       Out_Pos
-       = Out_Pos'Old + Natural (Unicode_Text.UTF_8.Encoding_Width (Value));
-
    ----------
    -- Hex4 --
    ----------
@@ -226,24 +208,6 @@ is
       end if;
    end Next_Scalar;
 
-   -------------------
-   -- Append_Scalar --
-   -------------------
-
-   procedure Append_Scalar
-     (Output  : in out String;
-      Out_Pos : in out Natural;
-      Value   : in Unicode_Text.Scalar_Value)
-   is
-      Encoded : constant String := Unicode_Text.UTF_8.Encode_One (Value);
-   begin
-      for Offset in 0 .. Encoded'Length - 1 loop
-         Output (Output'First + Out_Pos + Offset) :=
-           Encoded (Encoded'First + Offset);
-      end loop;
-      Out_Pos := Out_Pos + Encoded'Length;
-   end Append_Scalar;
-
    ------------
    -- Decode --
    ------------
@@ -257,13 +221,17 @@ is
       In_Pos  : Natural := 0;
       Out_Pos : Natural := 0;
       Value   : Unicode_Text.Scalar_Value;
-      Check   : Unicode_Text.UTF_8.Validation_Result;
    begin
       Length := 0;
 
       while In_Pos < Input'Length loop
          pragma Loop_Invariant (In_Pos <= Input'Length);
          pragma Loop_Invariant (Out_Pos <= In_Pos);
+         pragma
+           Loop_Invariant
+             (Static =>
+                Unicode_Text.UTF_8.Is_Valid_UTF_8
+                  (Unicode_Text.UTF_8.Prefix_Bytes (Output, Out_Pos)));
          pragma Loop_Variant (Increases => In_Pos);
 
          declare
@@ -279,18 +247,11 @@ is
                    <= In_Pos - Old_In);
          end;
 
-         Append_Scalar (Output, Out_Pos, Value);
+         Unicode_Text.UTF_8.Append (Output, Out_Pos, Value);
       end loop;
 
-      Check := Unicode_Text.UTF_8.Validate (Active_Prefix (Output, Out_Pos));
-      if Check.Valid then
-         Length := Out_Pos;
-         Status := OK;
-      else
-         --  Every output unit came from Encode_One. Keep this defensive
-         --  boundary so the public guarantee never relies on an assertion.
-         Status := Invalid_UTF8;
-      end if;
+      Length := Out_Pos;
+      Status := OK;
    end Decode;
 
    --------------------

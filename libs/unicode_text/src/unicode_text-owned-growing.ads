@@ -19,6 +19,34 @@ is
        then Natural'Last
        else Natural'Max (Required, 2 * Current));
 
+   procedure Replace_Slice
+     (S     : in out Owned_String;
+      First : Positive;
+      Count : Natural;
+      Item  : String)
+   with
+     Pre  =>
+       First - 1 <= Code_Point_Length (S)
+       and then Count <= Code_Point_Length (S) - (First - 1)
+       and then UTF_8.Is_Valid_UTF_8 (Item)
+       and then Item'Length
+                <= Natural'Last
+                   - (Byte_Length (S) - Byte_Count (S, First, Count)),
+     Post =>
+       (Runtime =>
+          Byte_Length (S)
+          = Byte_Length (S)'Old
+            - Byte_Count (S, First, Count)'Old
+            + Item'Length
+          and Capacity (S) = Capacity_For (Capacity (S)'Old, Byte_Length (S)),
+        Static  =>
+          Models.Is_Replacement
+            (Model (S)'Old,
+             To_Big_Integer (First),
+             To_Big_Integer (Count),
+             UTF_8.Model (Item),
+             Model (S)));
+
    procedure Append (S : in out Owned_String; Item : String)
    with
      Global => null,

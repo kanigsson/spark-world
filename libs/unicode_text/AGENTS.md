@@ -17,7 +17,7 @@ storage and proof relations for clients including JSON and Ion.
 Keep the plain and bounded representations heap-free. Pool-specific allocation
 and explicit reclamation belong to `Owned`. Its hidden private part is in
 SPARK, so GNATprove checks both the reclamation annotation and clients using
-the public contract. Run `make test-reclamation` to check the negative client.
+the public contract. Run `make test-reclamation` to check missing releases and a live observer.
 
 The milestones and compatibility policy live in `docs/design.md`. Update its
 status line when a milestone lands.

@@ -11,6 +11,10 @@ is
       Stop_Early    : Boolean;
       Count         : out Natural)
    with Post => Count = (if Stop_Early then 1 else 2);
+   procedure Edit_And_Release
+     (Left, Middle, Right : Unicode_Text.Scalar_Value; Length : out Natural)
+   with Post => Length = 2;
+
    procedure Adopt_And_Reuse
      (Buffer : in out Unicode_Text.Owned.Buffer_Access;
       Used   : Natural;

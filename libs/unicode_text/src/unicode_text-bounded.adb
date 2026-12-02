@@ -63,6 +63,19 @@ is
    function Code_Point_Length (S : Bounded_String) return Natural
    is (Unicode_Text.UTF_8.Code_Point_Length (S.Data (1 .. S.Used)));
 
+   function Byte_Count
+     (S : Bounded_String; First : Positive; Count : Natural) return Natural
+   is (UTF_8.Editing.Byte_Count (S.Data (1 .. S.Used), First, Count));
+
+   procedure Replace_Slice
+     (S     : in out Bounded_String;
+      First : Positive;
+      Count : Natural;
+      Item  : String) is
+   begin
+      UTF_8.Editing.Replace_Slice (S.Data, S.Used, First, Count, Item);
+   end Replace_Slice;
+
    function Element (S : Bounded_String; Index : Positive) return Scalar_Value
    is (Unicode_Text.UTF_8.Element (S.Data (1 .. S.Used), Index));
 

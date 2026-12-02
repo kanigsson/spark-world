@@ -3,6 +3,19 @@ package body Unicode_Text.UTF_8
 is
    use type Scalar_Sequences.Sequence;
 
+   procedure Append
+     (Buffer : in out String; Used : in out Natural; Value : Scalar_Value)
+   is
+      Before  : constant String := Prefix_Bytes (Buffer, Used)
+      with Ghost => Static;
+      Encoded : constant String := Encode_One (Value);
+      Start   : constant Positive := Buffer'First + Used;
+   begin
+      Buffer (Start .. Start + (Encoded'Length - 1)) := Encoded;
+      Used := Used + Encoded'Length;
+      Lemma_Concatenation (Before, Encoded, Prefix_Bytes (Buffer, Used));
+   end Append;
+
    --  A split may return an empty span at the end even when the one-past
    --  scalar index exceeds Positive'Last. Handle that span directly.
    function Code_Point_Length (S : String; Span : Byte_Span) return Natural
@@ -108,42 +121,70 @@ is
    function Find
      (S : String; Value : Scalar_Value; From : Positive := 1) return Natural
    is
-      Length : constant Natural := Code_Point_Length (S);
+      Cursor  : Cursor_Type := First (S);
+      Visited : Natural := 0;
+      Current : Scalar_Value;
    begin
-      if From > Length then
-         return 0;
-      end if;
-
-      for Position in From .. Length loop
+      while Has_Element (S, Cursor) loop
+         pragma
+           Loop_Invariant
+             (Static =>
+                Is_Valid_Cursor (S, Cursor)
+                and then Big_Model_Index (Cursor)
+                         = To_Big_Integer (Visited) + 1);
          pragma
            Loop_Invariant
              (Static =>
                 (for all I in Model (S) =>
                    (if I >= To_Big_Integer (From)
-                      and then I < To_Big_Integer (Position)
+                      and then I <= To_Big_Integer (Visited)
                     then Scalar_Sequences.Get (Model (S), I) /= Value)));
-         if Element (S, Position) = Value then
-            return Position;
+         pragma Loop_Variant (Increases => Visited);
+         SPARK_UTF_8.Next (S, Cursor, Current);
+         Visited := Visited + 1;
+         if Visited >= From and then Current = Value then
+            return Visited;
          end if;
       end loop;
       return 0;
    end Find;
 
    function Reverse_Find (S : String; Value : Scalar_Value) return Natural is
-      Length : constant Natural := Code_Point_Length (S);
+      Cursor  : Cursor_Type := First (S);
+      Visited : Natural := 0;
+      Current : Scalar_Value;
+      Last    : Natural := 0;
    begin
-      for Position in reverse 1 .. Length loop
+      while Has_Element (S, Cursor) loop
+         pragma Loop_Invariant (Last <= Visited);
+         pragma
+           Loop_Invariant
+             (Static =>
+                Is_Valid_Cursor (S, Cursor)
+                and then Big_Model_Index (Cursor)
+                         = To_Big_Integer (Visited) + 1);
+         pragma
+           Loop_Invariant
+             (Static =>
+                (if Last > 0
+                 then
+                   Scalar_Sequences.Get (Model (S), To_Big_Integer (Last))
+                   = Value));
          pragma
            Loop_Invariant
              (Static =>
                 (for all I in Model (S) =>
-                   (if I > To_Big_Integer (Position)
+                   (if I > To_Big_Integer (Last)
+                      and then I <= To_Big_Integer (Visited)
                     then Scalar_Sequences.Get (Model (S), I) /= Value)));
-         if Element (S, Position) = Value then
-            return Position;
+         pragma Loop_Variant (Increases => Visited);
+         SPARK_UTF_8.Next (S, Cursor, Current);
+         Visited := Visited + 1;
+         if Current = Value then
+            Last := Visited;
          end if;
       end loop;
-      return 0;
+      return Last;
    end Reverse_Find;
 
    function Contains (Haystack : String; Needle : String) return Boolean is
@@ -256,25 +297,7 @@ is
       end;
    end Next;
 
-   procedure Lemma_Decode_Encode_At (S : String; Offset : Natural)
-   with
-     Ghost  => Static,
-     Global => null,
-     Pre    => Offset < S'Length and then Valid_At (S, Offset),
-     Post   =>
-       Decode_One (S, Offset).Width
-       = Encoding_Width (Decode_One (S, Offset).Value)
-       and then (for all I in
-                   Natural
-                     range 0 .. Natural (Decode_One (S, Offset).Width) - 1 =>
-                   Octet_At (S, Offset + I)
-                   = Octet_At (Encode_One (Decode_One (S, Offset).Value), I))
-       and then (for all I in
-                   Natural
-                     range 0 .. Natural (Decode_One (S, Offset).Width) - 1 =>
-                   S (S'First + Offset + I)
-                   = Encode_One (Decode_One (S, Offset).Value) (1 + I))
-   is
+   procedure Lemma_Decode_Encode_At (S : String; Offset : Natural) is
       Unit    : constant Decoded_Unit := Decode_One (S, Offset)
       with Ghost => Static;
       Encoded : constant String := Encode_One (Unit.Value)

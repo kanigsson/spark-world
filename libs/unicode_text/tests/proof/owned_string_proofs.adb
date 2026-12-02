@@ -1,3 +1,4 @@
+with Unicode_Text.Read_Owned;
 with Unicode_Text.Models;
 with Unicode_Text.Owned.Growing;
 with Unicode_Text.UTF_8;
@@ -7,6 +8,9 @@ package body Owned_String_Proofs
 is
    package Owned renames Unicode_Text.Owned;
    use type Unicode_Text.Models.Text;
+
+   function Count_Scalars is new
+     Unicode_Text.Read_Owned (Natural, Unicode_Text.UTF_8.Code_Point_Length);
 
    procedure Build_And_Release
      (First, Second : Unicode_Text.Scalar_Value;
@@ -20,7 +24,7 @@ is
       Owned.Append (S, First);
       pragma Assert (Static => Owned.Model (S) = [First]);
       if Stop_Early then
-         Count := Unicode_Text.UTF_8.Code_Point_Length (Owned.To_String (S));
+         Count := Count_Scalars (S);
          Owned.Destroy (S);
          pragma Assert (Owned.Is_Reclaimed (S));
          return;
@@ -31,10 +35,28 @@ is
       Owned.Destroy (S);
       pragma Assert (Owned.Is_Reclaimed (S));
       pragma Assert (Static => Owned.Model (Copy) = [First, Second]);
-      Count := Unicode_Text.UTF_8.Code_Point_Length (Owned.To_String (Copy));
+      Count := Count_Scalars (Copy);
       Owned.Destroy (Copy);
       pragma Assert (Owned.Is_Reclaimed (Copy));
    end Build_And_Release;
+
+   procedure Edit_And_Release
+     (Left, Middle, Right : Unicode_Text.Scalar_Value; Length : out Natural)
+   is
+      S : Owned.Owned_String;
+   begin
+      Owned.Create (S, 8);
+      Owned.Append (S, Left);
+      Owned.Append (S, Right);
+      Owned.Growing.Replace_Slice
+        (S, 2, 0, Unicode_Text.UTF_8.Encode_One (Middle));
+      pragma Assert (Static => Owned.Model (S) = [Left, Middle, Right]);
+      Owned.Replace_Slice (S, 2, 1, "");
+      pragma Assert (Static => Owned.Model (S) = [Left, Right]);
+      Length := Count_Scalars (S);
+      Owned.Destroy (S);
+      pragma Assert (Owned.Is_Reclaimed (S));
+   end Edit_And_Release;
 
    procedure Adopt_And_Reuse
      (Buffer : in out Owned.Buffer_Access;

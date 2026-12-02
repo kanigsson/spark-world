@@ -1,5 +1,7 @@
+with SPARK.Big_Integers; use SPARK.Big_Integers;
 with Unicode_Text.Models;
 with Unicode_Text.UTF_8;
+with Unicode_Text.UTF_8.Editing;
 
 package Unicode_Text.Owned
   with SPARK_Mode, Always_Terminates
@@ -38,6 +40,54 @@ is
           and then To_String'Result'Length = Byte_Length (S)
           and then UTF_8.Is_Valid_UTF_8 (To_String'Result),
         Static  => UTF_8.Model (To_String'Result) = Model (S));
+
+   function Code_Point_Length (S : Owned_String) return Natural
+   with
+     Post =>
+       (Runtime => Code_Point_Length'Result <= Byte_Length (S),
+        Static  =>
+          To_Big_Integer (Code_Point_Length'Result)
+          = Models.Scalar_Sequences.Length (Model (S)));
+
+   function Byte_Count
+     (S : Owned_String; First : Positive; Count : Natural) return Natural
+   with
+     Pre  =>
+       First - 1 <= Code_Point_Length (S)
+       and then Count <= Code_Point_Length (S) - (First - 1),
+     Post =>
+       (Runtime => Byte_Count'Result <= Byte_Length (S),
+        Static  =>
+          Byte_Count'Result
+          = UTF_8.Editing.Byte_Count (To_String (S), First, Count));
+
+   procedure Replace_Slice
+     (S     : in out Owned_String;
+      First : Positive;
+      Count : Natural;
+      Item  : String)
+   with
+     Pre  =>
+       First - 1 <= Code_Point_Length (S)
+       and then Count <= Code_Point_Length (S) - (First - 1)
+       and then UTF_8.Is_Valid_UTF_8 (Item)
+       and then Item'Length
+                <= Capacity (S)
+                   - (Byte_Length (S) - Byte_Count (S, First, Count)),
+     Post =>
+       (Runtime =>
+          Byte_Length (S)
+          = Byte_Length (S)'Old
+            - Byte_Count (S, First, Count)'Old
+            + Item'Length
+          and Capacity (S) = Capacity (S)'Old,
+        Static  =>
+          Models.Is_Replacement
+            (Model (S)'Old,
+             To_Big_Integer (First),
+             To_Big_Integer (Count),
+             UTF_8.Model (Item),
+             Model (S)));
 
    --  Pool-specific owning pointer. Adopt consumes the allocation and treats
    --  the first Used bytes as text, leaving the remaining capacity available.

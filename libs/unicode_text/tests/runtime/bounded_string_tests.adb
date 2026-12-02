@@ -63,6 +63,7 @@ begin
       Check (Empty_Only.Is_Empty (Right), "default zero-capacity empty");
       Check (Empty_Only.To_String (Left) = "", "zero-capacity conversion");
       Check (Left = Right, "zero-capacity equality");
+      Empty_Only.Replace_Slice (Left, 1, 0, "");
       Empty_Only.Append (Left, "");
       Check (Empty_Only.Is_Empty (Left), "append empty at zero capacity");
    end;
@@ -77,6 +78,10 @@ begin
          "one-short capacity is observable before append");
       Roomy_Text.Append (Has_Room, Scalar_Value'(16#10_FFFF#));
       Check (Roomy_Text.Byte_Length (Has_Room) = 4, "one-extra capacity");
+      Roomy_Text.Replace_Slice (Has_Room, 1, 1, "abcde");
+      Check
+        (Roomy_Text.To_String (Has_Room) = "abcde",
+         "bounded edit reuses all removed bytes");
    end;
 
    declare

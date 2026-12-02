@@ -117,6 +117,22 @@ begin
      (Growing.Capacity_For (Natural'Last / 2 + 1, Natural'Last / 2 + 2)
       = Natural'Last,
       "doubling saturates without arithmetic overflow");
+   Owned.Replace_Slice (S, 1, 0, "");
+   Check (Owned.Is_Reclaimed (S), "empty fixed edit needs no storage");
+   Growing.Replace_Slice (S, 1, 0, Four);
+   Check
+     (Owned.Capacity (S) = 4 and then Owned.To_String (S) = Four,
+      "insert into reclaimed owner");
+   Owned.Replace_Slice (S, 1, 1, "ab");
+   Growing.Replace_Slice (S, 2, 0, Four);
+   Check
+     (Owned.Capacity (S) = 8 and then Owned.To_String (S) = "a" & Four & "b",
+      "growing edit retains both sides after relocation");
+   Growing.Replace_Slice (S, 1, 3, "");
+   Check
+     (Owned.Byte_Length (S) = 0 and then Owned.Capacity (S) = 8,
+      "delete retains allocation");
+   Owned.Destroy (S);
    Owned.Check_Storage;
    Report;
 end Owned_String_Tests;

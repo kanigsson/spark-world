@@ -1,6 +1,6 @@
 # Unicode Text Library Design
 
-Status: Milestones 1–6 complete. The SPARK owning-string part of Milestone 7 is implemented and proved.
+Status: Milestones 1–6 complete. The SPARK owning-string part of Milestone 7 is implemented and proved. Caller-buffer append, scoped reads, linear scalar search and scalar-range editing are implemented.
 
 This document defines a proposed SPARK-compatible string library whose only
 concrete encoding is UTF-8. The library is intended to support ordinary Ada

@@ -1,4 +1,5 @@
 with System;
+with Unicode_Text.Read_Owned;
 with Test_Checks;
 with Unicode_Text.Owned.Growing;
 
@@ -7,11 +8,30 @@ with Unicode_Text.Owned.Growing;
 
 procedure Unicode_Text.Owned.Check_Storage is
    use type System.Address;
-   Buffer   : Buffer_Access := new String'("a...");
+   Buffer   : Buffer_Access := new String'(17 .. 20 => 'a');
    Original : constant System.Address := Buffer.all'Address;
    S        : Owned_String;
+
+   type Observation is record
+      Address : System.Address;
+      Length  : Natural;
+      First   : Positive;
+   end record;
+
+   function Observe (Bytes : String) return Observation
+   is (Address => Bytes'Address, Length => Bytes'Length, First => Bytes'First);
+   function Inspect is new Unicode_Text.Read_Owned (Observation, Observe);
 begin
    Adopt (S, Buffer, 1);
+   declare
+      Seen : constant Observation := Inspect (S);
+   begin
+      Test_Checks.Check
+        (Seen.Address = Original
+         and then Seen.Length = 1
+         and then Seen.First = 1,
+         "query reads active bytes in original storage");
+   end;
    Test_Checks.Check
      (S.Data.all'Address = Original, "adopt keeps the allocation");
    Append (S, Scalar_Value'(16#62#));
@@ -21,6 +41,10 @@ begin
    Growing.Append (S, "cd");
    Test_Checks.Check
      (S.Data.all'Address = Original, "no relocation while capacity suffices");
+   Replace_Slice (S, 2, 3, "x");
+   Test_Checks.Check
+     (S.Data.all'Address = Original and then To_String (S) = "ax",
+      "fixed edit keeps adopted storage");
    Clear (S);
    Test_Checks.Check
      (S.Data.all'Address = Original, "clear keeps the allocation");

@@ -23,6 +23,42 @@ is
       return Result;
    end To_String;
 
+   function Code_Point_Length (S : Owned_String) return Natural is
+   begin
+      if S.Used = 0 then
+         return 0;
+      end if;
+      return
+        UTF_8.Code_Point_Length
+          (S.Data (S.Data'First .. S.Data'First + (S.Used - 1)));
+   end Code_Point_Length;
+
+   function Byte_Count
+     (S : Owned_String; First : Positive; Count : Natural) return Natural is
+   begin
+      UTF_8.Editing.Lemma_Equal_Byte_Count
+        (Active_Bytes (S), To_String (S), First, Count);
+      if S.Used = 0 then
+         return 0;
+      end if;
+      return
+        UTF_8.Editing.Byte_Count
+          (S.Data (S.Data'First .. S.Data'First + (S.Used - 1)), First, Count);
+   end Byte_Count;
+
+   procedure Replace_Slice
+     (S     : in out Owned_String;
+      First : Positive;
+      Count : Natural;
+      Item  : String) is
+   begin
+      if S.Data /= null then
+         UTF_8.Editing.Lemma_Equal_Byte_Count
+           (Active_Bytes (S), To_String (S), First, Count);
+         UTF_8.Editing.Replace_Slice (S.Data.all, S.Used, First, Count, Item);
+      end if;
+   end Replace_Slice;
+
    procedure Adopt
      (S : in out Owned_String; Buffer : in out Buffer_Access; Used : Natural)
    is

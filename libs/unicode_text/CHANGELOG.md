@@ -5,6 +5,10 @@ follow [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+- Add caller-buffer scalar append, scoped reads on owned strings, and scalar-range
+  replacement on caller buffers, bounded strings and fixed or growing owners.
+  Forward and reverse scalar search now traverse the input in linear time.
+
 - Add a limited UTF-8 owner with explicit reclamation, buffer adoption,
   independent cloning, in-place append and optional geometric growth.
 

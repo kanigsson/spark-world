@@ -1,4 +1,4 @@
-"""Require GNATprove to diagnose both intentionally leaked owners."""
+"""Require GNATprove to reject missing releases and a live observer at release."""
 
 from pathlib import Path
 import re
@@ -13,7 +13,7 @@ expected = [
 ]
 result = subprocess.run(
     [*sys.argv[1:], "-P", str(here / "reclamation.gpr"),
-     "--no-subprojects", "-XSPARKLIB_EXTERNALLY_BUILT=true", "--mode=all",
+     "-u", source.name, "--no-subprojects", "-XSPARKLIB_EXTERNALLY_BUILT=true", "--mode=all",
      "--output=oneline", "--timeout=3", "--checks-as-errors=on"],
     stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True,
 )
@@ -26,3 +26,20 @@ if (len(expected) != 2 or result.returncode != 1
         or "2 checks remain." not in result.stdout):
     sys.exit(result.stdout or "Expected two end-of-scope leak diagnostics")
 print("GNATprove detected both missing Destroy calls")
+
+observer = here / "destroy_while_observed.adb"
+lines = observer.read_text().splitlines()
+observed = next(i for i, line in enumerate(lines, 1) if "Constant_Reference (" in line)
+destroy = next(i for i, line in enumerate(lines, 1) if "Owned.Destroy (" in line)
+result = subprocess.run(
+    [*sys.argv[1:], "-P", str(here / "reclamation.gpr"), "-u", observer.name,
+     "--no-subprojects", "-XSPARKLIB_EXTERNALLY_BUILT=true", "--mode=flow",
+     "--output=oneline"],
+    stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True,
+)
+if result.returncode != 1 or not re.search(
+    rf"^destroy_while_observed.adb:{destroy}:\d+: error: object was observed at line {observed}$",
+    result.stdout, re.M,
+):
+    sys.exit(result.stdout or "Expected rejection of Destroy with a live observer")
+print("GNATprove rejected Destroy with a live observer")

@@ -38,6 +38,28 @@ is
       return Boolean
    renames SPARK.Strings.Unicode.Models.Is_Slice;
 
+   function Is_Replacement
+     (Source       : Text;
+      First        : Big_Positive;
+      Count        : Big_Natural;
+      Item, Result : Text) return Boolean
+   is (First - 1 + Count <= Scalar_Sequences.Length (Source)
+       and then Scalar_Sequences.Length (Result)
+                = Scalar_Sequences.Length (Source)
+                  - Count
+                  + Scalar_Sequences.Length (Item)
+       and then (for all I in Result =>
+                   Scalar_Sequences.Get (Result, I)
+                   = (if I < First
+                      then Scalar_Sequences.Get (Source, I)
+                      elsif I - First < Scalar_Sequences.Length (Item)
+                      then Scalar_Sequences.Get (Item, I - First + 1)
+                      else
+                        Scalar_Sequences.Get
+                          (Source,
+                           I - Scalar_Sequences.Length (Item) + Count))))
+   with Ghost => Static;
+
    function Contains (Haystack, Needle : Text) return Boolean
    is (Scalar_Sequences.Length (Needle) = 0
        or else (for some First in Haystack =>
