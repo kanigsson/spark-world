@@ -106,22 +106,26 @@ same mask to `Permuted_LCP (S, SA, Stops)` so prefix lengths end at document
 boundaries. An empty mask selects ordinary suffix order. Both forms accept
 empty input.
 
-The suffix constructors use a unique least marker followed by integer keys.
-Sorting this single Lyndon factor gives finite suffix order up to the first
-marker or document end. Ordinary inputs allow up to `BWT.Max_Length - 1`
-bytes. A nonempty mask must end in a stop and allows up to
-`BWT.Max_Length - 257` positions, including the document ends. The bounds
-reserve space for the marker and for disjoint byte and boundary keys.
-The sorter numbers document ends consecutively in text order. For a
-collection of `d` documents, it needs `d + 257` alphabet symbols regardless
-of the document lengths. Working storage grows linearly and uses the stack,
-as in the BWT encoders.
+The constructors sort finite suffixes directly. They classify the text into
+L and S suffixes, identify the LMS positions where the type changes from
+L to S, and name the fragments between them. Equal fragment names are
+resolved by sparse prefix doubling or by recursively sorting the reduced
+text. Two induced passes then place the remaining suffixes.
 
-PLCP first writes the lexicographic predecessor of each suffix into the
-result array. Kasai's linear-time scan visits those links in text order,
-replacing each one with its prefix length. After a match of length
-`h`, the next suffix can reuse its first `h - 1` matching bytes when `h > 0`.
-LCP gathers those lengths in suffix order. Its first entry is zero.
+Ordinary inputs use the original bytes and allow up to `BWT.Max_Length - 1`
+positions. A nonempty mask must end in a stop and allows up to
+`BWT.Max_Length - 257` positions, including document ends. A collection
+of `d` documents uses `d + 256` alphabet symbols. Document ends take
+the first `d` values in text order, followed by the data bytes. The
+sorter uses 16-bit symbols through 65,280 documents and integers above
+that. Working storage grows linearly and uses the stack.
+
+PLCP first stores each suffix’s lexicographic predecessor in the result
+array. Kasai’s text-order scan replaces each link with its exact prefix
+length. After a nonempty match of length `h`, the next suffix can reuse
+at least `h - 1` bytes. If the predecessor also advances one position,
+the match is exactly `h - 1` and the scan can skip the next comparison.
+LCP gathers the lengths in suffix order. Its first entry is zero.
 
 Run `make test-suffixes` for the independent finite-string oracle,
 `make test-suffixes-contracts` for executable contracts on small inputs,

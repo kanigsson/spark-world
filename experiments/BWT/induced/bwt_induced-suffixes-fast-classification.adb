@@ -323,4 +323,103 @@ is
          end;
       end loop;
    end Place_Seeds;
+   procedure Reseed
+     (T            : Symbols;
+      Pos, Ordered : Slots;
+      Hist         : Histogram;
+      Tail         : Bins;
+      SA           : out Slots)
+   is
+      package LO renames Landmark_Order;
+      Text       : constant Numbers := Keys (T)
+      with Ghost;
+      Map        : constant Positions := LO.Target_Rows (Text, Pos, Ordered)
+      with Ghost;
+      Rows       : constant Slots := LO.Expected (Text, Pos, Ordered, Map)
+      with Ghost;
+      First      : constant Positive := Pos (1);
+      Begin_Seed : Positive := 1;
+      Fill       : Positive := 1;
+      procedure Copy_Slice (From, Lo, Hi, Src : Positive)
+      with
+        Pre  =>
+          SA'First = 1
+          and then Rows'First = 1
+          and then SA'Last = Rows'Last
+          and then Rows'Last < BWT.Max_Length
+          and then From <= Lo
+          and then Lo in 1 .. Hi
+          and then Hi in SA'Range
+          and then Src in Ordered'Range
+          and then Ordered'Last < BWT.Max_Length
+          and then Src + (Hi - Lo) <= Ordered'Last
+          and then (for all R in 1 .. From - 1 =>
+                      SA (R)'Initialized and then SA (R) = Rows (R))
+          and then (for all R in From .. Lo - 1 => Rows (R) = 0)
+          and then (for all R in Lo .. Hi =>
+                      Rows (R) = Ordered (Src + (R - Lo))),
+        Post =>
+          (for all R in 1 .. Hi =>
+             SA (R)'Initialized and then SA (R) = Rows (R))
+      is
+      begin
+         SA (From .. Lo - 1) := [others => 0];
+         SA (Lo .. Hi) := Ordered (Src .. Src + (Hi - Lo));
+         pragma
+           Assert (for all R in Lo .. Hi => SA (R) = Ordered (Src + (R - Lo)));
+      end Copy_Slice;
+   begin
+      for C in 0 .. Tail'Last + 1 loop
+         pragma
+           Loop_Invariant
+             (Begin_Seed in 1 .. Ordered'Last + 1
+                and then Begin_Seed = LO.Cut (Text, First, C) + 1);
+         pragma
+           Loop_Invariant
+             (Fill = (if Begin_Seed = 1 then 1 else Map (Begin_Seed - 1) + 1));
+         pragma
+           Loop_Invariant
+             (for all R in 1 .. Fill - 1 =>
+                SA (R)'Initialized and then SA (R) = Rows (R));
+         exit when C > Tail'Last;
+         Next_Bucket (Text, 2, C + 1);
+         LO.Count_Letter (Text, Pos, C + 1);
+         declare
+            Count      : constant Natural :=
+              Hist (C) (False, True)
+              + Boolean'Pos (C = Symbol'Pos (T (First)));
+            First_Slot : constant Positive := Tail (C) - Count + 1;
+         begin
+            if Count > 0 then
+               LO.Slice
+                 (Text,
+                  Pos,
+                  Ordered,
+                  Map,
+                  Rows,
+                  C + 1,
+                  Begin_Seed,
+                  Fill,
+                  Count);
+               Copy_Slice (Fill, First_Slot, Tail (C), Begin_Seed);
+               Begin_Seed := Begin_Seed + Count;
+               Fill := Tail (C) + 1;
+            end if;
+         end;
+      end loop;
+      LO.Within_Cut (Text, Pos, Ordered, Tail'Last + 1);
+      pragma Assert (Text (Ordered (Ordered'Last)) <= Tail'Last + 1);
+      pragma Assert (LO.Cut (Text, First, Tail'Last + 1) = Ordered'Last);
+      pragma
+        Assert
+          (Begin_Seed = Ordered'Last + 1 and then Fill = Map (Map'Last) + 1);
+      pragma Assert (for all J in Map'Range => Map (J) < Fill);
+      pragma Assert (for all R in Fill .. T'Last => Rows (R) = 0);
+      SA (Fill .. T'Last) := [others => 0];
+      pragma
+        Assert
+          (for all R in SA'Range =>
+             SA (R)'Initialized and then SA (R) = Rows (R));
+      LO.Same_Seeds (Keys (T), Rows, SA);
+   end Reseed;
 end BWT_Induced.Suffixes.Fast.Classification;

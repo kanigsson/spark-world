@@ -114,30 +114,25 @@ the same build on public corpora, which `bench/fetch-corpora.sh` downloads
 into `obj/corpora` on first use. Never commit them. It takes several
 minutes at 4 MiB; `CORPORA_SIZES=1048576` is quicker.
 
-`BWT_Induced.Suffixes` shares the recursive integer sorter. `Marked` proves
-that a text beginning with a unique least marker forms one Lyndon factor
-and transfers its rotation order to finite suffix order. The public order
-compares bytes through the first document end, using the end position to
-break ties. `Suffixes.Kasai` proves the lower bound carried between PLCP
-iterations. Keep the suffix units in the full `prove-induced` target.
+The public suffix order compares bytes through the first document end,
+using the end position to break ties. `Suffixes.Kasai` proves the carried
+prefix lower bound and its exact value for consecutive predecessors. The
+earlier suffix constructor reduced finite sorting to a marked Lyndon
+factor and passed 27,090 checks with the core and induced projects.
 
-With the optimized suffix arrays, GNATprove FSF 16.1.0 discharged all 27,090
-checks across the core and induced projects, including all four public result
-contracts. The suffix oracle passed 61,244 native checks and 93 checks with
-executable contracts.
+The finite suffix sorter uses forward and backward induction queues.
+It handles bytes, 16-bit collection symbols and recursive integer names
+through the same generic. The classification records the LMS positions
+and the four counts per letter. The partial scans mark fragment classes
+in the sign of each position. Distinct names give the LMS order directly.
+Ties go through sparse prefix doubling or a recursive reduced-text sort.
 
-The bwt-suffix-fast branch is a performance prototype. Its finite suffix sorter
-uses separate forward and backward induction queues, then refines tied names
-by prefix doubling when many names are distinct. PLCP retains the original algorithm and LCP gathers eight rows per loop. The 27,090-check receipt above belongs to the previous
-sorter. The new sorter's direct correctness proof is in progress.
+The queue proof relates each physical insertion to its destination rank
+and the class of the last source written to that bucket. `Fast.Naming`
+relates these marks to both representations of the reduced alphabet.
+`Fast.Order.Reduce_Order` transfers reduced suffix order to LMS order.
+`Fast.Restore_Model` connects the final induced writes to the full suffix
+ranks. All witnesses and order comparisons used by these proofs are ghost.
 
-The finite sorter's proof is split across the byte, 16-bit and recursive
-integer instances. The classification pass records all LMS positions and
-the four counts per letter. `Fast.Order.Reduce_Order` proves the transfer
-from fragment names to complete suffix order. `Fast.Pairs.Sort` proves
-ordering, preservation of key-position pairs and termination for the sparse
-group sort. The sparse rank refinement, initial LMS placement and final
-forward and backward bucket passes have direct proofs. The remaining open
-obligations concern partial induction and LMS naming and reseeding. A proof
-of `Construct` alone uses the internal sorter's contract. Use the full
-`prove-induced` target for an end-to-end receipt.
+The full integration check for the finite sorter is in progress. `make prove-induced`
+covers the core, all induced units and all three finite-sorter instances.

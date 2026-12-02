@@ -1,3 +1,4 @@
+with BWT_Induced.Suffixes.Fast.Landmark_Order;
 with BWT_Induced.Suffixes.Fast.Finite;
 
 private generic
@@ -99,7 +100,7 @@ package BWT_Induced.Suffixes.Fast.Classification with SPARK_Mode is
                    Head (C) = Finite.Through (Keys (T), 1, C) + 1
                    and then Tail (C) = Finite.Through (Keys (T), 1, C + 1));
 
-   type Cursors is array (Natural range <>, Boolean range <>) of Integer;
+   subtype Cursors is Channel_Values;
 
    procedure Open_Queues
      (T                       : Symbols;
@@ -130,6 +131,12 @@ package BWT_Induced.Suffixes.Fast.Classification with SPARK_Mode is
        Write'Initialized
        and then End_At'Initialized
        and then Seed_End'Initialized
+       and then Left_Total
+                = Finite.Population
+                    (Keys (T), First + 1, Hist'Last + 1, Finite.Left)
+       and then Right_Total
+                = Finite.Population
+                    (Keys (T), First + 1, Hist'Last + 1, Finite.Right)
        and then Left_Total + Right_Total = T'Length - First
        and then Finite.Seeds (Keys (T), First + 1) <= Left_Total
        and then (for all C in Hist'Range =>
@@ -195,4 +202,26 @@ package BWT_Induced.Suffixes.Fast.Classification with SPARK_Mode is
                       R in SA'Range
                       and then SA (R)'Initialized
                       and then SA (R) = Pos (J)));
+   procedure Reseed
+     (T            : Symbols;
+      Pos, Ordered : Slots;
+      Hist         : Histogram;
+      Tail         : Bins;
+      SA           : out Slots)
+   with
+     Relaxed_Initialization => SA,
+     Pre                    =>
+       Hist'First = 0
+       and then Hist'Last in 0 .. BWT.Max_Length - 1
+       and then Admissible (T, Hist'Last + 1)
+       and then Tail'First = 0
+       and then Tail'Last = Hist'Last
+       and then SA'First = 1
+       and then SA'Last = T'Last
+       and then Landmark_Order.Sorted (Keys (T), Pos, Ordered)
+       and then Exact_Counts (Keys (T), Hist, Pos (1) + 1)
+       and then (for all C in Tail'Range =>
+                   Tail (C) = Finite.Through (Keys (T), 1, C + 1)),
+     Post                   =>
+       SA'Initialized and then Landmark_Order.O.Seeded (Keys (T), SA);
 end BWT_Induced.Suffixes.Fast.Classification;
