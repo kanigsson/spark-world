@@ -16,10 +16,14 @@ is
      (S : String; SA : Positions; Stops : Boundaries := No_Boundaries)
       return Lengths
    is
-      Rank   : constant Positions := BWT.Permutations.Inverse (SA)
+      Rank      : constant Positions := BWT.Permutations.Inverse (SA)
       with Ghost;
-      Result : Lengths (S'Range) := [others => 0];
-      H      : Natural := 0;
+      Result    : Lengths (S'Range) := [others => 0];
+      H         : Natural := 0;
+      Zero_Ends : constant Boolean :=
+        Stops'Length > 0
+        and then (for all I in S'Range =>
+                    Stops (I) = (S (I) = Character'Val (0)));
 
       function Predecessor (P : Positive) return Natural
       is (if Rank (P) = 1 then 0 else SA (Rank (P) - 1))
@@ -27,6 +31,63 @@ is
         Ghost,
         Pre =>
           P in Rank'Range and then SA'First = 1 and then Rank (P) in SA'Range;
+      procedure Extend (P, Q : Positive; H : in out Natural)
+      with
+        Inline,
+        Pre  =>
+          Supported (S, Stops)
+          and then P in S'Range
+          and then Q in S'Range
+          and then (if Zero_Ends
+                    then
+                      Stops'Length = S'Length
+                      and then (for all I in S'Range =>
+                                  Stops (I) = (S (I) = Character'Val (0))))
+          and then Common (S, Stops, P, Q, H),
+        Post =>
+          Common (S, Stops, P, Q, H)
+          and then H <= S'Last - Positive'Max (P, Q) + 1
+          and then not Common (S, Stops, P, Q, H + 1)
+      is
+         Limit : constant Natural := S'Last - Positive'Max (P, Q) + 1;
+      begin
+         if Stops'Length = 0 then
+            while H < Limit and then S (P + H) = S (Q + H) loop
+               pragma Loop_Invariant (Common (S, Stops, P, Q, H));
+               pragma Loop_Variant (Increases => H);
+               H := H + 1;
+            end loop;
+            pragma Assert (not Common (S, Stops, P, Q, H + 1));
+         elsif Zero_Ends then
+            --  Equal bytes reach a zero separator together.
+            while H < Limit
+              and then S (P + H) /= Character'Val (0)
+              and then S (P + H) = S (Q + H)
+            loop
+               pragma Loop_Invariant (Common (S, Stops, P, Q, H));
+               pragma Loop_Variant (Increases => H);
+               H := H + 1;
+            end loop;
+            pragma
+              Assert
+                (if H < Limit and then S (P + H) = Character'Val (0)
+                   then Is_Stop (Stops, P + H));
+            pragma Assert (not Common (S, Stops, P, Q, H + 1));
+         else
+            while H < Limit
+              and then S (P + H) = S (Q + H)
+              and then not Stops (P + H)
+              and then not Stops (Q + H)
+            loop
+               pragma Loop_Invariant (Common (S, Stops, P, Q, H));
+               pragma Loop_Variant (Increases => H);
+               H := H + 1;
+            end loop;
+            pragma Assert (not Common (S, Stops, P, Q, H + 1));
+         end if;
+         pragma Assert (Common (S, Stops, P, Q, H));
+         pragma Assert (not Common (S, Stops, P, Q, H + 1));
+      end Extend;
    begin
       --  Store each suffix's lexicographic predecessor (Phi) in the output.
       --  The text-order scan consumes each link before replacing it.
@@ -48,21 +109,9 @@ is
             H := 0;
          else
             declare
-               Q     : constant Positive := Result (P);
-               Limit : constant Natural := S'Last - Positive'Max (P, Q) + 1;
+               Q : constant Positive := Result (P);
             begin
-               while H < Limit
-                 and then S (P + H) = S (Q + H)
-                 and then (Stops'Length = 0
-                           or else (not Stops (P + H)
-                                    and then not Stops (Q + H)))
-               loop
-                  pragma Loop_Invariant (Common (S, Stops, P, Q, H));
-                  pragma Loop_Variant (Increases => H);
-                  H := H + 1;
-               end loop;
-               pragma Assert (Common (S, Stops, P, Q, H));
-               pragma Assert (not Common (S, Stops, P, Q, H + 1));
+               Extend (P, Q, H);
                if H > 1 then
                   Kasai.Symmetric (S, Stops, P, Q, H);
                   Kasai.Carry (S, Stops, SA, Rank, Q, P, H - 1);
