@@ -17,5 +17,4 @@ test: build
 
 .PHONY: bench
 bench: test
-	/usr/bin/time -f 'peak RSS %M KiB' ./bin/benchmark 200000 1
-	/usr/bin/time -f 'peak RSS %M KiB' ./bin/benchmark 200000 997
+	python3 tests/measure.py
