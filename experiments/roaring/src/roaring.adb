@@ -62,14 +62,14 @@ is
          end;
       end if;
    end Set;
-   function Next_Block (B : Bitmap; From : Position) return Position is
+   function Seek (B : Bitmap; From : Position) return Directory.Cursor is
       use Directory.Formal_Model;
       S : constant K.Sequence := Keys (B.Data)
       with Ghost;
       C : Directory.Cursor;
    begin
       if From = End_Key then
-         return End_Key;
+         return Directory.No_Element;
       end if;
       C := Directory.Ceiling (B.Data, From);
       if Directory.Has_Element (B.Data, C) then
@@ -86,12 +86,36 @@ is
               Assert
                 (for all J in From .. Key - 1 =>
                    (if Find (S, J) > 0 then Find (S, J) < Idx));
-            return Key;
+            return C;
          end;
       end if;
       pragma Assert (for all J in From .. Block_Key'Last => Find (S, J) = 0);
-      return End_Key;
-   end Next_Block;
+      return Directory.No_Element;
+   end Seek;
+
+   function Next_Block (B : Bitmap; From : Position) return Position
+   is (Key_Of (B, Seek (B, From)));
+
+   function Following
+     (B : Bitmap; C : Directory.Cursor) return Directory.Cursor
+   is
+      use Directory.Formal_Model;
+      S     : constant K.Sequence := Keys (B.Data)
+      with Ghost;
+      Index : constant Count_Type := P.Get (Positions (B.Data), C)
+      with Ghost;
+      Next  : constant Directory.Cursor := Directory.Next (B.Data, C);
+   begin
+      pragma
+        Assert
+          (for all J in Key_Of (B, C) + 1 .. Key_Of (B, Next) - 1 =>
+             (if Find (S, J) > 0 then Find (S, J) > Index));
+      pragma
+        Assert
+          (for all J in Key_Of (B, C) + 1 .. Key_Of (B, Next) - 1 =>
+             (if Find (S, J) > 0 then Find (S, J) <= Index));
+      return Next;
+   end Following;
 
    function Is_Empty (B : Bitmap) return Boolean is
       I : Position := 0;
@@ -124,8 +148,21 @@ is
    function Combine (Left, Right : Bitmap; Op : Operation) return Bitmap is
       Result : Bitmap;
       I      : Position := 0;
+      LC     : Directory.Cursor := Seek (Left, 0);
+      RC     : Directory.Cursor := Seek (Right, 0);
    begin
       while I < End_Key loop
+         pragma
+           Loop_Invariant
+             (Key_Of (Left, LC) >= I and then Key_Of (Right, RC) >= I);
+         pragma
+           Loop_Invariant
+             (for all J in I .. Key_Of (Left, LC) - 1 =>
+                Get (Left, J) = Empty_Block);
+         pragma
+           Loop_Invariant
+             (for all J in I .. Key_Of (Right, RC) - 1 =>
+                Get (Right, J) = Empty_Block);
          pragma Loop_Variant (Increases => I);
          pragma
            Loop_Invariant
@@ -139,14 +176,20 @@ is
                                   Get (Right, K) (S)))));
          declare
             K : constant Position :=
-              Position'Min (Next_Block (Left, I), Next_Block (Right, I));
+              Position'Min (Key_Of (Left, LC), Key_Of (Right, RC));
          begin
             if K = End_Key then
                I := End_Key;
             else
                declare
-                  L    : constant Block := Get (Left, K);
-                  R    : constant Block := Get (Right, K);
+                  L    : constant Block :=
+                    (if K = Key_Of (Left, LC)
+                     then Directory.Element (Left.Data, LC)
+                     else Empty_Block);
+                  R    : constant Block :=
+                    (if K = Key_Of (Right, RC)
+                     then Directory.Element (Right.Data, RC)
+                     else Empty_Block);
                   Bits : constant Block :=
                     (case Op is
                        when Union                => L or R,
@@ -154,8 +197,16 @@ is
                        when Difference           => L and not R,
                        when Symmetric_Difference => L xor R);
                begin
-                  Put (Result, K, Bits);
+                  if Bits /= Empty_Block then
+                     Put (Result, K, Bits);
+                  end if;
                end;
+               if Key_Of (Left, LC) = K then
+                  LC := Following (Left, LC);
+               end if;
+               if Key_Of (Right, RC) = K then
+                  RC := Following (Right, RC);
+               end if;
                I := K + 1;
             end if;
          end;

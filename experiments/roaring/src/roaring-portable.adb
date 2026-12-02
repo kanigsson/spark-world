@@ -102,14 +102,27 @@ is
      Subprogram_Variant => (Decreases => N);
 
    procedure Append_Low (R : in out Built; V : Half)
-     with Pre => R.Card < 65536 and then (if R.Card < 4096 then Ordered (R.Data, R.Card)
-       and then (for all I in 0 .. R.Card - 1 => U16 (R.Data, 2 * Offset (I)) < V)),
-       Post => R.Card = R.Card'Old + 1 and then (if R.Card <= 4096 then
-         Ordered (R.Data, R.Card) and then
-         (for all I in 0 .. R.Card - 1 => U16 (R.Data, 2 * Offset (I)) <= V) and then
-         (for all X in Half => Listed (R.Data, R.Card, X) =
-           (X = V or else Listed (R'Old.Data, R'Old.Card, X))) and then
-         (for all I in 2 * Offset (R.Card) .. 8191 => R.Data (I) = R'Old.Data (I)))
+   with
+     Pre  =>
+       R.Card < 65536
+       and then (if R.Card < 4096
+                 then
+                   Ordered (R.Data, R.Card)
+                   and then (for all I in 0 .. R.Card - 1 =>
+                               U16 (R.Data, 2 * Offset (I)) < V)),
+     Post =>
+       R.Card = R.Card'Old + 1
+       and then (if R.Card <= 4096
+                 then
+                   Ordered (R.Data, R.Card)
+                   and then (for all I in 0 .. R.Card - 1 =>
+                               U16 (R.Data, 2 * Offset (I)) <= V)
+                   and then (for all X in Half =>
+                               Listed (R.Data, R.Card, X)
+                               = (X = V
+                                  or else Listed (R'Old.Data, R'Old.Card, X)))
+                   and then (for all I in 2 * Offset (R.Card) .. 8191 =>
+                               R.Data (I) = R'Old.Data (I)))
    is
    begin
       if R.Card < 4096 then
@@ -640,23 +653,20 @@ is
       R     : Group_Bits := No_Bits;
       First : constant Block_Key := High * 256;
       Stop  : constant Position := First + 256;
-      I     : Position := First;
+      C     : Directory.Cursor := Seek (B, First);
+      I     : Position := Key_Of (B, C);
    begin
       while I < Stop loop
          pragma Loop_Variant (Increases => I);
-         pragma Loop_Invariant (I in First .. Stop);
+         pragma Loop_Invariant (I >= First and then I = Key_Of (B, C));
          pragma
            Loop_Invariant
              (for all J in Slot =>
                 R (J)
                 = (if First + J < I then Get (B, First + J) else Empty_Block));
-         declare
-            K : constant Position := Next_Block (B, I);
-         begin
-            exit when K >= Stop;
-            R (K - First) := Get (B, K);
-            I := K + 1;
-         end;
+         R (I - First) := Directory.Element (B.Data, C);
+         C := Following (B, C);
+         I := Key_Of (B, C);
       end loop;
       return R;
    end Gather;

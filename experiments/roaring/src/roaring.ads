@@ -64,6 +64,28 @@ private
    is (Get (B, Block_Key (V / 256)) (Slot (V mod 256)));
    End_Key     : constant := 2**24;
    subtype Position is Natural range 0 .. End_Key;
+   function Key_Of (B : Bitmap; C : Directory.Cursor) return Position
+   is (if Directory.Has_Element (B.Data, C)
+       then Directory.Key (B.Data, C)
+       else End_Key);
+
+   function Seek (B : Bitmap; From : Position) return Directory.Cursor
+   with
+     Post =>
+       Key_Of (B, Seek'Result) >= From
+       and then (for all J in From .. Key_Of (B, Seek'Result) - 1 =>
+                   Get (B, J) = Empty_Block);
+
+   function Following
+     (B : Bitmap; C : Directory.Cursor) return Directory.Cursor
+   with
+     Pre  => Key_Of (B, C) < End_Key,
+     Post =>
+       Key_Of (B, Following'Result) > Key_Of (B, C)
+       and then (for all J in
+                   Key_Of (B, C) + 1 .. Key_Of (B, Following'Result) - 1 =>
+                   Get (B, J) = Empty_Block);
+
    function Next_Block (B : Bitmap; From : Position) return Position
    with
      Post =>

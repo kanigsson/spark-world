@@ -11,8 +11,8 @@ procedure Benchmark is
    B, C : Bitmap;
    T    : Stopwatch := Started;
    OK   : Boolean;
-   function Item (I : Count) return Value is
-     (Value ((Long_Long_Integer (I) * Long_Long_Integer (Step)) mod 2**32));
+   function Item (I : Count) return Value
+   is (Value ((Long_Long_Integer (I) * Long_Long_Integer (Step)) mod 2**32));
    procedure Memory (Field : String) is
       F : Ada.Text_IO.File_Type;
    begin
@@ -51,7 +51,7 @@ begin
    end;
    declare
       Other : Bitmap;
-      Hits : Count := 0;
+      Hits  : Count := 0;
    begin
       T := Started;
       for I in 0 .. N - 1 loop
@@ -67,9 +67,13 @@ begin
       for Op in Operation loop
          T := Started;
          declare
-            Result : constant Bitmap := Combine (B, Other, Op);
-            Expected : constant Count := (case Op is when Union => N + N / 2,
-              when Symmetric_Difference => 2 * (N / 2), when others => (if Op = Difference then N / 2 else N - N / 2));
+            Result   : constant Bitmap := Combine (B, Other, Op);
+            Expected : constant Count :=
+              (case Op is
+                 when Union                => N + N / 2,
+                 when Symmetric_Difference => 2 * (N / 2),
+                 when others               =>
+                   (if Op = Difference then N / 2 else N - N / 2));
          begin
             Report (Op'Image, Elapsed (T));
             if Cardinality (Result) /= Expected then
