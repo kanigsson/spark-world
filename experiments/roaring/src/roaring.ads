@@ -1,3 +1,5 @@
+with SPARK.Big_Integers;
+with SPARK.Containers.Functional.Sets;
 with SPARK.Containers.Formal.Unbounded_Ordered_Maps;
 
 package Roaring with SPARK_Mode is
@@ -7,6 +9,14 @@ package Roaring with SPARK_Mode is
      Default_Initial_Condition => Is_Empty (Bitmap);
    function Is_Empty (B : Bitmap) return Boolean;
    function Contains (B : Bitmap; V : Value) return Boolean;
+
+   package Sets is new SPARK.Containers.Functional.Sets (Value);
+   function Model (B : Bitmap) return Sets.Set with Ghost,
+     Post => (for all V in Value => Sets.Contains (Model'Result, V) = Contains (B, V));
+   package Big is new SPARK.Big_Integers.Signed_Conversions (Count);
+   use type SPARK.Big_Integers.Big_Integer;
+   function Cardinality (B : Bitmap) return Count with
+     Post => Big.To_Big_Integer (Cardinality'Result) = Sets.Length (Model (B));
 
    procedure Set (B : in out Bitmap; V : Value; Present : Boolean := True)
      with Post => Contains (B, V) = Present and then

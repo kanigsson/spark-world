@@ -91,4 +91,57 @@ package body Roaring with SPARK_Mode is
       end loop;
       return Result;
    end Combine;
+   function Model (B : Bitmap) return Sets.Set is
+      S : Sets.Set := Sets.Empty_Set;
+   begin
+      for V in Value loop
+         pragma Loop_Invariant (for all X in Value =>
+           Sets.Contains (S, X) = (X < V and then Contains (B, X)));
+         if Contains (B, V) then
+            S := Sets.Add (S, V);
+         end if;
+      end loop;
+      return S;
+   end Model;
+
+   function Cardinality (B : Bitmap) return Count is
+      S : Sets.Set := Sets.Empty_Set with Ghost;
+      N : Count := 0;
+      I : Position := 0;
+   begin
+      while I < End_Key loop
+         pragma Loop_Variant (Increases => I);
+         pragma Loop_Invariant (N <= Count (I) * 256);
+         pragma Loop_Invariant (Sets.Length (S) = Big.To_Big_Integer (N));
+         pragma Loop_Invariant (for all X in Value => Sets.Contains (S, X) =
+           (X / 256 < Value (I) and then Contains (B, X)));
+         declare
+            K : constant Position := Next_Block (B, I);
+         begin
+            if K < End_Key then
+               declare
+                  Bits : constant Block := Get (B, K);
+               begin
+                  for J in Slot loop
+
+                        pragma Loop_Invariant (N <= Count (K) * 256 + Count (J));
+                        pragma Loop_Invariant (Sets.Length (S) = Big.To_Big_Integer (N));
+                        pragma Loop_Invariant (for all X in Value => Sets.Contains (S, X) =
+                          (X < Value (K) * 256 + Value (J) and then Contains (B, X)));
+                        if Bits (J) then
+                           S := Sets.Add (S, Value (K) * 256 + Value (J));
+                           N := N + 1;
+                        end if;
+                  end loop;
+               end;
+               I := K + 1;
+            else
+               I := End_Key;
+            end if;
+         end;
+      end loop;
+      pragma Assert (Sets."=" (S, Model (B)));
+      pragma Assert (Sets.Num_Overlaps (S, Model (B)) = Sets.Length (S));
+      return N;
+   end Cardinality;
 end Roaring;
