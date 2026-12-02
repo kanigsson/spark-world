@@ -8,7 +8,7 @@ with Roaring.Portable; use Roaring.Portable;
 procedure Benchmark is
    N    : constant Count := Count'Value (Argument (1));
    Step : constant Count := Count'Value (Argument (2));
-   B, C : Bitmap;
+   B    : Bitmap;
    T    : Stopwatch := Started;
    OK   : Boolean;
    function Item (I : Count) return Value
@@ -38,6 +38,7 @@ begin
    T := Started;
    declare
       D : constant Bytes := Encode (B);
+      C : Bitmap;
    begin
       Report ("encode", Elapsed (T));
       T := Started;

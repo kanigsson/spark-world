@@ -79,6 +79,19 @@ def run(library):
         a.write_bytes(data)
         check(maps[5])
 
+        # A run cookie can also describe a bitmap with no run containers.
+        a.write_bytes(struct.pack("<IBHH", 12347, 0, 0, 4095)
+                      + struct.pack("<4096H", *range(4096)))
+        check(maps[2])
+
+        # The format specification's worked example, independent of either writer.
+        a.write_bytes(bytes.fromhex("3b30010002 00000200 02006300 "
+                                    "05000a00e803 010000006300"))
+        expected_values = [5, 10, 1000, *range(131072, 131172)]
+        example = of(len(expected_values), (u32 * len(expected_values))(*expected_values))
+        check(example)
+        free(example)
+
         sample = wire(maps[1])
         bad = [sample[:i] for i in range(len(sample))] + [sample+b"x"]
         bad += [bytes.fromhex(h) for h in (
@@ -97,7 +110,7 @@ def run(library):
             assert subprocess.run(["bin/driver", a, out]).returncode == 1
     for m in maps:
         free(m)
-    print(f"{len(maps)*9+1} CRoaring comparisons and {len(bad)} malformed inputs passed")
+    print(f"{len(maps)*9+3} CRoaring comparisons and {len(bad)} malformed inputs passed")
 
 
 if __name__ == "__main__":

@@ -405,31 +405,50 @@ is
       Descs, Offsets, Payload_Start : Offset := 0;
    end record;
 
+   function Plain_Header (Data : Bytes) return Boolean
+   is (Data'Length >= 8
+       and then U32 (Data, 0) = 12346
+       and then U32 (Data, 4) <= 65536
+       and then 8 + 8 * U32 (Data, 4) <= Data'Length)
+   with Ghost;
+
+   function Run_Header_Size (N : Population) return Offset
+   is (4 + Offset ((N + 7) / 8) + Offset (N) * (if N < 4 then 4 else 8));
+
+   function Run_Header (Data : Bytes) return Boolean
+   is (Data'Length >= 4
+       and then U16 (Data, 0) = 12347
+       and then Run_Header_Size (U16 (Data, 2) + 1) <= Data'Length)
+   with Ghost;
+
    function Read_Header (Data : Bytes) return Header
    with
      Post =>
-       (if Read_Header'Result.Good
-        then
-          Read_Header'Result.Descs
-          = (if Read_Header'Result.Flags
-             then 4 + Offset ((Read_Header'Result.N + 7) / 8)
-             else 8)
-          and then Read_Header'Result.Offsets
-                   = Read_Header'Result.Descs
-                     + 4 * Offset (Read_Header'Result.N)
-          and then Read_Header'Result.Has_Offsets
-                   = (not Read_Header'Result.Flags
-                      or Read_Header'Result.N >= 4)
-          and then Read_Header'Result.Payload_Start
-                   = Read_Header'Result.Offsets
-                     + (if Read_Header'Result.Has_Offsets
-                        then 4 * Offset (Read_Header'Result.N)
-                        else 0)
-          and then Read_Header'Result.Payload_Start <= Data'Length)
-       and then (if Data'Length >= 8
-                   and then U32 (Data, 0) = 12346
-                   and then U32 (Data, 4) <= 65536
-                   and then 8 + 8 * U32 (Data, 4) <= Data'Length
+       Read_Header'Result.Good
+       = (Plain_Header (Data) or else Run_Header (Data))
+       and then (if Run_Header (Data)
+                 then
+                   Read_Header'Result.Flags
+                   and then Read_Header'Result.N = U16 (Data, 2) + 1)
+       and then (if Read_Header'Result.Good
+                 then
+                   Read_Header'Result.Descs
+                   = (if Read_Header'Result.Flags
+                      then 4 + Offset ((Read_Header'Result.N + 7) / 8)
+                      else 8)
+                   and then Read_Header'Result.Offsets
+                            = Read_Header'Result.Descs
+                              + 4 * Offset (Read_Header'Result.N)
+                   and then Read_Header'Result.Has_Offsets
+                            = (not Read_Header'Result.Flags
+                               or Read_Header'Result.N >= 4)
+                   and then Read_Header'Result.Payload_Start
+                            = Read_Header'Result.Offsets
+                              + (if Read_Header'Result.Has_Offsets
+                                 then 4 * Offset (Read_Header'Result.N)
+                                 else 0)
+                   and then Read_Header'Result.Payload_Start <= Data'Length)
+       and then (if Plain_Header (Data)
                  then
                    Read_Header'Result.Good
                    and then not Read_Header'Result.Flags
@@ -494,6 +513,27 @@ is
             then 2 + 4 * U16 (Data, D.Start)
             else 0));
 
+   -- At most three containers can have implied offsets. The first begins
+   -- immediately after the headers and the rest follow their predecessors.
+   function Implicit_Start (Data : Bytes; H : Header; I : Half) return Offset
+   with
+     Ghost,
+     Pre                => Accessible (Data, H, I) and then not H.Has_Offsets,
+     Post               =>
+       Implicit_Start'Result <= H.Payload_Start + Offset (I) * 262142,
+     Subprogram_Variant => (Decreases => I);
+   function Implicit_Start (Data : Bytes; H : Header; I : Half) return Offset
+   is (if I = 0
+       then H.Payload_Start
+       else
+         Implicit_Start (Data, H, I - 1)
+         + Offset
+             (Size_At
+                (Data,
+                 (Form_At (Data, H, I - 1),
+                  Implicit_Start (Data, H, I - 1),
+                  Card_At (Data, H, I - 1)))));
+
    function Frame (Data : Bytes; H : Header; I : Half) return Descriptor
    with
      Pre  => Accessible (Data, H, I),
@@ -503,7 +543,8 @@ is
        and then Frame'Result.Start <= 2**32 - 1
        and then (if H.Has_Offsets
                  then
-                   Frame'Result.Start = U32 (Data, H.Offsets + 4 * Offset (I)))
+                   Frame'Result.Start = U32 (Data, H.Offsets + 4 * Offset (I))
+                 else Frame'Result.Start = Implicit_Start (Data, H, I))
    is
       Start : Offset := H.Payload_Start;
    begin
@@ -512,6 +553,7 @@ is
       else
          -- Only the one-, two- and three-container run headers omit offsets.
          for J in 0 .. I - 1 loop
+            pragma Loop_Invariant (Start = Implicit_Start (Data, H, J));
             pragma
               Loop_Invariant (Start <= H.Payload_Start + Offset (J) * 262142);
             Start :=
