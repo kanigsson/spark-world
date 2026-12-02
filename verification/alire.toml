@@ -1,0 +1,6 @@
+name = "suffixes_verification"
+description = "Verification toolchain for suffixes"
+version = "0.1.0-dev"
+
+[[depends-on]]
+gnatprove = "=16.2.0"

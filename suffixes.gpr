@@ -1,0 +1,26 @@
+library project Suffixes is
+   for Languages use ("Ada");
+   for Source_Dirs use ("src", "src/core", "src/induced");
+   type Check_Mode is ("no", "yes");
+   Contracts : Check_Mode := external ("SUFFIXES_CONTRACTS", "no");
+   for Object_Dir use "obj/" & Contracts;
+   for Library_Dir use "lib/" & Contracts;
+   for Library_Name use "suffixes";
+   for Library_Kind use "static";
+
+   Common := ("-gnat2022", "-O2", "-gnatn");
+   case Contracts is
+      when "yes" => Common := Common & ("-gnata");
+      when "no"  => null;
+   end case;
+   Sort_Options := Common & ("-O3", "-funroll-loops");
+   package Compiler is
+      for Default_Switches ("Ada") use Common;
+      for Switches ("bwt_induced-suffixes-fast.adb") use Sort_Options;
+      for Switches ("bwt_induced-suffixes-fast-pairs.adb") use Sort_Options;
+      for Switches ("bwt_induced-suffixes-fast-rounds.adb") use Sort_Options;
+   end Compiler;
+   package Prove is
+      for Proof_Switches ("Ada") use ("--checks-as-errors=on");
+   end Prove;
+end Suffixes;
