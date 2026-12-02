@@ -13,6 +13,14 @@ package Roaring with SPARK_Mode is
        (for all X in Value =>
           (if X /= V then Contains (B, X) = Contains (B'Old, X)));
 
+   type Operation is (Union, Intersection, Difference, Symmetric_Difference);
+   function Apply (Op : Operation; L, R : Boolean) return Boolean is
+     (case Op is when Union => L or R, when Intersection => L and R,
+      when Difference => L and not R, when Symmetric_Difference => L xor R);
+   function Combine (Left, Right : Bitmap; Op : Operation) return Bitmap
+     with Post => (for all V in Value => Contains (Combine'Result, V) =
+       Apply (Op, Contains (Left, V), Contains (Right, V)));
+
 private
    subtype Block_Key is Natural range 0 .. 2**24 - 1;
    subtype Slot is Natural range 0 .. 255;
@@ -29,4 +37,12 @@ private
    function Contains (B : Bitmap; V : Value) return Boolean is
      (Get (B, Block_Key (V / 256)) (Slot (V mod 256)));
    function Is_Empty (B : Bitmap) return Boolean is (Directory.Is_Empty (B.Data));
+   End_Key : constant := 2**24;
+   subtype Position is Natural range 0 .. End_Key;
+   function Next_Block (B : Bitmap; From : Position) return Position
+     with Post => Next_Block'Result >= From and then
+       (for all J in From .. Next_Block'Result - 1 => Get (B, J) = Empty_Block);
+   procedure Put (B : in out Bitmap; K : Block_Key; Bits : Block)
+     with Post => Get (B, K) = Bits and then
+       (for all J in Block_Key => (if J /= K then Get (B, J) = Get (B'Old, J)));
 end Roaring;

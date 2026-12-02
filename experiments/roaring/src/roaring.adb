@@ -18,8 +18,6 @@ package body Roaring with SPARK_Mode is
    end Capacity;
 
    procedure Put (B : in out Bitmap; K : Block_Key; Bits : Block)
-     with Post => Get (B, K) = Bits and then
-       (for all J in Block_Key => (if J /= K then Get (B, J) = Get (B'Old, J)))
    is
    begin
       if Bits = Empty_Block then
@@ -37,4 +35,60 @@ package body Roaring with SPARK_Mode is
       Bits (Slot (V mod 256)) := Present;
       Put (B, K, Bits);
    end Set;
+   function Next_Block (B : Bitmap; From : Position) return Position is
+      use Directory.Formal_Model;
+      S : constant K.Sequence := Keys (B.Data) with Ghost;
+      C : Directory.Cursor;
+   begin
+      if From = End_Key then
+         return End_Key;
+      end if;
+      C := Directory.Ceiling (B.Data, From);
+      if Directory.Has_Element (B.Data, C) then
+         declare
+            Key : constant Block_Key := Directory.Key (B.Data, C);
+            Idx : constant Count_Type := P.Get (Positions (B.Data), C) with Ghost;
+         begin
+            pragma Assert (for all J in From .. Key - 1 =>
+              (if Find (S, J) > 0 then Find (S, J) >= Idx));
+            pragma Assert (for all J in From .. Key - 1 =>
+              (if Find (S, J) > 0 then Find (S, J) < Idx));
+            return Key;
+         end;
+      end if;
+      pragma Assert (for all J in From .. Block_Key'Last => Find (S, J) = 0);
+      return End_Key;
+   end Next_Block;
+
+   function Combine (Left, Right : Bitmap; Op : Operation) return Bitmap is
+      Result : Bitmap;
+      I : Position := 0;
+   begin
+      while I < End_Key loop
+         pragma Loop_Variant (Increases => I);
+         pragma Loop_Invariant (for all K in Block_Key =>
+            (for all S in Slot => Get (Result, K) (S) =
+               (K < I and then Apply (Op, Get (Left, K) (S), Get (Right, K) (S)))));
+         declare
+            K : constant Position := Position'Min
+              (Next_Block (Left, I), Next_Block (Right, I));
+         begin
+            if K = End_Key then
+               I := End_Key;
+            else
+               declare
+                  L : constant Block := Get (Left, K);
+                  R : constant Block := Get (Right, K);
+                  Bits : constant Block := (case Op is when Union => L or R,
+                    when Intersection => L and R, when Difference => L and not R,
+                    when Symmetric_Difference => L xor R);
+               begin
+                  Put (Result, K, Bits);
+               end;
+               I := K + 1;
+            end if;
+         end;
+      end loop;
+      return Result;
+   end Combine;
 end Roaring;
