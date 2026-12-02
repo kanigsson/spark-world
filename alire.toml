@@ -4,7 +4,7 @@ version = "0.1.0-dev"
 authors = ["Johannes Kanig"]
 maintainers = ["Johannes Kanig <johannes.kanig@gmail.com>"]
 maintainers-logins = ["kanigsson"]
-licenses = "Apache-2.0 WITH LLVM-exception AND MIT"
+licenses = "MIT"
 tags = ["spark", "suffix-array", "bwt", "compression", "text"]
 project-files = ["suffixes.gpr"]
 

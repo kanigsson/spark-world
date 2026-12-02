@@ -54,6 +54,6 @@ zero unproved or justified checks. Set `JOBS` to control proof parallelism
 
 ## License
 
-Apache License 2.0 with LLVM exceptions, as used by SPARKlib. The adapted
-induced-sorting code also carries its upstream MIT notice.
-See [LICENSE](LICENSE) and [the upstream notice](src/induced/LICENSE.bbwt).
+Suffixes is distributed under the [MIT License](LICENSE). The induced BWT
+encoder includes code adapted from Marcin Piątkowski’s `bbwt` implementation.
+See its [copyright and permission notice](src/induced/LICENSE.bbwt).
