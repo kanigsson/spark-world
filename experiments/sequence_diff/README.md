@@ -1,70 +1,145 @@
 # Generic sequence comparison in SPARK
 
-Instantiate `Sequence_Diffs` with a definite element type and an element value
-for initializing spare script slots. Matching uses Ada equality. No ordering,
-hash, or numeric encoding is required. The character proof instance and the
-natural line-ID instance in [spark_diff](../../apps/spark_diff/) both exercise
-the same generic body.
+Instantiate `Sequence_Comparisons` once for a definite element type. Matching uses
+element equality, which must be an equivalence relation. Provide a value for
+unused buffer slots and a deterministic hash consistent with equality. The value is also a legal input symbol, and the
+hash may collide. Clients that need only distances or exact scripts can
+instantiate the individual packages without supplying a hash.
 
-`Diff` is budgeted Myers. It writes a complete script into a caller-owned
-buffer and returns the used length. `Apply` reconstructs the target.
-`Minimal` certifies shortestness against every valid competitor. The
-[certificate argument](../../apps/spark_diff/docs/minimality.md) describes
-the bounded search and fallback.
+```ada
+function Hash (C : Character) return Natural is (Character'Pos (C));
+package D is new Sequence_Comparisons (Character, ' ', Hash);
 
-Run `make build`, `make test`, and `make prove` from this directory. The proof
-target analyzes the concrete character instance with arbitrary sequence values
-and lengths satisfying the API preconditions.
+A : constant D.Edits.Sequence := "kitten";
+B : constant D.Edits.Sequence := "sitting";
+S : D.Edits.Script (1 .. A'Length + B'Length);
+Last : Natural;
+--  In the executable part
+D.Shortest.Myers (A, B, S, Last);
+--  D.Edits.Apply (S (1 .. Last), A) = B. Edit_Cost is 5.
+--  D.Distances.Ukkonen (A, B, 3) = 3.
+```
 
-`Sequence_Diffs.Distances` accepts slices with arbitrary positive lower
-bounds. `Reference` computes the edit-graph recurrence for unit-cost
-Levenshtein or insertion/deletion distance. `Ukkonen` returns the exact
-Levenshtein distance through the given threshold and returns threshold + 1
-above it. The lower bound from the difference in prefix lengths allows the
-banded implementation to discard all other diagonals. It updates one band in
-place, with at most `2 * Limit + 1` cells. A length difference above the
-threshold returns before allocating the band. See [Ukkonen's paper](https://www.cs.helsinki.fi/u/ukkonen/InfCont85.PDF).
+| Entry point | Result and guarantee |
+|---|---|
+| `Shortest.Myers` | A replayable script with the minimum number of insertions and deletions. |
+| `LCS.Hirschberg` | Increasing pairs of equal elements, as long as any common subsequence. |
+| `Readable.Diff`, `Anchors.Patience` | A replayable script retaining a longest ordered chain of mutually unique anchors in each untrimmed region. |
+| `Readable.Diff`, `Anchors.Histogram` | A replayable script anchored on a longest matching run through the selected rare element. |
+| `Bit_Vectors.Compile`, `Distance` | A reusable multiword pattern and its exact unit-cost Levenshtein distance to each target. |
+| `Distances.Ukkonen` | The exact Levenshtein distance through the given limit, or `Limit + 1` above it. |
+| `Alignments.Align`, `Needleman_Wunsch` | A maximum-scoring global path between the full input endpoints. |
+| `Alignments.Align`, `Smith_Waterman` | A maximum-scoring local path over all starts and ends, including the empty alignment. |
 
-Run `make differential PYTHON=/path/to/python` with RapidFuzz installed to
-compare against its Indel and Levenshtein implementations.
+`Distances.Reference` computes either edit metric from the grid recurrence
+using one score row. A substitution costs one in Levenshtein and two in
+insertion/deletion distance. The alignment methods take signed match and
+mismatch scores and a nonnegative linear gap penalty. They return a score,
+start, finish and the forward moves in `Path (Item.First .. Path'Last)`.
 
-`Distances.Subsequences.Hirschberg` returns the pairs of one-based offsets
-forming a longest common subsequence. Each recursive call bisects the source.
-A rolling row of costs carries the column where the chosen optimal path
-crossed the middle row. Reconstruction releases that row before recursing on
-the two rectangles. Its working storage is linear in the target length plus
-the logarithmic recursion stack. The postcondition checks both inputs at each
-returned pair. `Lemma_Length_Bound` applies to an arbitrary common subsequence
-and proves that its length cannot exceed the returned length.
+Script and readable-map inputs start at 1. Distance, LCS and alignment inputs
+may have arbitrary positive lower bounds. Matched pairs are one-based offsets
+within each input. Alignment endpoints count consumed elements, starting at
+zero. Each input length is bounded by `Edits.Max_Length` (`Natural'Last / 4`).
+For scripts and alignment paths supply a buffer of length `A'Length + B'Length`.
+For Hirschberg supply `min (A'Length, B'Length)` pair slots. Caller-provided
+buffers start at 1. Scratch arrays and recursive calls also need runtime
+storage, especially on dissimilar inputs.
 
-`Alignments.Align` implements Needleman–Wunsch and Smith–Waterman with
-configurable match and mismatch scores and a nonnegative linear gap penalty.
-It returns the score, both endpoints and the forward move sequence in the
-used suffix of the output buffer. The `Follows` predicate replays every move,
-including its weight. The global result maximizes score between the two full
-input endpoints. The local result attains the maximum over all grid endpoints
-and permits an empty alignment. The production implementation retains one
-score row and a two-bit predecessor per cell for traceback.
+## Algorithms and proofs
 
-`make differential` also needs Biopython for the alignment score oracle.
-`make bench` runs native comparisons on Linux, reports input construction
-and comparison time separately and reads each process's peak resident memory.
+* **Exact Myers** tracks the furthest matching run after each pair of deletion
+  and insertion counts. A rolling frontier discovers the optimum depth. A
+  second pass records the predecessor rectangle for traceback. For a result
+  with P deletions and Q insertions, traceback uses (P + 1)(Q + 1) entries.
+  A ghost LCS witnesses that the search reaches the target by the grid minimum.
+  `Lemma_Script_Bound` compares the optimum with any replayable script.
+  `Shortest.Optimal_Matches` lets callers cap traceback depth and use
+  Hirschberg beyond it. The separate legacy `Edits.Diff` accepts a bounded
+  workspace and returns a conditional minimality certificate. The CLI uses
+  exact Myers for `--minimal`. [spark_diff](../../apps/spark_diff/)
+* **Hirschberg** bisects the source and carries the column at which an optimal
+  path crossed the middle row. It releases the row before recursively
+  reconstructing the two rectangles. Time is quadratic in the two lengths,
+  with one row linear in target length and a logarithmic recursion stack.
+  `Lemma_Length_Bound` accepts an arbitrary competing common subsequence.
+* **Patience and Histogram** first keep the maximal common prefix and remaining
+  common suffix, then recurse between anchors. Patience classifies equal elements,
+  finds pairs unique on both sides, and selects a longest increasing chain with
+  binary searches. Its pile numbers bound the length of every competing chain.
+  Histogram selects the earliest target position with the lowest positive
+  source frequency, up to 64. It chooses a longest contiguous match through
+  that target position across all matching source positions. On equal spans
+  it prefers the last source occurrence if that occurrence attains the
+  maximum, otherwise the first maximum. Anchorless gaps use an optimal script
+  with a 64-edit Myers search budget and linear-space fallback. Both modes
+  expose their keeps through `Readable.Match` and `Chosen_Matches`. Exact
+  hunk placement can differ from Git. [Git Patience](https://github.com/git/git/blob/master/xdiff/xpatience.c) · [Git Histogram](https://github.com/git/git/blob/master/xdiff/xhistogram.c)
+* **Myers bit vectors** propagate horizontal score differences across 64-bit
+  blocks. A per-block dictionary supports arbitrary alphabets with at most
+  64 equality comparisons per lookup. The proof relates the individual bits,
+  carries and final partial word to the scalar Levenshtein recurrence.
+  [Myers, 1999](https://doi.org/10.1145/316542.316550)
+* **Ukkonen** updates one band of at most `2 * Limit + 1` cells in place.
+  The difference in prefix lengths lower-bounds every path outside the band.
+  A length difference above the limit returns before allocating the band.
+  A row with no surviving cell rules out every continuation and ends the search.
+  [Ukkonen, 1985](https://www.cs.helsinki.fi/u/ukkonen/InfCont85.PDF)
+* **Needleman–Wunsch and Smith–Waterman** retain one score row and a two-bit
+  predecessor per cell. The ghost recurrence specifies optimal endpoint
+  scores. `Follows` checks the returned forward path and its exact weight.
+  The local result also bounds the score at every grid endpoint.
 
-`Distances.Shortest_Scripts.Myers` always produces a shortest insertion/deletion
-script. At depth D, its rolling frontier records the greatest number of keeps H
-after P deletions and Q insertions, where P + Q = D. A path then ends at
-(P + H, Q + H). Matching runs extend the better predecessor. When both input
-ends are covered, a second pass saves just the predecessor rectangle needed
-for traceback. A ghost longest common subsequence witnesses that the search
-must arrive by the optimum depth. The traceback supplies actual increasing
-matches and the script's cost equals the independent grid optimum. Hirschberg
-runs only in the proof of this search bound. For input lengths N and M,
-the rolling frontier and output use O(N + M) space, while the traceback
-rectangle uses (P + 1)(Q + 1) entries.
+## Reproduce
 
-`Distances.Bit_Vectors.Compile` prepares a reusable pattern, grouping equal
-elements within each 64-position block. `Distance` propagates horizontal
-score changes across blocks, including a partially occupied final word.
-The proof connects each bit of both output difference vectors to the scalar
-Levenshtein recurrence. The block dictionaries use equality and support
-arbitrary alphabets. Each dictionary lookup compares at most 64 keys.
+```sh
+make build
+make test
+make test-contracts
+make prove
+make differential PYTHON=/path/to/python
+make bench
+make bench-oracles PYTHON=/path/to/python
+```
+
+The proof target analyzes the SPARK-enabled character instantiations on
+arbitrary inputs satisfying their contracts. The application additionally
+proves the exact and budgeted script engines for natural line IDs. The native
+smoke test instantiates the facade with a record type and a colliding hash.
+The differential target requires RapidFuzz, Biopython and Git. The Linux
+benchmark reports input construction, pattern compilation, comparison time,
+input throughput, and per-process high-water resident memory separately.
+
+## Measurements
+
+These are release medians for two 1,536-element inputs on a Ryzen 9 3950X
+with GNAT FSF 16.1. The near input repeats seven symbols and substitutes every
+53rd symbol. The reversed input uses an 83-symbol alphabet. Each measurement
+uses five processes with twelve comparisons per process. Peak RSS includes
+the Ada process and the output. Ukkonen uses a cutoff of 28 in both cases.
+
+| Method | Near, ms | Reversed, ms | Near peak, KiB | Reversed peak, KiB |
+|---|---:|---:|---:|---:|
+| Exact Myers | 0.0378 | 30.5447 | 2096 | 10440 |
+| Hirschberg | 10.3347 | 9.3848 | 2076 | 2076 |
+| Patience | 0.0751 | 9.4836 | 2240 | 2280 |
+| Histogram | 0.0712 | 0.2365 | 2176 | 2172 |
+| Scalar Levenshtein | 8.4735 | 8.5515 | 2072 | 2044 |
+| Myers bit vectors | 0.3438 | 0.6245 | 2116 | 2084 |
+| Ukkonen | 0.2894 | 0.0045 | 2064 | 2052 |
+| Needleman–Wunsch | 16.6550 | 15.3627 | 2712 | 2644 |
+| Smith–Waterman | 16.8675 | 15.7540 | 2656 | 2692 |
+
+Constructing both sequences took 0.0027–0.0033 ms. Compiling the reusable
+bit pattern took a further 0.0212 ms on the near input and 0.0579 ms on the
+reversed input. Exact Myers processed 40.6 million paired input positions
+per second on the near case and 0.050 million on the reversed case. The
+benchmark also prints throughput for the other methods and for size 256.
+
+Two optimizations depend strongly on the workload. Trying a short Myers
+search before Hirschberg brought the near-case readable methods below
+0.08 ms from about 9.3 ms. Stopping Ukkonen at its first exhausted row cut
+the reversed-case comparison from 0.272 ms to 0.0045 ms. Tracking that row
+cost about 0.02 ms on the near input. Packed alignment traceback brought
+peak RSS at this size from about 20 MiB to 2.6 MiB, with extra time for
+packing and replay.
