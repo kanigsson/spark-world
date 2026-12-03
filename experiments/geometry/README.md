@@ -79,6 +79,7 @@ contains no canonical face. Its row and column mapping has a proved inverse.
 The streaming routine visits directed edges in input order. An in-circle
 comparison eliminates one of two competing anchors for a given edge. Two
 sites inside the diameter disk on opposite sides rule out the entire edge.
+Nearest sites in adjacent octants supply inexpensive early witnesses.
 The scan uses constant working space and O(n³) worst-case time over a mesh.
 `Reference_Opposite` enumerates every anchor against every site, giving an
 O(n⁴) reference mesh. The external tests compare unique triangulations with
@@ -93,7 +94,9 @@ input grid points in increasing lexicographic order.
 `Geometry.Delaunay.Triangulate` materializes the cursor's complete face
 sequence. Its postcondition requires a legal face at every position, strict
 advance, and an empty interval at every gap and after the last face. The
-collector grows chunks geometrically and never rescans a face for sizing.
+collector grows chunks geometrically and reuses directional witnesses across
+faces in a row. `Reference_Triangulate` produces the same ordered mesh by
+exhaustive face testing.
 
 ```ada
 declare

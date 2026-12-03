@@ -482,38 +482,67 @@ is
       return False;
    end Neighbors_Block;
 
-   function Next (P : Point_Array; After : Edge_Number := 0) return Cursor is
-      E      : Edge_Number := After;
-      B, C   : Positive;
-      Cached : Natural := 0;
-      H      : Neighbors := [others => 0];
+   type Search_Cache is record
+      Row   : Natural := 0;
+      Hints : Neighbors := [others => 0];
+   end record;
+   type Search_Step is record
+      Item  : Cursor;
+      Cache : Search_Cache;
+   end record;
+   function Advance
+     (P          : Point_Array;
+      After      : Edge_Number;
+      Exhaustive : Boolean;
+      Previous   : Search_Cache) return Search_Step
+   with
+     Pre  =>
+       After <= Edge_Count (P)
+       and then (for all J of Previous.Hints => J = 0 or else J in P'Range),
+     Post =>
+       Is_Next (P, After, Advance'Result.Item)
+       and then (for all J of Advance'Result.Cache.Hints =>
+                   J = 0 or else J in P'Range)
+   is
+      E     : Edge_Number := After;
+      B, C  : Positive;
+      Cache : Search_Cache := Previous;
    begin
       while E < Edge_Count (P) loop
          pragma Loop_Invariant (E in After .. Edge_Count (P));
          pragma Loop_Invariant (Skipped (P, After, E));
-         pragma Loop_Invariant (for all J of H => J = 0 or else J in P'Range);
+         pragma
+           Loop_Invariant
+             (for all J of Cache.Hints => J = 0 or else J in P'Range);
          pragma Loop_Variant (Increases => E);
          E := E + 1;
          B := Row (P, E);
          C := Column (P, E);
          pragma Assert (Number (P, B, C) = E);
-         if B /= Cached then
-            Find_Neighbors (P, P (B), H);
-            Cached := B;
+         if not Exhaustive and then B /= Cache.Row then
+            Find_Neighbors (P, P (B), Cache.Hints);
+            Cache.Row := B;
          end if;
-         if not Neighbors_Block (P, B, C, H) then
+         if Exhaustive or else not Neighbors_Block (P, B, C, Cache.Hints) then
             declare
-               A : constant Natural := Opposite (P, B, C);
+               A : constant Natural :=
+                 (if Exhaustive
+                  then Reference_Opposite (P, B, C)
+                  else Opposite (P, B, C));
             begin
                if A /= 0 then
-                  return (True, (A, B, C), E);
+                  return ((True, (A, B, C), E), Cache);
                end if;
                Vacant (P, B, C);
             end;
          end if;
       end loop;
-      return (Found => False);
-   end Next;
+      return ((Found => False), Cache);
+   end Advance;
+
+   function Next (P : Point_Array; After : Edge_Number := 0) return Cursor
+   is (Advance (P, After, False, (others => <>)).Item);
+
    procedure Join_Prefixes
      (P                : Point_Array;
       After, E         : Edge_Number;
@@ -589,7 +618,8 @@ is
    end Join_Prefixes;
 
    function Collect
-     (P : Point_Array; After, Capacity : Edge_Number) return Triangle_Array
+     (P : Point_Array; After, Capacity : Edge_Number; Exhaustive : Boolean)
+      return Triangle_Array
    with
      Pre                =>
        After <= Edge_Count (P)
@@ -604,17 +634,23 @@ is
       pragma
         Annotate
           (GNATprove, Unhide_Info, "Expression_Function_Body", Model.Follows);
+      Cache : Search_Cache;
       Chunk : Triangle_Array (1 .. Capacity) := [others => (1, 1, 1)];
       E     : Edge_Number := After;
    begin
       for I in Chunk'Range loop
+         pragma
+           Loop_Invariant
+             (for all J of Cache.Hints => J = 0 or else J in P'Range);
          pragma Loop_Invariant (E in After + (I - 1) .. Edge_Count (P));
          pragma Loop_Invariant (Model.Prefix (P, After, Chunk (1 .. I - 1)));
          pragma
            Loop_Invariant (E = Model.End_Edge (P, After, Chunk (1 .. I - 1)));
          declare
-            Item : constant Cursor := Next (P, E);
+            Step : constant Search_Step := Advance (P, E, Exhaustive, Cache);
+            Item : Cursor renames Step.Item;
          begin
+            Cache := Step.Cache;
             if not Item.Found then
                return Chunk (1 .. I - 1);
             end if;
@@ -632,7 +668,8 @@ is
          Next_Size : constant Edge_Number :=
            Edge_Number'Min
              (Space, 2 * Edge_Number'Min (Capacity, Edge_Number'Last / 2));
-         Tail      : constant Triangle_Array := Collect (P, E, Next_Size);
+         Tail      : constant Triangle_Array :=
+           Collect (P, E, Next_Size, Exhaustive);
          Both      : constant Triangle_Array := Chunk & Tail;
       begin
          Join_Prefixes (P, After, E, Chunk, Tail, Both);
@@ -643,5 +680,7 @@ is
       end;
    end Collect;
    function Triangulate (P : Point_Array) return Triangle_Array
-   is (Collect (P, 0, Edge_Number'Min (32, Edge_Count (P))));
+   is (Collect (P, 0, Edge_Number'Min (32, Edge_Count (P)), False));
+   function Reference_Triangulate (P : Point_Array) return Triangle_Array
+   is (Collect (P, 0, Edge_Number'Min (32, Edge_Count (P)), True));
 end Geometry.Delaunay;

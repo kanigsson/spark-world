@@ -20,39 +20,24 @@ begin
          declare
             Mesh : constant Triangle_Array := Triangulate (P);
          begin
+            if Mesh /= Reference_Triangulate (P) then
+               raise Program_Error;
+            end if;
             Item := Next (P);
             for F of Mesh loop
                if not Item.Found or else F /= Item.Face then
                   raise Program_Error;
                end if;
+               Put
+                 (Natural'Image (F.A - P'First)
+                  & Natural'Image (F.B - P'First)
+                  & Natural'Image (F.C - P'First));
                Item := Next (P, Item.Edge);
             end loop;
             if Item.Found then
                raise Program_Error;
             end if;
          end;
-         Item := Next (P);
-         for B in P'Range loop
-            for C in P'Range loop
-               declare
-                  A : constant Natural := Reference_Opposite (P, B, C);
-               begin
-                  if A /= 0 then
-                     if not Item.Found or else Item.Face /= (A, B, C) then
-                        raise Program_Error;
-                     end if;
-                     Put
-                       (Natural'Image (A - P'First)
-                        & Natural'Image (B - P'First)
-                        & Natural'Image (C - P'First));
-                     Item := Next (P, Item.Edge);
-                  end if;
-               end;
-            end loop;
-         end loop;
-         if Item.Found then
-            raise Program_Error;
-         end if;
          New_Line;
       end;
       Skip_Line;

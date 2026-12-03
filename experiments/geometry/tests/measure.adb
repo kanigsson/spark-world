@@ -66,13 +66,7 @@ begin
          elsif Mode = "triangulate" then
             Sum := Sum + Wide (Triangulate (P)'Length);
          elsif Mode = "mesh_ref" then
-            for B in P'Range loop
-               for C in P'Range loop
-                  if Reference_Opposite (P, B, C) /= 0 then
-                     Sum := Sum + 1;
-                  end if;
-               end loop;
-            end loop;
+            Sum := Sum + Wide (Reference_Triangulate (P)'Length);
          elsif Mode = "hull" then
             declare
                H : constant Boundary := Convex_Hull (P);

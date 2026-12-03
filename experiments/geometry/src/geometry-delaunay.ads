@@ -10,7 +10,7 @@ is
    with Pre => I in P'Range;
 
    --  A is the lexicographically smallest site of an empty circle.
-   --  Collinear boundary sites of the lifted face give a fan rooted at A.
+   --  Cocircular sites form a convex polygon triangulated by a fan from A.
    function Allows (A, B, C, Q : Point) return Boolean
    is (case In_Circle (B, C, A, Q) is
          when Negative      => True,
@@ -97,24 +97,26 @@ is
       end case;
    end record;
 
+   function Is_Next
+     (P : Point_Array; After : Edge_Number; Item : Cursor) return Boolean
+   is ((if Item.Found
+        then
+          Is_Face (P, Item.Face)
+          and then Item.Edge = Number (P, Item.Face.B, Item.Face.C)
+          and then After < Item.Edge)
+       and then Skipped
+                  (P,
+                   After,
+                   (if Item.Found then Item.Edge - 1 else Edge_Count (P))))
+   with Ghost, Pre => After <= Edge_Count (P);
+
    --  Start with After = 0. Resume at the returned Edge. Exhaustion proves
    --  that there are no remaining triangles, including on degenerate inputs.
    function Next (P : Point_Array; After : Edge_Number := 0) return Cursor
    with
      Pre  => After <= Edge_Count (P),
-     Post =>
-       (if Next'Result.Found
-        then
-          Is_Face (P, Next'Result.Face)
-          and then Next'Result.Edge
-                   = Number (P, Next'Result.Face.B, Next'Result.Face.C)
-          and then After < Next'Result.Edge)
-       and then Skipped
-                  (P,
-                   After,
-                   (if Next'Result.Found
-                    then Next'Result.Edge - 1
-                    else Edge_Count (P)));
+     Post => Is_Next (P, After, Next'Result);
+
    type Triangle_Array is array (Edge_Number range <>) of Triangle;
 
    package Model
@@ -154,4 +156,6 @@ is
 
    function Triangulate (P : Point_Array) return Triangle_Array
    with Post => Model.Complete (P, 0, Triangulate'Result);
+   function Reference_Triangulate (P : Point_Array) return Triangle_Array
+   with Post => Model.Complete (P, 0, Reference_Triangulate'Result);
 end Geometry.Delaunay;
