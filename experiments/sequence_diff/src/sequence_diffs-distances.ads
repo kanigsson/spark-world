@@ -11,27 +11,36 @@ package Sequence_Diffs.Distances with SPARK_Mode, Pure is
 
    --  A grid path ends with a deletion, insertion or aligned pair. Under
    --  Insert_Delete a mismatching aligned pair abbreviates two edits.
-   function Optimum
-     (A, B : Sequence; I, J : Count; Metric : Edit_Metric) return Natural
-   is (if I = 0
-       then J
-       elsif J = 0
-       then I
+   function Cost_Between
+     (A, B : Sequence; X, Y, I, J : Count; Metric : Edit_Metric) return Natural
+   is (if I = X
+       then J - Y
+       elsif J = Y
+       then I - X
        else
          Natural'Min
            (1
             + Natural'Min
-                (Optimum (A, B, I - 1, J, Metric),
-                 Optimum (A, B, I, J - 1, Metric)),
+                (Cost_Between (A, B, X, Y, I - 1, J, Metric),
+                 Cost_Between (A, B, X, Y, I, J - 1, Metric)),
             Diagonal_Cost
               (A (A'First + (I - 1)), B (B'First + (J - 1)), Metric)
-            + Optimum (A, B, I - 1, J - 1, Metric)))
+            + Cost_Between (A, B, X, Y, I - 1, J - 1, Metric)))
    with
      Ghost,
      Pre                =>
-       In_Range (A, B) and then I <= A'Length and then J <= B'Length,
-     Post               => Optimum'Result in abs (I - J) .. I + J,
+       In_Range (A, B) and then I in X .. A'Length and then J in Y .. B'Length,
+     Post               =>
+       Cost_Between'Result in abs ((I - X) - (J - Y)) .. (I - X) + (J - Y),
      Subprogram_Variant => (Decreases => I + J);
+
+   function Optimum
+     (A, B : Sequence; I, J : Count; Metric : Edit_Metric) return Natural
+   is (Cost_Between (A, B, 0, 0, I, J, Metric))
+   with
+     Ghost,
+     Pre  => In_Range (A, B) and then I <= A'Length and then J <= B'Length,
+     Post => Optimum'Result in abs (I - J) .. I + J;
 
    function Reference (A, B : Sequence; Metric : Edit_Metric) return Natural
    with

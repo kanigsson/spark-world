@@ -5,7 +5,7 @@ from pathlib import Path
 from random import Random
 import subprocess
 
-from rapidfuzz.distance import Indel, Levenshtein
+from rapidfuzz.distance import Indel, Levenshtein, LCSseq
 
 
 def cases():
@@ -34,6 +34,20 @@ def main():
         if actual != expected:
             raise AssertionError((a, b, k, actual, expected))
     print(f"RapidFuzz matched all three outputs on {len(inputs)} cases.")
+
+    pairs = list(dict.fromkeys((a, b) for a, b, _ in inputs))
+    result = subprocess.run(
+        [Path(__file__).resolve().parents[1] / "bin/subsequences_cli"],
+        input="".join(f"{a}\n{b}\n" for a, b in pairs), text=True, capture_output=True, check=True,
+    )
+    for (a, b), line in zip(pairs, result.stdout.splitlines(), strict=True):
+        length, *offsets = map(int, line.split())
+        assert length == LCSseq.similarity(a, b) and len(offsets) == 2 * length
+        x = y = 0
+        for u, v in zip(offsets[::2], offsets[1::2], strict=True):
+            assert x < u <= len(a) and y < v <= len(b) and a[u - 1] == b[v - 1]
+            x, y = u, v
+    print(f"RapidFuzz matched all {len(pairs)} LCS lengths and every reported match replayed.")
 
 
 if __name__ == "__main__":

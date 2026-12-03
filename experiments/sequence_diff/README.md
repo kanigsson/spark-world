@@ -27,3 +27,12 @@ threshold returns before allocating the band. See [Ukkonen's paper](https://www.
 
 Run `make differential PYTHON=/path/to/python` with RapidFuzz installed to
 compare against its Indel and Levenshtein implementations.
+
+`Distances.Subsequences.Hirschberg` returns the pairs of one-based offsets
+forming a longest common subsequence. Each recursive call bisects the source.
+A rolling row of costs carries the column where the chosen optimal path
+crossed the middle row. Reconstruction releases that row before recursing on
+the two rectangles. Its working storage is linear in the target length plus
+the logarithmic recursion stack. The postcondition checks both inputs at each
+returned pair. `Lemma_Length_Bound` applies to an arbitrary common subsequence
+and proves that its length cannot exceed the returned length.
