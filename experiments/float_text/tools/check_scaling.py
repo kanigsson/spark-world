@@ -25,13 +25,14 @@ def floor_sum(count, modulus, slope, offset):
         slope, modulus = modulus, slope
 
 
-def check_row(q, high, correction, ada_log):
+def check_row(q, high, correction, ada_log, yy_floor):
     exact = Fraction(10) ** q
     log = exact.numerator.bit_length() - exact.denominator.bit_length()
     if exact < Fraction(2) ** log:
         log -= 1
     assert ada_log == log, q
     r = exact * Fraction(2) ** (127 - log)
+    assert yy_floor <= r < yy_floor + 1, q
     p = B * high - correction
     assert B // 2 <= high < B and 0 <= correction < B
     assert 2**127 <= r < 2**128 and 0 <= p - r < 1, q
@@ -85,9 +86,19 @@ def main(exe):
             assert 1 <= width < 10, (e, q, asymmetric)
             assert width != 1 or (not asymmetric and ulp == 1)
             assert (2**53 - Fraction(1, 2)) * ulp < 10**18
+    yy = (list(map(int, row.split()[1:])) for row in rows if row.startswith("yy "))
+    logs = {q: log for q, _, _, log, _ in powers}
+    for e in range(-1074, 972):
+        for irregular in (0, 1):
+            ee, ii, k, shift = next(yy)
+            assert (ee, ii) == (e, irregular)
+            width = Fraction(2) ** e * (Fraction(3, 4) if irregular else 1)
+            assert Fraction(10) ** k <= width < Fraction(10) ** (k + 1)
+            assert shift == e + logs[-k]
+    assert next(yy, None) is None
     prefixes = (list(map(int, row.split()[1:])) for row in rows if row.startswith("prefix "))
     for precision, frac, bias in [(0, 23, 127), (1, 52, 1023)]:
-        for q, _, _, log in powers:
+        for q, _, _, log, _ in powers:
             power = Fraction(10) ** q
             for z in range(4, 64):
                 pp, qq, zz, field, shift = next(prefixes)
@@ -104,7 +115,7 @@ def main(exe):
                 if shift >= 64:
                     assert field == 1 and upper < Fraction(1, 2)
     assert next(prefixes, None) is None
-    print(f"{len(powers)} compiled power/log rows, {2*len(grids)} Cox grid widths "
+    print(f"{len(powers)} compiled power/log rows, {2*len(grids)} grid choices per formatter "
           f"and {2*60*len(powers)} binary prefix scales certified")
 
 

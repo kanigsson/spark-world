@@ -37,4 +37,16 @@ is
        begin
          (Frac + Bias (P) - E, Z - E - L - 3))
    with Pre => Z in 4 .. 63, Inline;
+
+   function YY_Shift (E : Binary_Exponent; K : Integer) return Integer
+   is (E + Floor_Div ((-K) * 217_707, 2**16))
+   with Pre => K in -324 .. 292;
+   function YY_Exponent
+     (E : Binary_Exponent; Irregular : Boolean) return Integer
+   is (Floor_Div (E * 315_653 - Boolean'Pos (Irregular) * 131_072, 2**20))
+   with
+     Post =>
+       YY_Exponent'Result in -324 .. 292
+       and then YY_Shift (E, YY_Exponent'Result) in 0 .. 3;
+
 end Float_Text.Exponents;

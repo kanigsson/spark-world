@@ -14,4 +14,12 @@ is
    subtype Decimal_Power is Integer range -341 .. 325;
    function Lookup (Q : Decimal_Power) return Entry_Value
    with Inline;
+
+   function Scaled_Floor (Q : Decimal_Power) return Product
+   is (declare
+         V : constant Entry_Value := Lookup (Q);
+       begin
+         Interfaces.Shift_Left (V.M, 61)
+         or Product (Interfaces.Shift_Right (V.Tail, 3)))
+   with Inline;
 end Float_Text.Powers;

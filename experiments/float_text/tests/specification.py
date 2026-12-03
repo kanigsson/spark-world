@@ -32,7 +32,7 @@ def inspect(width, frac, max_exp):
         patterns.extend([(field << frac) + i for i in (-1, 0, 1)])
     patterns.extend(rng.randrange(1, inf) for _ in range(500))
     images = batch("queries", [f"{w}F{b}" for b in patterns])
-    for mode in ("C",):
+    for mode in ("C", "Z"):
         assert batch("queries", [f"{w}{mode}{b}" for b in patterns]) == images
     ties = crossings = 0
     for raw, text in zip(patterns, images):

@@ -24,6 +24,7 @@ CASES = {
 CASES.update({key[0] + key[1].upper() + key[2:]: value for key, value in CASES.items()})
 CASES.update({key[0] + ("C" if key[1] == "f" else "c") + key[2:]: value
               for key, value in CASES.items() if key[1] in "fp"})
+CASES.update({key[0] + "Z" + key[2:]: value for key, value in CASES.items() if key[1] == "f"})
 exe = Path(__file__).resolve().parents[1] / (sys.argv[1] if len(sys.argv) > 1 else "bin/queries")
 out = subprocess.run([exe], input="\n".join(CASES) + "\n", text=True,
                      capture_output=True, check=True).stdout.splitlines()

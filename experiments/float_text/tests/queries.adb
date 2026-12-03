@@ -3,6 +3,7 @@ with Float_Text;  use Float_Text;
 with Float_Text.Reference;
 with Float_Text.Codec;
 with Float_Text.Unrounded;
+with Float_Text.Zmij;
 
 procedure Queries is
 begin
@@ -16,6 +17,9 @@ begin
          case Line (2) is
             when 'F'             =>
                Put_Line (Codec.Format (P, Bits'Value (Arg)));
+
+            when 'Z'             =>
+               Put_Line (Zmij.Format (P, Bits'Value (Arg)));
 
             when 'C'             =>
                Put_Line (Unrounded.Format (P, Bits'Value (Arg)));

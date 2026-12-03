@@ -17,7 +17,9 @@ begin
             & " "
             & C.Correction'Image
             & " "
-            & Exponents.Log2_Pow10 (Q)'Image);
+            & Exponents.Log2_Pow10 (Q)'Image
+            & " "
+            & Powers.Scaled_Floor (Q)'Image);
       end;
    end loop;
    for E in Exponents.Binary_Exponent loop
@@ -28,6 +30,21 @@ begin
          & Exponents.Cox_Power (E, False)'Image
          & " "
          & Exponents.Cox_Power (E, True)'Image);
+      for Irregular in Boolean loop
+         declare
+            K : constant Integer := Exponents.YY_Exponent (E, Irregular);
+         begin
+            Ada.Text_IO.Put_Line
+              ("yy "
+               & E'Image
+               & " "
+               & Boolean'Pos (Irregular)'Image
+               & " "
+               & K'Image
+               & " "
+               & Exponents.YY_Shift (E, K)'Image);
+         end;
+      end loop;
    end loop;
    for P in Precision loop
       for Q in Powers.Decimal_Power loop

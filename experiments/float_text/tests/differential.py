@@ -42,7 +42,7 @@ def run(w, n, f, bias):
     mags.update(rng.randrange(infinity) for _ in range(8000))
     bits = [mag + (sign if rng.randrange(2) else 0) for mag in sorted(mags)]
     expected = batch("oracle", [f"{w} {b}" for b in bits])
-    for mode in ("F", "C"):
+    for mode in ("F", "C", "Z"):
         check([f"{w}{mode}{b}" for b in bits], expected)
     for mode in ("P", "c"):
         check([f"{w}{mode}{s}" for s in expected], [str(b) for b in bits])

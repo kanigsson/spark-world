@@ -33,6 +33,13 @@ and Long_Float. Its ordinary Ada body contains the four unchecked conversions.
 `Float_Text.Reference` provides the same text API for comparison.
 `Float_Text.Exact` exposes its integer model and numerical contracts.
 
+Two alternative implementations use the same finite-bit interface.
+`Float_Text.Unrounded` formats and parses with Cox's unrounded scaling.
+`Float_Text.Zmij.Format` implements the portable upstream Żmij `yy`
+formatter for binary32 and binary64. All three formatters use the same
+scientific spelling. The [comparison notes](comparison/README.md) give
+the proof boundaries, correctness checks and benchmark procedure.
+
 ## Why the conversions round correctly
 
 **Reference arithmetic.** A coordinate unit is ten to the power −150 or
