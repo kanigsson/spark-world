@@ -26,8 +26,7 @@ is
      Inline;
 
    --  These domains have also been certified against the exact power of ten.
-   function Scale_Cached
-     (X : Bits; Q : Powers.Decimal_Power; S : Shift_Count) return Bits
-   is (Scale (X, Cached (Q), S))
+   function Scale_Aligned (X : Bits; C : Power; S : Shift_Count) return Bits
+   is (Scale (X, C, S))
    with Pre => X mod 512 = 0 or else (X mod 16 = 0 and S >= 8), Inline;
 end Float_Text.Scaling;

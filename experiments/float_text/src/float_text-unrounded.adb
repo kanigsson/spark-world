@@ -57,11 +57,9 @@ is
 
    --  Two low bits distinguish exact, below-half, tie and above-half.
    function Nearest (U : Bits) return Bits
-   is (U
-       / 4
-       + Boolean'Pos
-           (U mod 4 = 3 or else (U mod 4 = 2 and then (U / 4) mod 2 = 1)))
+   is (Shift_Right (U + 1 + (Shift_Right (U, 2) and 1), 2))
    with
+     Pre  => U <= Bits'Last - 2,
      Post =>
        Nearest'Result in U / 4 .. U / 4 + 1
        and then (case U mod 4 is
@@ -84,6 +82,53 @@ is
      Post =>
        Upper'Result = U / 4 - Boolean'Pos (Odd = 1 and U >= 4 and U mod 4 = 0);
 
+   function Window_Of (Lo, Hi, Center : Bits) return Grids.Window
+   is ((Lo, Hi, Center / 2, Center mod 2 = 0));
+
+   procedure Singleton (W : Grids.Window; D : Grids.Choice)
+   with
+     Ghost,
+     Pre  =>
+       (declare
+          Final : constant Grids.Window := Grids.At_Level (W, D.Removed);
+        begin
+          D.Coefficient in 1 .. 10**18
+          and then D.Coefficient mod 10 /= 0
+          and then Final.Low = D.Coefficient
+          and then Final.High = D.Coefficient),
+     Post => Grids.Is_Choice (W, D)
+   is
+   begin
+      null;
+   end Singleton;
+
+   function Choose
+     (Lo, Hi, M : Bits; C : Power; S : Shift_Count) return Grids.Choice
+   with
+     Pre  => Lo in 1 .. Hi and Hi <= 10**18 and M mod 512 = 0 and S >= 5,
+     Post =>
+       Grids.Is_Choice
+         (Window_Of (Lo, Hi, Full_Scale (M, C, S)), Choose'Result)
+   is
+      Tens : constant Bits := Hi / 10;
+      W    : constant Grids.Window := Window_Of (Lo, Hi, Full_Scale (M, C, S))
+      with Ghost;
+   begin
+      --  A unique candidate with a nonzero last digit is already on the
+      --  coarsest grid. Its selection needs no center multiplication.
+      if Lo = Hi and then Lo mod 10 /= 0 then
+         Singleton (W, (Lo, 0));
+         return (Lo, 0);
+      elsif Tens mod 10 /= 0
+        and then Tens = Lo / 10 + Boolean'Pos (Lo mod 10 /= 0)
+      then
+         Singleton (W, (Tens, 1));
+         return (Tens, 1);
+      end if;
+      return
+        Grids.Select_Coefficient (Window_Of (Lo, Hi, Scale_Aligned (M, C, S)));
+   end Choose;
+
    function Format (P : Precision; Raw : Bits) return String is
       Negative : constant Boolean := Raw >= Sign_Bit (P);
       Mag      : constant Bits :=
@@ -105,6 +150,7 @@ is
            Field > 1 and Mantissa = Exact.Hidden (P);
          Q          : constant Powers.Decimal_Power := Cox_Power (Ulp, Skew);
          S          : constant Natural := -(E + Log2_Pow10 (Q) + 3);
+         C          : constant Power := Cached (Q);
          Half       : constant Bits := Shift_Left (Bits'(1), Z - 1);
          Odd        : constant Bits := Mantissa mod 2;
          Left       : constant Bits := M - (if Skew then Half / 2 else Half);
@@ -113,18 +159,15 @@ is
          pragma
            Assert (Left mod 512 = 0 and M mod 512 = 0 and Right mod 512 = 0);
          pragma Assert (Left < M and then M < Right);
-         Lo         : constant Bits := Lower (Scale_Cached (Left, Q, S), Odd);
-         Upper_Code : constant Bits := Scale_Cached (Right, Q, S);
+         Lo         : constant Bits := Lower (Scale_Aligned (Left, C, S), Odd);
+         Upper_Code : constant Bits := Scale_Aligned (Right, C, S);
          Hi         : constant Bits := Upper (Upper_Code, Odd);
       begin
          if Lo = 0 or else Hi < Lo then
             return Reference.Format (P, Raw);
          end if;
          declare
-            Center : constant Bits := Scale_Cached (M, Q, S);
-            W      : constant Grids.Window :=
-              (Lo, Hi, Center / 2, Center mod 2 = 0);
-            Choice : constant Grids.Choice := Grids.Select_Coefficient (W);
+            Choice : constant Grids.Choice := Choose (Lo, Hi, M, C, S);
          begin
             return
               Strings.Scientific
@@ -172,6 +215,7 @@ is
    function Round_On_Grid (U : Bits; Coarse : Boolean) return Bits
    is (Nearest (if Coarse then Shift_Right (U, 1) or (U and 1) else U))
    with
+     Pre  => U <= Bits'Last - 2,
      Post =>
        (declare
           Unit : constant Bits := (if Coarse then 8 else 4);
@@ -251,7 +295,12 @@ is
       if G.Shift >= 64 then
          return 0;
       end if;
-      return Encode (P, G.Field, Scale_Cached (Shift_Left (D, Z), Q, G.Shift));
+      declare
+         X : constant Bits := Shift_Left (D, Z);
+         C : constant Power := Cached (Q);
+      begin
+         return Encode (P, G.Field, Scale_Aligned (X, C, G.Shift));
+      end;
    end Pack;
 
    function Parse (P : Precision; S : String) return Parse_Result is

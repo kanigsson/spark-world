@@ -41,15 +41,18 @@ is
                           and then C mod 2 = 0)))
    with Ghost, Pre => W.Low >= 1 and W.High <= 10**18;
 
+   function Is_Choice (W : Window; D : Choice) return Boolean
+   is (declare
+         Final : constant Window := At_Level (W, D.Removed);
+       begin
+         Final.Low in 1 .. Final.High
+         and then Final.High <= 10**18
+         and then not Nonempty (Coarser (Final))
+         and then Nearest (Final, D.Coefficient))
+   with Ghost;
+
    function Select_Coefficient (W : Window) return Choice
    with
      Pre  => W.Low in 1 .. W.High and W.High <= 10**18 and W.Twice <= 2**62,
-     Post =>
-       (declare
-          Final : constant Window :=
-            At_Level (W, Select_Coefficient'Result.Removed);
-        begin
-          (Final.Low >= 1 and Final.High <= 10**18)
-          and then not Nonempty (Coarser (Final))
-          and then Nearest (Final, Select_Coefficient'Result.Coefficient));
+     Post => Is_Choice (W, Select_Coefficient'Result);
 end Float_Text.Grids;
