@@ -1,4 +1,12 @@
-The proof boundary is the integer representation. Keep external floating-point
-oracles in tests. Both signed zeros, unequal spacing below powers of two, and the
-overflow midpoint are observable parts of the interface. Run make test after
-changes to either the textual grammar or the arithmetic.
+Keep the numerical code and its model in SPARK. The only SPARK_Mode => Off
+body is Float_Text.Native, which reinterprets host floating-point bits.
+The generated float_text-powers.adb comes from tools/powers.py. Regenerate,
+format and check all table inequalities after changing the cached representation.
+
+Run make test-contracts as well as make prove. GNAT's executable Big_Integer
+has a capacity limit. Bounds mentioned in checked contracts must fit the
+runtime even when a much looser mathematical bound would prove.
+
+Keep exact decimal midpoint probes and the source-width C++ formatting
+oracle independent of the conversion code. See README.md for the numerical
+contracts and end-to-end validation boundary.

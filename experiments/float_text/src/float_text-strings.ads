@@ -22,6 +22,9 @@ is
           Scan'Result.First in S'Range
           and Scan'Result.Last in S'Range
           and Scan'Result.First <= Scan'Result.Last)
+       and (if Scan'Result.Valid
+            then
+              Scan'Result.Negative = (S'Length > 0 and then S (S'First) = '-'))
        and Scan'Result.Lead < 10**18
        and (Scan'Result.Count = 0 or Scan'Result.Lead > 0);
 
@@ -41,9 +44,17 @@ is
      Pre  => Mag <= Infinity (P),
      Post =>
        (if Signed_Result'Result.Status = Ok
-        then Is_Finite (P, Signed_Result'Result.Raw));
+        then
+          Is_Finite (P, Signed_Result'Result.Raw)
+          and (Signed_Result'Result.Raw >= Sign_Bit (P)) = Negative);
    function Scientific
      (Negative : Boolean; Digits_Text : String; K : Exact.Grid_Exponent)
       return String
-   with Pre => Digits_Text'Length in 1 .. Exact.Capacity;
+   with
+     Pre  =>
+       Digits_Text'Length in 1 .. Exact.Capacity
+       and then Digits_Text (Digits_Text'First) in '0' .. '9',
+     Post =>
+       Scientific'Result'Length > 0
+       and then (Scientific'Result (Scientific'Result'First) = '-') = Negative;
 end Float_Text.Strings;

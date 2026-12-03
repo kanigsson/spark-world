@@ -62,6 +62,8 @@ def run(w, n, f, bias):
             raw = mag + (offset > 0 or (offset == 0 and mag % 2))
             word = "OVERFLOW" if raw == infinity else raw
             add(f"{int(coefficient) * 10 + offset}e-{k + 1}", word)
+        tied = mag + mag % 2
+        add("-" + coefficient + f"e-{k}", "OVERFLOW" if tied == infinity else sign + tied)
         add(coefficient + "0" * 1600 + f"1e-{k+1601}",
             "OVERFLOW" if mag + 1 == infinity else mag + 1)
 

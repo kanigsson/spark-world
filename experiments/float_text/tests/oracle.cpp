@@ -3,7 +3,9 @@
 #include <bit>
 #include <charconv>
 #include <cstdint>
+#include <cstdlib>
 #include <iostream>
+#include <string>
 #include <string_view>
 
 template<class Float, class Word>

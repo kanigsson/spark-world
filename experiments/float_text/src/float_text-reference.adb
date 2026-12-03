@@ -8,7 +8,10 @@ is
    with
      Pre  =>
        Exact.Big.">=" (Value, 0) and Exact.Big."<" (Value, Exact.Ceiling),
-     Post => Decimal_Digits'Result'Length in 1 .. Exact.Capacity
+     Post =>
+       Decimal_Digits'Result'Length in 1 .. Exact.Capacity
+       and then Decimal_Digits'Result (Decimal_Digits'Result'First)
+                in '0' .. '9'
    is
       use Exact.Big;
       V : Valid_Big_Integer := Value;

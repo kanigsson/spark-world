@@ -24,7 +24,10 @@ def decade(x):
 def inspect(width, frac, max_exp):
     w = "s" if width == 32 else "d"
     inf = (2 * max_exp + 1) << frac
-    patterns = list(range(1, 130)) + [inf - 1]
+    # In a binade with ulp 1/4, adjacent one-decimal coefficients
+    # can be equally close. Exercise both directions of the even tie.
+    quarters = (max_exp + frac - 2) << frac
+    patterns = list(range(1, 130)) + [inf - 1, quarters + 1, quarters + 3]
     for field in range(1, 2 * max_exp + 1, 7):
         patterns.extend([(field << frac) + i for i in (-1, 0, 1)])
     patterns.extend(rng.randrange(1, inf) for _ in range(500))
@@ -59,6 +62,7 @@ def inspect(width, frac, max_exp):
                 candidates.sort()
                 assert candidates and candidates[0][2] == x, (width, raw, text, candidates)
                 ties += len(candidates) > 1 and candidates[0][0] == candidates[1][0]
+    assert ties >= 2 and crossings > 0
     print(f"binary{width}: exact digit-count audit on {len(patterns)} cells, "
           f"{crossings} decade crossings and {ties} equidistant decimal choices")
 

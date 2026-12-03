@@ -20,7 +20,9 @@ is
         Wide range 0 .. Wide (Natural'Last) := 0;
       Exp                                 : Wide range 0 .. Limit := 0;
    begin
+      N.Negative := S'Length > 0 and then S (S'First) = '-';
       for J in S'Range loop
+         pragma Loop_Invariant (N.Negative = (S (S'First) = '-'));
          pragma
            Loop_Invariant
              (Before <= Total
@@ -41,7 +43,7 @@ is
             case State is
                when Start | Mantissa                 =>
                   if State = Start and then C in '+' | '-' then
-                     N.Negative := C = '-';
+                     null;
                   elsif C in '0' .. '9' then
                      Seen := True;
                      Total := Total + 1;

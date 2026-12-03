@@ -45,6 +45,9 @@ procedure Measure is
        then Reference.Format (P, Raw)
        else Codec.Format (P, Raw));
 begin
+   if Mode = "startup" then
+      return;
+   end if;
    Memory ("initial-KiB");
    Start := Started;
    if Mode = "parse" or Mode = "ref-parse" then

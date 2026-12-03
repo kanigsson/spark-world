@@ -54,9 +54,21 @@ is
    with
      Pre  => X in 1 .. 2**56,
      Post =>
-       Multiply'Result.Low <= Multiply'Result.High
-       and Multiply'Result.High <= Multiply'Result.Low + 1
-       and Multiply'Result.High < 2**123
+       (Multiply'Result.Low <= Multiply'Result.High
+        and Multiply'Result.High <= Multiply'Result.Low + 1
+        and Multiply'Result.High < 2**123)
+       and then (declare
+                   Primary  : constant Product := Product (X) * Power.M;
+                   Fraction : constant Product :=
+                     Product (X) * Product (Power.Tail);
+                   Width    : constant Product :=
+                     (if Power.Tail_Exact then 0 else Product (X) - 1);
+                 begin
+                   Multiply'Result.Low = Primary + Fraction / 2**64
+                   and Multiply'Result.High
+                       = Primary + (Fraction + Width) / 2**64
+                   and Multiply'Result.Integral
+                       = (Power.Tail_Exact and Fraction mod 2**64 = 0))
    is
       Main  : constant Product := Product (X) * Power.M;
       Extra : constant Product := Product (X) * Product (Power.Tail);
@@ -101,7 +113,11 @@ is
    end Locate;
 
    function Decimal_Digits (Value : Bits) return String
-   with Post => Decimal_Digits'Result'Length in 1 .. 20
+   with
+     Post =>
+       Decimal_Digits'Result'Length in 1 .. 20
+       and then Decimal_Digits'Result (Decimal_Digits'Result'First)
+                in '0' .. '9'
    is
       D : String (1 .. 20) := [others => '0'];
       V : Bits := Value;
