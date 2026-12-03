@@ -26,6 +26,11 @@ def main():
     corners = list(product((-2**31,2**31-1), repeat=2))
     cases += [circle, list(reversed(circle)), corners, corners + [(0,0)], circle*2]
     rng = random.Random(6540237)
+    # Interleaving repeated sites changes original indices. The grids exercise
+    # neighborhood deletion, cocircular fans and multiple output chunks.
+    lattice = list(product(range(8), range(7)))
+    random.Random(1729).shuffle(lattice)
+    cases.extend([lattice, lattice[::5] + lattice + lattice[1::7]])
     for _ in range(80):
         cases.append([(rng.randrange(-100000,100000), rng.randrange(-100000,100000))
                       for _ in range(rng.randint(4,24))])

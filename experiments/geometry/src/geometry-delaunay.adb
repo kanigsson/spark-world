@@ -241,7 +241,8 @@ is
        and then (if Lift (B, C, A) >= 0
                  then Twice_Area (B, C, W) >= 0
                  else Twice_Area (B, C, W) <= 0),
-     Post => not Allows (A, B, C, W)
+     Post =>
+       not Allows (A, B, C, W) and then In_Circle (B, C, A, W) = Positive_Sign
    is
       procedure Positive_Difference (X, Y, M, N : Wide)
       with
@@ -261,6 +262,32 @@ is
          Twice_Area (B, C, A));
    end Inside;
 
+   procedure Reverse_Chord (B, C, W : Point)
+   with
+     Ghost,
+     Post =>
+       Lift (B, C, W) = Lift (C, B, W)
+       and then Twice_Area (C, B, W) = -Twice_Area (B, C, W)
+       and then Twice_Area (C, B, W) = Twice_Area (B, W, C)
+   is
+   begin
+      Relative_Area (C, B, W, B);
+      Relative_Area (B, C, W, B);
+      Relative_Area (B, W, C, B);
+   end Reverse_Chord;
+
+   procedure Rotate_Circle (A, B, C, W : Point)
+   with Ghost, Post => Circle_Value (A, B, C, W) = Circle_Value (B, C, A, W)
+   is
+   begin
+      null;
+   end Rotate_Circle;
+
+   function Excluded_Site (P : Point_Array; B, I : Positive) return Boolean
+   is ((for all A in P'Range => not Is_Face (P, (A, B, I)))
+       and then (for all C in P'Range => not Is_Face (P, (I, B, C))))
+   with Ghost, Pre => B in P'Range and then I in P'Range;
+
    procedure Exclude (P : Point_Array; B, C, L, R : Positive)
    with
      Ghost,
@@ -273,7 +300,7 @@ is
        and then Lift (P (B), P (C), P (R)) < 0
        and then Twice_Area (P (B), P (C), P (L)) >= 0
        and then Twice_Area (P (B), P (C), P (R)) <= 0,
-     Post => (for all A in P'Range => not Is_Face (P, (A, B, C)))
+     Post => Excluded_Site (P, B, C)
    is
    begin
       for A in P'Range loop
@@ -285,6 +312,21 @@ is
                Inside (P (B), P (C), P (A), P (W));
             end;
          end if;
+         Reverse_Chord (B => P (B), C => P (C), W => P (A));
+         if Twice_Area (P (C), P (B), P (A)) > 0 then
+            declare
+               W : constant Positive :=
+                 (if Lift (P (C), P (B), P (A)) >= 0 then R else L);
+            begin
+               Reverse_Chord (P (B), P (C), P (W));
+               Inside (P (C), P (B), P (A), P (W));
+               Rotate_Circle (P (C), P (B), P (A), P (W));
+               pragma Assert (not Allows (P (C), P (B), P (A), P (W)));
+            end;
+         end if;
+         pragma
+           Loop_Invariant
+             (for all J in P'First .. A => not Is_Face (P, (C, B, J)));
          pragma
            Loop_Invariant
              (for all J in P'First .. A => not Is_Face (P, (J, B, C)));
@@ -462,7 +504,9 @@ is
        B in P'Range
        and then C in P'Range
        and then (for all J of H => J = 0 or else J in P'Range),
-     Post => (if Neighbors_Block'Result then Empty_Edge (P, B, C))
+     Post =>
+       (if Neighbors_Block'Result
+        then Empty_Edge (P, B, C) and then Excluded_Site (P, B, C))
    is
       S : constant Sector := Octant (P (B), P (C));
       L : constant Natural := H (S + 1);
@@ -482,48 +526,32 @@ is
       return False;
    end Neighbors_Block;
 
-   type Search_Cache is record
-      Row   : Natural := 0;
-      Hints : Neighbors := [others => 0];
-   end record;
-   type Search_Step is record
-      Item  : Cursor;
-      Cache : Search_Cache;
-   end record;
    function Advance
-     (P          : Point_Array;
-      After      : Edge_Number;
-      Exhaustive : Boolean;
-      Previous   : Search_Cache) return Search_Step
+     (P : Point_Array; After : Edge_Number; Exhaustive : Boolean) return Cursor
    with
-     Pre  =>
-       After <= Edge_Count (P)
-       and then (for all J of Previous.Hints => J = 0 or else J in P'Range),
-     Post =>
-       Is_Next (P, After, Advance'Result.Item)
-       and then (for all J of Advance'Result.Cache.Hints =>
-                   J = 0 or else J in P'Range)
+     Pre  => After <= Edge_Count (P),
+     Post => Is_Next (P, After, Advance'Result)
    is
-      E     : Edge_Number := After;
-      B, C  : Positive;
-      Cache : Search_Cache := Previous;
+      E          : Edge_Number := After;
+      B, C       : Positive;
+      Cached_Row : Natural := 0;
+      Hints      : Neighbors := [others => 0];
    begin
       while E < Edge_Count (P) loop
          pragma Loop_Invariant (E in After .. Edge_Count (P));
          pragma Loop_Invariant (Skipped (P, After, E));
          pragma
-           Loop_Invariant
-             (for all J of Cache.Hints => J = 0 or else J in P'Range);
+           Loop_Invariant (for all J of Hints => J = 0 or else J in P'Range);
          pragma Loop_Variant (Increases => E);
          E := E + 1;
          B := Row (P, E);
          C := Column (P, E);
          pragma Assert (Number (P, B, C) = E);
-         if not Exhaustive and then B /= Cache.Row then
-            Find_Neighbors (P, P (B), Cache.Hints);
-            Cache.Row := B;
+         if not Exhaustive and then B /= Cached_Row then
+            Find_Neighbors (P, P (B), Hints);
+            Cached_Row := B;
          end if;
-         if Exhaustive or else not Neighbors_Block (P, B, C, Cache.Hints) then
+         if Exhaustive or else not Neighbors_Block (P, B, C, Hints) then
             declare
                A : constant Natural :=
                  (if Exhaustive
@@ -531,17 +559,17 @@ is
                   else Opposite (P, B, C));
             begin
                if A /= 0 then
-                  return ((True, (A, B, C), E), Cache);
+                  return (True, (A, B, C), E);
                end if;
                Vacant (P, B, C);
             end;
          end if;
       end loop;
-      return ((Found => False), Cache);
+      return (Found => False);
    end Advance;
 
    function Next (P : Point_Array; After : Edge_Number := 0) return Cursor
-   is (Advance (P, After, False, (others => <>)).Item);
+   is (Advance (P, After, False));
 
    procedure Join_Prefixes
      (P                : Point_Array;
@@ -617,6 +645,303 @@ is
       end loop;
    end Join_Prefixes;
 
+   type Index_Map is array (Positive range <>) of Natural;
+
+   function Ordered_Subset
+     (P, Sites : Point_Array; Original : Index_Map) return Boolean
+   is (Sites'First = 1
+       and then Original'First = 1
+       and then Original'Last = Sites'Last
+       and then (for all J in Sites'Range =>
+                   Original (J) in P'Range
+                   and then Sites (J) = P (Original (J))
+                   and then (for all K in 1 .. J - 1 =>
+                               Original (K) < Original (J))))
+   with Ghost;
+
+   procedure Project_Representative
+     (P, Sites : Point_Array; Original : Index_Map; J : Positive)
+   with
+     Ghost,
+     Pre  =>
+       Ordered_Subset (P, Sites, Original)
+       and then J in Sites'Range
+       and then Representative (P, Original (J)),
+     Post => Representative (Sites, J)
+   is
+   begin
+      for K in 1 .. J - 1 loop
+         pragma Assert (Original (K) < Original (J));
+         pragma Loop_Invariant (for all I in 1 .. K => Sites (I) /= Sites (J));
+      end loop;
+   end Project_Representative;
+
+   procedure Project_Face
+     (P, Sites : Point_Array; Original : Index_Map; A, B, C : Positive)
+   with
+     Ghost,
+     Pre  =>
+       Ordered_Subset (P, Sites, Original)
+       and then A in Sites'Range
+       and then B in Sites'Range
+       and then C in Sites'Range
+       and then Is_Face (P, (Original (A), Original (B), Original (C))),
+     Post => Is_Face (Sites, (A, B, C))
+   is
+   begin
+      Project_Representative (P, Sites, Original, A);
+      Project_Representative (P, Sites, Original, B);
+      Project_Representative (P, Sites, Original, C);
+      for J in Sites'Range loop
+         pragma Assert (Allows (Sites (A), Sites (B), Sites (C), Sites (J)));
+         pragma
+           Loop_Invariant
+             (for all K in 1 .. J =>
+                Allows (Sites (A), Sites (B), Sites (C), Sites (K)));
+      end loop;
+   end Project_Face;
+
+   function Mapped
+     (P, Sites : Point_Array; Original, Local : Index_Map; B, I : Positive)
+      return Boolean
+   is (if Local (I) = 0
+       then Excluded_Site (P, B, I)
+       else Local (I) in Sites'Range and then Original (Local (I)) = I)
+   with
+     Ghost,
+     Annotate => (GNATprove, Hide_Info, "Expression_Function_Body"),
+     Pre      =>
+       B in P'Range
+       and then I in P'Range
+       and then I in Local'Range
+       and then Sites'First = Original'First
+       and then Sites'Last = Original'Last;
+
+   procedure Read_Map
+     (P, Sites : Point_Array; Original, Local : Index_Map; B, I : Positive)
+   with
+     Ghost,
+     Pre  =>
+       B in P'Range
+       and then I in P'Range
+       and then I in Local'Range
+       and then Sites'First = Original'First
+       and then Sites'Last = Original'Last
+       and then Mapped (P, Sites, Original, Local, B, I),
+     Post =>
+       (if Local (I) = 0
+        then Excluded_Site (P, B, I)
+        else Local (I) in Sites'Range and then Original (Local (I)) = I)
+   is
+      pragma
+        Annotate (GNATprove, Unhide_Info, "Expression_Function_Body", Mapped);
+   begin
+      null;
+   end Read_Map;
+
+   function Complete_Answer
+     (P : Point_Array; B, C : Positive; A : Natural) return Boolean
+   is ((if A /= 0 then Is_Face (P, (A, B, C)))
+       and then (for all J in P'Range =>
+                   (if Is_Face (P, (J, B, C)) then J = A)))
+   with Ghost, Pre => B in P'Range and then C in P'Range;
+
+   --  A global face survives deletion of sites outside its vertices.
+   --  The reverse implication requires the final global empty-circle check.
+   function Neighborhood
+     (P, Sites : Point_Array; Original, Local : Index_Map; B : Positive)
+      return Boolean
+   is (B in P'Range
+       and then Ordered_Subset (P, Sites, Original)
+       and then Local'First = P'First
+       and then Local'Last = P'Last
+       and then Local (B) in Sites'Range
+       and then (for all I in P'Range =>
+                   Mapped (P, Sites, Original, Local, B, I)))
+   with Ghost;
+
+   function Verified_Opposite
+     (P, Sites : Point_Array; Original, Local : Index_Map; B, C : Positive)
+      return Natural
+   with
+     Pre  => C in P'Range and then Neighborhood (P, Sites, Original, Local, B),
+     Post => Complete_Answer (P, B, C, Verified_Opposite'Result)
+   is
+      procedure All_Candidates (Winner : Natural)
+      with
+        Ghost,
+        Pre  =>
+          C in P'Range
+          and then Neighborhood (P, Sites, Original, Local, B)
+          and then Local (C) in Sites'Range
+          and then (for all J in Sites'Range =>
+                      (if Is_Face (Sites, (J, Local (B), Local (C)))
+                       then Winner = J)),
+        Post =>
+          (for all I in P'Range =>
+             (if Is_Face (P, (I, B, C))
+              then Winner in Sites'Range and then Original (Winner) = I))
+      is
+      begin
+         Read_Map (P, Sites, Original, Local, B, B);
+         Read_Map (P, Sites, Original, Local, B, C);
+         for I in P'Range loop
+            if Is_Face (P, (I, B, C)) then
+               Read_Map (P, Sites, Original, Local, B, I);
+               pragma Assert (not Excluded_Site (P, B, I));
+               pragma Assert (Local (I) in Sites'Range);
+               Project_Face
+                 (P, Sites, Original, Local (I), Local (B), Local (C));
+               pragma Assert (Winner = Local (I));
+            end if;
+            pragma
+              Loop_Invariant
+                (for all J in P'First .. I =>
+                   (if Is_Face (P, (J, B, C))
+                    then
+                      Winner in Sites'Range and then Original (Winner) = J));
+         end loop;
+      end All_Candidates;
+   begin
+      Read_Map (P, Sites, Original, Local, B, C);
+      Read_Map (P, Sites, Original, Local, B, B);
+      if Local (C) = 0 then
+         pragma Assert (Excluded_Site (P, B, C));
+         pragma Assert (for all J in P'Range => not Is_Face (P, (J, B, C)));
+         return 0;
+      end if;
+      declare
+         A : constant Natural := Opposite (Sites, Local (B), Local (C));
+      begin
+         All_Candidates (A);
+         pragma
+           Assert
+             (for all I in P'Range =>
+                (if Is_Face (P, (I, B, C))
+                 then A /= 0 and then I = Original (A)));
+         if A /= 0 and then Is_Face (P, (Original (A), B, C)) then
+            return Original (A);
+         end if;
+         return 0;
+      end;
+   end Verified_Opposite;
+
+   function Correct_Row
+     (P : Point_Array; B : Positive; Answers : Index_Map) return Boolean
+   is (Answers'First = P'First
+       and then Answers'Last = P'Last
+       and then (for all C in P'Range =>
+                   Complete_Answer (P, B, C, Answers (C))))
+   with Ghost, Pre => B in P'Range;
+
+   procedure Compute_Row
+     (P : Point_Array; B : Positive; Answers : out Index_Map)
+   with
+     Pre  =>
+       B in P'Range
+       and then Answers'First = P'First
+       and then Answers'Last = P'Last,
+     Post => Correct_Row (P, B, Answers)
+   is
+      pragma
+        Annotate (GNATprove, Unhide_Info, "Expression_Function_Body", Mapped);
+      Sites    : Point_Array (1 .. P'Length) := [others => (0, 0)];
+      Original : Index_Map (Sites'Range) := [others => 0];
+      Local    : Index_Map (P'Range) := [others => 0];
+      Last     : Natural := 0;
+      Hints    : Neighbors;
+   begin
+      Find_Neighbors (P, P (B), Hints);
+      Answers := [others => 0];
+      for I in P'Range loop
+         if I = B or else not Neighbors_Block (P, B, I, Hints) then
+            Last := Last + 1;
+            Sites (Last) := P (I);
+            Original (Last) := I;
+            Local (I) := Last;
+         end if;
+         pragma
+           Loop_Invariant
+             (for all J in P'First .. I =>
+                (if Local (J) = 0 then Excluded_Site (P, B, J)));
+         pragma
+           Loop_Invariant
+             (for all J in P'First .. I =>
+                (if Local (J) /= 0
+                 then Local (J) <= Last and then Original (Local (J)) = J));
+         pragma Loop_Invariant (Last <= I - P'First + 1);
+         pragma
+           Loop_Invariant
+             (for all J in 1 .. Last => Original (J) in P'First .. I);
+         pragma
+           Loop_Invariant
+             (Ordered_Subset (P, Sites (1 .. Last), Original (1 .. Last)));
+         pragma Loop_Invariant (if I >= B then Local (B) in 1 .. Last);
+      end loop;
+      pragma
+        Assert
+          (for all J in P'Range =>
+             Mapped (P, Sites (1 .. Last), Original (1 .. Last), Local, B, J));
+      for C in P'Range loop
+         Answers (C) :=
+           Verified_Opposite
+             (P, Sites (1 .. Last), Original (1 .. Last), Local, B, C);
+         pragma
+           Loop_Invariant
+             (for all J in P'First .. C =>
+                Complete_Answer (P, B, J, Answers (J)));
+      end loop;
+   end Compute_Row;
+
+   procedure Bulk_Next
+     (P       : Point_Array;
+      After   : Edge_Number;
+      B       : in out Natural;
+      Answers : in out Index_Map;
+      Item    : out Cursor)
+   with
+     Pre  =>
+       After <= Edge_Count (P)
+       and then not Item'Constrained
+       and then Answers'First = P'First
+       and then Answers'Last = P'Last
+       and then (B = 0
+                 or else (B in P'Range and then Correct_Row (P, B, Answers))),
+     Post =>
+       Is_Next (P, After, Item)
+       and then (B = 0
+                 or else (B in P'Range and then Correct_Row (P, B, Answers)))
+   is
+      E : Edge_Number := After;
+   begin
+      while E < Edge_Count (P) loop
+         pragma Loop_Invariant (E in After .. Edge_Count (P));
+         pragma Loop_Invariant (Skipped (P, After, E));
+         pragma
+           Loop_Invariant
+             (B = 0
+                or else (B in P'Range and then Correct_Row (P, B, Answers)));
+         pragma Loop_Variant (Increases => E);
+         E := E + 1;
+         declare
+            R : constant Positive := Row (P, E);
+            C : constant Positive := Column (P, E);
+         begin
+            pragma Assert (Number (P, R, C) = E);
+            if R /= B then
+               Compute_Row (P, R, Answers);
+               B := R;
+            end if;
+            if Answers (C) /= 0 then
+               Item := (True, (Answers (C), R, C), E);
+               return;
+            end if;
+            Vacant (P, R, C);
+         end;
+      end loop;
+      Item := (Found => False);
+   end Bulk_Next;
+
    function Collect
      (P : Point_Array; After, Capacity : Edge_Number; Exhaustive : Boolean)
       return Triangle_Array
@@ -634,32 +959,46 @@ is
       pragma
         Annotate
           (GNATprove, Unhide_Info, "Expression_Function_Body", Model.Follows);
-      Cache : Search_Cache;
       Chunk : Triangle_Array (1 .. Capacity) := [others => (1, 1, 1)];
       E     : Edge_Number := After;
    begin
-      for I in Chunk'Range loop
-         pragma
-           Loop_Invariant
-             (for all J of Cache.Hints => J = 0 or else J in P'Range);
-         pragma Loop_Invariant (E in After + (I - 1) .. Edge_Count (P));
-         pragma Loop_Invariant (Model.Prefix (P, After, Chunk (1 .. I - 1)));
-         pragma
-           Loop_Invariant (E = Model.End_Edge (P, After, Chunk (1 .. I - 1)));
-         declare
-            Step : constant Search_Step := Advance (P, E, Exhaustive, Cache);
-            Item : Cursor renames Step.Item;
-         begin
-            Cache := Step.Cache;
-            if not Item.Found then
-               return Chunk (1 .. I - 1);
-            end if;
-            Chunk (I) := Item.Face;
-            pragma Assert (Model.Follows (P, E, Chunk (I)));
-            E := Item.Edge;
-         end;
-         pragma Assert (Model.Prefix (P, After, Chunk (1 .. I)));
-      end loop;
+      declare
+         Cached_Row : Natural := 0;
+         Answers    :
+           Index_Map
+             (P'First .. (if Exhaustive then P'First - 1 else P'Last)) :=
+             [others => 0];
+      begin
+         for I in Chunk'Range loop
+            pragma
+              Loop_Invariant
+                (Cached_Row = 0
+                   or else (Cached_Row in P'Range
+                            and then Correct_Row (P, Cached_Row, Answers)));
+            pragma Loop_Invariant (E in After + (I - 1) .. Edge_Count (P));
+            pragma
+              Loop_Invariant (Model.Prefix (P, After, Chunk (1 .. I - 1)));
+            pragma
+              Loop_Invariant
+                (E = Model.End_Edge (P, After, Chunk (1 .. I - 1)));
+            declare
+               Item : Cursor;
+            begin
+               if Exhaustive then
+                  Item := Advance (P, E, True);
+               else
+                  Bulk_Next (P, E, Cached_Row, Answers, Item);
+               end if;
+               if not Item.Found then
+                  return Chunk (1 .. I - 1);
+               end if;
+               Chunk (I) := Item.Face;
+               pragma Assert (Model.Follows (P, E, Chunk (I)));
+               E := Item.Edge;
+            end;
+            pragma Assert (Model.Prefix (P, After, Chunk (1 .. I)));
+         end loop;
+      end;
       if E = Edge_Count (P) then
          return Chunk;
       end if;

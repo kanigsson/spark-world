@@ -7,8 +7,8 @@ The root package exposes signed twice-area, orientation, squared distance,
 distance comparison and the oriented in-circle determinant. The latter is
 positive inside a counterclockwise circle, zero for cocircular points, and
 changes sign when the defining triangle is reversed. Four collinear points
-also yield zero. The raw determinant can be converted to an unbounded integer with `Value`
-or classified with `Sign_Of`.
+also yield zero. Use `Value` to convert the raw determinant to an unbounded
+integer and `Sign_Of` to classify it.
 
 The kernel uses native signed 128-bit intermediates. The degree-four
 determinant uses two 128-bit fields and a radix of 2^60. The split gives
@@ -23,7 +23,7 @@ Run `make build`, `make test`, `make test-contracts`, and `make prove` here.
 membership with an explicit boundary result, and signed shoelace area.
 Rings close implicitly. Empty rings have zero area and contain no points.
 Repeated vertices, self-intersections, and either winding order are accepted.
-Run `make differential` with Shapely installed to compare with GEOS.
+The differential tests compare these queries with GEOS through Shapely.
 
 `Geometry.Pairs.Closest` returns two distinct original indices attaining the
 global minimum squared distance. Any minimizing pair is admissible. Equal
@@ -94,8 +94,13 @@ input grid points in increasing lexicographic order.
 `Geometry.Delaunay.Triangulate` materializes the cursor's complete face
 sequence. Its postcondition requires a legal face at every position, strict
 advance, and an empty interval at every gap and after the last face. The
-collector grows chunks geometrically and reuses directional witnesses across
-faces in a row. `Reference_Triangulate` produces the same ordered mesh by
+collector grows output chunks geometrically. For each pivot it removes sites
+whose connecting edge has a strict diameter-disk witness on each side.
+It searches the retained sites in original order and checks each candidate
+against the full input. The proof shows that every global face survives the
+reduction, including the first-occurrence rule for duplicate sites. The bulk
+routine uses linear scratch space plus its output and still takes O(n³) in
+the worst case. `Reference_Triangulate` produces the same ordered mesh by
 exhaustive face testing.
 
 ```ada
