@@ -10,6 +10,17 @@ is
    is (Character'Pos (C) - Character'Pos ('0'))
    with Pre => C in '0' .. '9', Post => Digit'Result <= 9;
 
+   type Limits is array (Natural range 0 .. 18) of Bits;
+   function Decimal_Limits return Limits is
+      R : Limits := [others => 1];
+   begin
+      for J in 1 .. 18 loop
+         R (J) := R (J - 1) * 10;
+      end loop;
+      return R;
+   end Decimal_Limits;
+   Bound : constant Limits := Decimal_Limits;
+
    function Scan (S : String) return Numeral is
       N                                   : Numeral;
       State                               : Phase := Start;
@@ -24,7 +35,9 @@ is
              (Before <= Total
                 and Leading <= Total
                 and Total <= Wide (J - S'First));
-         pragma Loop_Invariant (N.Lead < 10**N.Count);
+         pragma
+           Loop_Invariant
+             (N.Lead < Bound (N.Count) and (N.Count = 0 or N.Lead > 0));
          pragma
            Loop_Invariant
              (N.Count = 0
@@ -131,12 +144,12 @@ is
       return String
    is
       D   : constant String (1 .. Digits_Text'Length) := Digits_Text;
-      E   : constant Integer := K + D'Length - 1;
-      Img : constant String := Integer'Image (abs E);
+      E   : constant Wide := Wide (K) + Wide (D'Length) - 1;
+      Img : constant String := Wide'Image (abs E);
    begin
       return
         (if Negative then "-" else "")
-        & D (1)
+        & D (1 .. Natural'Min (1, D'Length))
         & (if D'Length > 1 then "." & D (2 .. D'Last) else "")
         & (if E = 0
            then ""

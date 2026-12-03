@@ -2,16 +2,18 @@ package body Float_Text.Exact
   with SPARK_Mode
 is
    Fives : constant array (Precision) of Valid_Big_Integer :=
-     [5**150, 5**1075];
+     [5 * 5**149, 5 * 5**1074];
 
    function Decode (P : Precision; Mag : Bits) return Cell is
       Field    : constant Natural := Natural (Mag / Hidden (P));
       Fraction : constant Bits := Mag mod Hidden (P);
       M        : constant Bits :=
         (if Field = 0 then Fraction else Hidden (P) + Fraction);
-      Radius   : constant Valid_Big_Integer :=
-        Fives (P) * 2**(Natural'Max (1, Field) - 1);
+      Scale : constant Valid_Big_Integer := 2**(Natural'Max (1, Field) - 1);
+      Radius : constant Valid_Big_Integer := Fives (P) * Scale;
    begin
+      pragma Assert (Fives (P) >= 2);
+      pragma Assert (Scale >= 1);
       return (Words.To_Big_Integer (M) * 2 * Radius, Radius);
    end Decode;
 

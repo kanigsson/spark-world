@@ -1,6 +1,7 @@
 with Ada.Text_IO; use Ada.Text_IO;
 with Float_Text;  use Float_Text;
 with Float_Text.Reference;
+with Float_Text.Codec;
 
 procedure Queries is
 begin
@@ -12,12 +13,18 @@ begin
          Arg  : constant String := Line (3 .. Line'Last);
       begin
          case Line (2) is
-            when 'f'    =>
+            when 'F'       =>
+               Put_Line (Codec.Format (P, Bits'Value (Arg)));
+
+            when 'f'       =>
                Put_Line (Reference.Format (P, Bits'Value (Arg)));
 
-            when 'p'    =>
+            when 'p' | 'P' =>
                declare
-                  R : constant Parse_Result := Reference.Parse (P, Arg);
+                  R : constant Parse_Result :=
+                    (if Line (2) = 'P'
+                     then Codec.Parse (P, Arg)
+                     else Reference.Parse (P, Arg));
                begin
                   case R.Status is
                      when Ok     =>
@@ -28,7 +35,7 @@ begin
                   end case;
                end;
 
-            when others =>
+            when others    =>
                raise Program_Error;
          end case;
       end;

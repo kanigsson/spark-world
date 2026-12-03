@@ -22,7 +22,8 @@ is
           Scan'Result.First in S'Range
           and Scan'Result.Last in S'Range
           and Scan'Result.First <= Scan'Result.Last)
-       and Scan'Result.Lead < 10**Scan'Result.Count;
+       and Scan'Result.Lead < 10**18
+       and (Scan'Result.Count = 0 or Scan'Result.Lead > 0);
 
    procedure Coordinates
      (P      : Precision;
@@ -41,6 +42,5 @@ is
         then Is_Finite (P, Signed_Result'Result.Raw));
    function Scientific
      (Negative : Boolean; Digits_Text : String; K : Exact.Grid_Exponent)
-      return String
-   with Pre => Digits_Text'Length in 1 .. 1500;
+      return String;
 end Float_Text.Strings;

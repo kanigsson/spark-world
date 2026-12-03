@@ -20,6 +20,7 @@ CASES = {
     "sp1_0": "INVALID",
     "dp": "INVALID",
 }
+CASES.update({key[0] + key[1].upper() + key[2:]: value for key, value in CASES.items()})
 exe = Path(__file__).resolve().parents[1] / "bin" / "queries"
 out = subprocess.run([exe], input="\n".join(CASES) + "\n", text=True,
                      capture_output=True, check=True).stdout.splitlines()
