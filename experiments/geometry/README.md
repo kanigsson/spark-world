@@ -16,3 +16,9 @@ each signed partial product room to accumulate before one normalization.
 The mathematical contracts use Ada's unbounded integers.
 
 Run `make build`, `make test`, `make test-contracts`, and `make prove` here.
+
+`Geometry.Polygons` provides closed-segment intersection, even-odd ring
+membership with an explicit boundary result, and signed shoelace area.
+Rings close implicitly. Empty rings have zero area and contain no points.
+Repeated vertices, self-intersections, and either winding order are accepted.
+Run `make differential` with Shapely installed to compare with GEOS.

@@ -17,3 +17,8 @@ test: build
 	python3 tests/kernel.py
 test-contracts:
 	$(MAKE) test GPRBUILD="$(GPRBUILD) -XGEOMETRY_BUILD=checks"
+
+PYTHON ?= python3
+.PHONY: differential
+differential: test
+	$(PYTHON) tests/polygons.py
