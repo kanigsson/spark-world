@@ -1,0 +1,83 @@
+with Ada.Command_Line; use Ada.Command_Line;
+with Ada.Text_IO;      use Ada.Text_IO;
+with Bench_Timing;     use Bench_Timing;
+with Interfaces;       use Interfaces;
+with Geometry;         use Geometry;
+with Geometry.Pairs;   use Geometry.Pairs;
+with Geometry.Pairs.Measure_Build;
+
+procedure Measure is
+   Mode    : constant String := Argument (1);
+   N       : constant Positive := Positive'Value (Argument (2));
+   Repeats : constant Positive := Positive'Value (Argument (3));
+   Full    : constant Boolean :=
+     Argument_Count = 4 and then Argument (4) = "full";
+   State   : Unsigned_32 := 123456789;
+   function Next return Coordinate is
+   begin
+      State := State xor Shift_Left (State, 13);
+      State := State xor Shift_Right (State, 17);
+      State := State xor Shift_Left (State, 5);
+      return
+        (if Full
+         then Coordinate (Wide (State) - 2**31)
+         else Coordinate (State mod 2**20) - 2**19);
+   end Next;
+   P       : Point_Array (1 .. N);
+   Sum     : Wide := 0;
+begin
+   for V of P loop
+      V.X := Next;
+      V.Y := Next;
+   end loop;
+   declare
+      Start : constant Stopwatch := Started;
+   begin
+      for R in 1 .. Repeats loop
+         if Mode = "closest" or Mode = "reference" then
+            declare
+               B : constant Index_Pair :=
+                 (if Mode = "closest" then Closest (P) else Reference (P));
+            begin
+               Sum := Sum + Separation (P, B);
+            end;
+         elsif Mode = "build" then
+            Sum := Sum + Wide (Measure_Build (P));
+         elsif Mode = "circle" then
+            for I in 4 .. N loop
+               Sum :=
+                 Sum
+                 + Sign'Pos
+                     (In_Circle (P (I - 3), P (I - 2), P (I - 1), P (I)));
+            end loop;
+         elsif Mode = "det" then
+            for I in 4 .. N loop
+               Sum :=
+                 Sum
+                 + Sign'Pos
+                     (Sign_Of
+                        (Circle_Determinant
+                           (P (I - 3), P (I - 2), P (I - 1), P (I))));
+            end loop;
+         else
+            raise Program_Error;
+         end if;
+      end loop;
+      Put_Line (Duration'Image (Elapsed (Start)) & Sum'Image);
+   end;
+   declare
+      Status : File_Type;
+   begin
+      Open (Status, In_File, "/proc/self/status");
+      while not End_Of_File (Status) loop
+         declare
+            Line : constant String := Get_Line (Status);
+         begin
+            if Line'Length >= 6 and then Line (1 .. 6) = "VmHWM:" then
+               Put_Line (Line);
+            end if;
+         end;
+      end loop;
+      Close (Status);
+   end;
+end Measure;
