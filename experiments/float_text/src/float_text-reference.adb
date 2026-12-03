@@ -4,6 +4,28 @@ with Float_Text.Strings;
 package body Float_Text.Reference
   with SPARK_Mode
 is
+   function Decimal_Digits (Value : Exact.Big.Valid_Big_Integer) return String
+   with
+     Pre  =>
+       Exact.Big.">=" (Value, 0) and Exact.Big."<" (Value, Exact.Ceiling),
+     Post => Decimal_Digits'Result'Length in 1 .. Exact.Capacity
+   is
+      use Exact.Big;
+      V : Valid_Big_Integer := Value;
+      D : String (1 .. Exact.Capacity) := [others => '0'];
+   begin
+      for J in reverse D'Range loop
+         pragma Loop_Invariant (V >= 0 and V < Big_Integer'(10)**J);
+         D (J) := Character'Val (Character'Pos ('0') + To_Integer (V mod 10));
+         V := V / 10;
+         if V = 0 then
+            return D (J .. D'Last);
+         end if;
+      end loop;
+      pragma Assert (V = 0);
+      return D;
+   end Decimal_Digits;
+
    function Format (P : Precision; Raw : Bits) return String is
       Negative : constant Boolean := Raw >= Sign_Bit (P);
       Mag      : constant Bits :=
@@ -14,25 +36,26 @@ is
       end if;
       declare
          D     : constant Exact.Decimal := Exact.Shortest (P, Mag);
-         Image : constant String := Exact.Big.To_String (D.Coefficient);
+         Image : constant String := Decimal_Digits (D.Coefficient);
       begin
-         return
-           Strings.Scientific (Negative, Image (2 .. Image'Last), D.Exponent);
+         return Strings.Scientific (Negative, Image, D.Exponent);
       end;
    end Format;
 
    function Parse (P : Precision; Text : String) return Parse_Result is
-      N      : constant Strings.Numeral := Strings.Scan (Text);
-      Floor  : Exact.Big.Valid_Big_Integer;
-      Sticky : Boolean;
+      N : constant Strings.Numeral := Strings.Scan (Text);
    begin
       if not N.Valid then
          return (Status => Invalid);
       elsif N.Count = 0 then
          return Strings.Signed_Result (P, N.Negative, 0);
       end if;
-      Strings.Coordinates (P, Text, N, Floor, Sticky);
-      return
-        Strings.Signed_Result (P, N.Negative, Exact.Round (P, Floor, Sticky));
+      declare
+         V : constant Strings.Coordinate := Strings.Coordinates (P, Text, N);
+      begin
+         return
+           Strings.Signed_Result
+             (P, N.Negative, Exact.Round (P, V.Floor, V.Sticky));
+      end;
    end Parse;
 end Float_Text.Reference;

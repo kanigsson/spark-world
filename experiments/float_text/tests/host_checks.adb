@@ -1,0 +1,37 @@
+with Float_Text;        use Float_Text;
+with Float_Text.Codec;
+with Float_Text.Native; use Float_Text.Native;
+with Test_Checks;       use Test_Checks;
+
+procedure Host_Checks is
+   use type Bits;
+   S : String (Integer'Last - 2 .. Integer'Last) := "0.1";
+begin
+   Start ("native bits and high string bounds");
+   Check (To_Bits (Float'(1.0)) = 16#3F80_0000#);
+   Check (To_Bits (Long_Float'(1.0)) = 16#3FF0_0000_0000_0000#);
+   for P in Precision loop
+      declare
+         Values : constant array (1 .. 3) of Bits := [0, 1, Infinity (P) - 1];
+      begin
+         for Mag of Values loop
+            for Negative in Boolean loop
+               declare
+                  Raw : constant Bits :=
+                    Mag + (if Negative then Sign_Bit (P) else 0);
+               begin
+                  Check
+                    ((if P = Binary32
+                      then To_Bits (To_Float (Raw))
+                      else To_Bits (To_Long_Float (Raw)))
+                     = Raw);
+               end;
+            end loop;
+         end loop;
+      end;
+   end loop;
+   Check (Codec.Parse (Binary32, S).Raw = To_Bits (Float'(0.1)));
+   S := "1e+";
+   Check (Codec.Parse (Binary64, S).Status = Invalid);
+   Report;
+end Host_Checks;

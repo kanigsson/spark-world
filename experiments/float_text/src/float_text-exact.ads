@@ -17,14 +17,47 @@ is
    function Hidden (P : Precision) return Bits
    is (if P = Binary32 then 2**23 else 2**52);
 
+   function Field_Of (P : Precision; Mag : Bits) return Natural
+   is (if P = Binary32 then Natural (Mag / 2**23) else Natural (Mag / 2**52))
+   with Pre => Mag < Infinity (P), Post => Field_Of'Result <= 2046;
+   function Mantissa (P : Precision; Mag : Bits) return Bits
+   is (Mag mod Hidden (P) + (if Mag < Hidden (P) then 0 else Hidden (P)))
+   with
+     Pre  => Mag < Infinity (P),
+     Post =>
+       Mantissa'Result < 2 * Hidden (P)
+       and (if Mag > 0 then Mantissa'Result > 0);
+   function Scale_Of (F : Natural) return Valid_Big_Integer
+   is (2**(Natural'Max (1, F) - 1));
+   Fives : constant array (Precision) of Valid_Big_Integer :=
+     [5 * 5**149, 5 * 5**1074];
+
+   --  Coordinates need at most 1384 decimal digits for binary64. This
+   --  loose bound also covers a rounding endpoint and the reference scratch.
+   Capacity : constant := 1800;
+   function Ceiling return Valid_Big_Integer
+   is (10**Capacity);
+
    type Cell is record
       Center, Radius : Valid_Big_Integer;
    end record;
 
    function Decode (P : Precision; Mag : Bits) return Cell
-   with Pre => Mag < Infinity (P), Post => Decode'Result.Radius >= 2;
+   with
+     Pre  => Mag < Infinity (P),
+     Post =>
+       Decode'Result.Radius >= 2
+       and Decode'Result.Center >= 0
+       and Decode'Result.Center + Decode'Result.Radius < Ceiling
+       and Decode'Result.Radius = Fives (P) * Scale_Of (Field_Of (P, Mag))
+       and Decode'Result.Center
+           = Words.To_Big_Integer (Mantissa (P, Mag))
+             * 2
+             * Decode'Result.Radius;
    function Upper (P : Precision; Mag : Bits) return Valid_Big_Integer
-   with Pre => Mag < Infinity (P);
+   with
+     Pre  => Mag < Infinity (P),
+     Post => Upper'Result = Decode (P, Mag).Center + Decode (P, Mag).Radius;
    --  A sticky tail denotes any strictly positive remainder less than one
    --  coordinate unit. At an exact midpoint the even binary code wins.
    function Above
@@ -60,7 +93,13 @@ is
      Pre  => Mag in 1 .. Infinity (P) - 1,
      Post =>
        Bounds'Result.Low <= Bounds'Result.Value
-       and Bounds'Result.Value <= Bounds'Result.High;
+       and Bounds'Result.Value <= Bounds'Result.High
+       and Bounds'Result.Value >= 0
+       and Bounds'Result.High < Ceiling
+       and Bounds'Result.Low
+           = Upper (P, Mag - 1) + Words.To_Big_Integer (Mag mod 2)
+       and Bounds'Result.High
+           = Upper (P, Mag) - Words.To_Big_Integer (Mag mod 2);
 
    type Candidates is record
       Down, Up : Valid_Big_Integer;
@@ -75,11 +114,23 @@ is
    is (Inside (I, Neighbours (I, Unit).Down * Unit)
        or else Inside (I, Neighbours (I, Unit).Up * Unit))
    with Pre => Unit > 0;
+   function Preferred
+     (I : Interval; Unit, Candidate, Other : Valid_Big_Integer) return Boolean
+   is (not Inside (I, Other * Unit)
+       or else Candidate = Other
+       or else abs (Candidate * Unit - I.Value) < abs (Other * Unit - I.Value)
+       or else (abs (Candidate * Unit - I.Value) = abs (Other * Unit - I.Value)
+                and then Candidate mod 2 = 0));
    function Best
      (I : Interval; Unit : Valid_Big_Integer) return Valid_Big_Integer
    with
      Pre  => Unit > 0 and then Fits (I, Unit),
-     Post => Best'Result * Unit >= I.Low and then Best'Result * Unit <= I.High;
+     Post =>
+       Inside (I, Best'Result * Unit)
+       and then (Best'Result = Neighbours (I, Unit).Down
+                 or Best'Result = Neighbours (I, Unit).Up)
+       and then Preferred (I, Unit, Best'Result, Neighbours (I, Unit).Down)
+       and then Preferred (I, Unit, Best'Result, Neighbours (I, Unit).Up);
 
    type Decimal is record
       Coefficient : Valid_Big_Integer;
@@ -96,5 +147,14 @@ is
    function Shortest (P : Precision; Mag : Bits) return Decimal
    with
      Pre  => Mag in 1 .. Infinity (P) - 1,
-     Post => Is_Shortest (Bounds (P, Mag), P, Shortest'Result);
+     Post =>
+       Is_Shortest (Bounds (P, Mag), P, Shortest'Result)
+       and then Shortest'Result.Coefficient >= 0
+       and then Shortest'Result.Coefficient < Ceiling
+       and then Rounded
+                  (P,
+                   Shortest'Result.Coefficient
+                   * Step (P, Shortest'Result.Exponent),
+                   False,
+                   Mag);
 end Float_Text.Exact;

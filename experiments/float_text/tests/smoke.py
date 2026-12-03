@@ -1,5 +1,6 @@
 from pathlib import Path
 import subprocess
+import sys
 
 CASES = {
     "df0": "0",
@@ -21,8 +22,8 @@ CASES = {
     "dp": "INVALID",
 }
 CASES.update({key[0] + key[1].upper() + key[2:]: value for key, value in CASES.items()})
-exe = Path(__file__).resolve().parents[1] / "bin" / "queries"
+exe = Path(__file__).resolve().parents[1] / (sys.argv[1] if len(sys.argv) > 1 else "bin/queries")
 out = subprocess.run([exe], input="\n".join(CASES) + "\n", text=True,
                      capture_output=True, check=True).stdout.splitlines()
 assert out == list(CASES.values()), list(zip(CASES.items(), out))
-print(f"{len(CASES)} reference cases passed")
+print(f"{len(CASES)} conversion cases passed")

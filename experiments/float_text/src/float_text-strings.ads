@@ -25,13 +25,15 @@ is
        and Scan'Result.Lead < 10**18
        and (Scan'Result.Count = 0 or Scan'Result.Lead > 0);
 
-   procedure Coordinates
-     (P      : Precision;
-      S      : String;
-      N      : Numeral;
-      Floor  : out Valid_Big_Integer;
-      Sticky : out Boolean)
-   with Pre => N.First in S'Range and N.Last in S'Range, Post => Floor >= 0;
+   type Coordinate is record
+      Floor  : Valid_Big_Integer;
+      Sticky : Boolean;
+   end record;
+   function Coordinates
+     (P : Precision; S : String; N : Numeral) return Coordinate
+   with
+     Pre  => N.First in S'Range and N.Last in S'Range,
+     Post => Coordinates'Result.Floor >= 0;
 
    function Signed_Result
      (P : Precision; Negative : Boolean; Mag : Bits) return Parse_Result
@@ -42,5 +44,6 @@ is
         then Is_Finite (P, Signed_Result'Result.Raw));
    function Scientific
      (Negative : Boolean; Digits_Text : String; K : Exact.Grid_Exponent)
-      return String;
+      return String
+   with Pre => Digits_Text'Length in 1 .. Exact.Capacity;
 end Float_Text.Strings;

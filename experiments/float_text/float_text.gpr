@@ -3,8 +3,15 @@ library project Float_Text is
    for Object_Dir use "obj/lib";
    for Library_Dir use "lib";
    for Library_Name use "float_text";
+   type Build_Mode is ("release", "contracts");
+   Mode : Build_Mode := external ("FLOAT_TEXT_BUILD", "release");
    package Compiler is
-      for Default_Switches ("Ada") use ("-gnat2022", "-O2", "-gnatwa");
+      case Mode is
+         when "release" =>
+            for Default_Switches ("Ada") use ("-gnat2022", "-O2", "-gnatwa");
+         when "contracts" =>
+            for Default_Switches ("Ada") use ("-gnat2022", "-O2", "-gnatwa", "-gnata");
+      end case;
    end Compiler;
    package Prove is
       for Proof_Dir use "proof";

@@ -1,6 +1,7 @@
 include ../../tools/project.mk
 
-GNATPROVE ?= gnatprove
+# All SPARK units are checked with the repository FSF prover.
+GNATPROVE ?= $(SPARK_WORLD_PROVE)
 PROOF = -P float_text.gpr -j$(JOBS)
 
 .PHONY: build flow prove
@@ -9,12 +10,19 @@ build:
 flow:
 	$(GNATPROVE) $(PROOF) --mode=flow
 prove:
-	$(GNATPROVE) $(PROOF) --level=2 --timeout=10 --prover=cvc5,z3 --counterexamples=off
+	$(GNATPROVE) $(PROOF) --level=2 --timeout=15 --prover=cvc5,z3,altergo --counterexamples=off
 
 .PHONY: test
 test: build
 	$(GPRBUILD) -p -P tests.gpr -j$(JOBS)
 	python3 tests/smoke.py
+	bin/host_checks
+
+.PHONY: test-contracts
+test-contracts:
+	$(GPRBUILD) -p -P tests.gpr -XFLOAT_TEXT_BUILD=contracts --subdirs=contracts -j$(JOBS)
+	python3 tests/smoke.py bin/contracts/queries
+	bin/contracts/host_checks
 
 bin/oracle: tests/oracle.cpp
 	mkdir -p bin
@@ -24,3 +32,9 @@ bin/oracle: tests/oracle.cpp
 differential: test bin/oracle
 	python3 tools/powers.py --check
 	python3 tests/differential.py
+	python3 tests/specification.py
+
+.PHONY: bench
+bench: build
+	$(GPRBUILD) -p -P tests.gpr -j$(JOBS)
+	python3 tests/bench.py

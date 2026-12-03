@@ -1,20 +1,63 @@
+with Float_Text.Arithmetic; use Float_Text.Arithmetic;
+
 package body Float_Text.Exact
   with SPARK_Mode
 is
-   Fives : constant array (Precision) of Valid_Big_Integer :=
-     [5 * 5**149, 5 * 5**1074];
+   function Make_Cell (M, Scale, Five : Valid_Big_Integer) return Cell
+   with
+     Pre  =>
+       M >= 0
+       and M <= 9_007_199_254_740_992
+       and Scale >= 1
+       and Scale <= Big_Integer'(10)**682
+       and Five >= 2
+       and Five <= Big_Integer'(10)**1075,
+     Post =>
+       Make_Cell'Result.Radius >= 2
+       and Make_Cell'Result.Center >= 0
+       and Make_Cell'Result.Center + Make_Cell'Result.Radius < Ceiling
+       and Make_Cell'Result.Radius = Five * Scale
+       and Make_Cell'Result.Center = M * 2 * Make_Cell'Result.Radius
+   is
+      R : constant Valid_Big_Integer := Five * Scale;
+      C : constant Valid_Big_Integer := M * 2 * R;
+   begin
+      Product_Bounds
+        (Five, Scale, 2, Big_Integer'(10)**1075, 1, Big_Integer'(10)**682);
+      Join (1075, 682);
+      Product_Bounds (M * 2, R, 0, 2 * M, 0, R);
+      pragma Assert (R >= 2 and C >= 0);
+      pragma Assert (R <= Big_Integer'(10)**1757);
+      pragma Assert (C + R = (2 * M + 1) * R);
+      Join (1, 1);
+      Join (2, 2);
+      Join (4, 4);
+      Join (8, 8);
+      Join (16, 1);
+      pragma Assert (Big_Integer'(10)**17 = 100_000_000_000_000_000);
+      pragma Assert (2 * M + 1 <= Big_Integer'(10)**17);
+      Product_Bounds
+        (2 * M + 1, R, 0, Big_Integer'(10)**17, 0, Big_Integer'(10)**1757);
+      Join (17, 1757);
+      pragma Assert (C + R <= Big_Integer'(10)**1774);
+      return (C, R);
+   end Make_Cell;
 
    function Decode (P : Precision; Mag : Bits) return Cell is
-      Field    : constant Natural := Natural (Mag / Hidden (P));
-      Fraction : constant Bits := Mag mod Hidden (P);
-      M        : constant Bits :=
-        (if Field = 0 then Fraction else Hidden (P) + Fraction);
-      Scale : constant Valid_Big_Integer := 2**(Natural'Max (1, Field) - 1);
-      Radius : constant Valid_Big_Integer := Fives (P) * Scale;
+      Field : constant Natural := Field_Of (P, Mag);
+      M     : constant Bits := Mantissa (P, Mag);
+      Scale : constant Valid_Big_Integer := Scale_Of (Field);
    begin
+      pragma Assert (M <= 2**53);
+      pragma Assert (Scale <= Big_Integer'(2)**2046);
+      Octets (682);
+      Power_Order (8, 10, 682);
+      pragma Assert (Big_Integer'(2)**2046 <= Big_Integer'(10)**682);
       pragma Assert (Fives (P) >= 2);
-      pragma Assert (Scale >= 1);
-      return (Words.To_Big_Integer (M) * 2 * Radius, Radius);
+      Power_Order (5, 10, Places (P));
+      pragma Assert (Fives (P) = Big_Integer'(5)**Places (P));
+      pragma Assert (Fives (P) <= Big_Integer'(10)**1075);
+      return Make_Cell (Words.To_Big_Integer (M), Scale, Fives (P));
    end Decode;
 
    function Upper (P : Precision; Mag : Bits) return Valid_Big_Integer is
@@ -49,6 +92,96 @@ is
       return L;
    end Round;
 
+   procedure Double_Predecessor (M, Prev : Bits)
+   with
+     Ghost,
+     Pre  => M in 1 .. 2**53 and Prev = 2 * M - 1,
+     Post => Words.To_Big_Integer (Prev) + 1 = 2 * Words.To_Big_Integer (M)
+   is
+   begin
+      null;
+   end Double_Predecessor;
+
+   procedure Double_Spacing (M, Before, R : Valid_Big_Integer)
+   with
+     Ghost,
+     Pre  => Before + 1 = 2 * M,
+     Post => M * 2 * (2 * R) = Before * 2 * R + 2 * R
+   is
+   begin
+      null;
+   end Double_Spacing;
+   procedure Previous_Field (P : Precision; Mag : Bits)
+   with
+     Ghost,
+     Pre  => Mag in 1 .. Infinity (P) - 1,
+     Post =>
+       Field_Of (P, Mag - 1)
+       = Field_Of (P, Mag) - (if Mag mod Hidden (P) = 0 then 1 else 0)
+   is
+   begin
+      if P = Binary32 then
+         pragma
+           Assert
+             ((Mag - 1) / 2**23
+                = Mag / 2**23 - (if Mag mod 2**23 = 0 then 1 else 0));
+      else
+         pragma
+           Assert
+             ((Mag - 1) / 2**52
+                = Mag / 2**52 - (if Mag mod 2**52 = 0 then 1 else 0));
+      end if;
+   end Previous_Field;
+
+   procedure Adjacent (P : Precision; Mag : Bits)
+   with
+     Ghost,
+     Pre  => Mag in 1 .. Infinity (P) - 1,
+     Post =>
+       Upper (P, Mag - 1)
+       = Decode (P, Mag).Center
+         - (if Mag > Hidden (P) and Mag mod Hidden (P) = 0
+            then Decode (P, Mag).Radius / 2
+            else Decode (P, Mag).Radius)
+   is
+      F      : constant Natural := Field_Of (P, Mag);
+      Prev   : constant Natural := Field_Of (P, Mag - 1);
+      M      : constant Bits := Mantissa (P, Mag);
+      Before : constant Bits := Mantissa (P, Mag - 1);
+      C      : constant Cell := Decode (P, Mag);
+      B      : constant Cell := Decode (P, Mag - 1);
+   begin
+      Previous_Field (P, Mag);
+      if Mag > Hidden (P) and Mag mod Hidden (P) = 0 then
+         pragma Assert (M = Hidden (P) and Before = 2 * Hidden (P) - 1);
+         pragma Assert (Prev = F - 1 and F >= 2);
+         pragma Assert (Scale_Of (F) = 2 * Scale_Of (Prev));
+         pragma Assert (C.Radius = 2 * B.Radius);
+         pragma Assert (Before = 2 * M - 1);
+         Double_Predecessor (M, Before);
+         pragma
+           Assert
+             (Words.To_Big_Integer (Before) + 1
+                = 2 * Words.To_Big_Integer (M));
+         Double_Spacing
+           (Words.To_Big_Integer (M), Words.To_Big_Integer (Before), B.Radius);
+         pragma Assert (C.Center = B.Center + 2 * B.Radius);
+      else
+         if Mag mod Hidden (P) = 0 then
+            pragma Assert (Mag = Hidden (P));
+            pragma Assert (Prev = 0 and F = 1);
+         else
+            pragma Assert (Prev = F);
+         end if;
+         pragma Assert (Prev = F or (Prev = 0 and F = 1));
+         pragma Assert (C.Radius = B.Radius);
+         pragma Assert (Before = M - 1);
+         pragma
+           Assert
+             (Words.To_Big_Integer (Before) + 1 = Words.To_Big_Integer (M));
+         pragma Assert (C.Center = B.Center + 2 * B.Radius);
+      end if;
+   end Adjacent;
    function Bounds (P : Precision; Mag : Bits) return Interval is
       C            : constant Cell := Decode (P, Mag);
       Lower_Radius : constant Valid_Big_Integer :=
@@ -58,6 +191,7 @@ is
       Open_End     : constant Valid_Big_Integer :=
         (if Mag mod 2 = 0 then 0 else 1);
    begin
+      Adjacent (P, Mag);
       return
         (C.Center - Lower_Radius + Open_End,
          C.Center,
@@ -105,6 +239,25 @@ is
             end if;
          end;
       end loop;
-      return (Best (I, Step (P, L)), L);
+      declare
+         Unit  : constant Valid_Big_Integer := Step (P, L);
+         Value : constant Valid_Big_Integer := Best (I, Unit);
+      begin
+         Nonnegative_Quotient (I.Value, Unit);
+         pragma Assert (Neighbours (I, Unit).Down >= 0);
+         pragma Assert (Value >= 0);
+         pragma Assert (Value <= Value * Unit);
+         pragma Assert (Inside (I, Value * Unit));
+         pragma Assert ((Mag - 1) mod 2 /= Mag mod 2);
+         if Mag mod 2 = 0 then
+            pragma Assert (Value * Unit >= Upper (P, Mag - 1));
+            pragma Assert (Value * Unit <= Upper (P, Mag));
+         else
+            pragma Assert (Value * Unit > Upper (P, Mag - 1));
+            pragma Assert (Value * Unit < Upper (P, Mag));
+         end if;
+         pragma Assert (Rounded (P, Value * Unit, False, Mag));
+         return (Value, L);
+      end;
    end Shortest;
 end Float_Text.Exact;

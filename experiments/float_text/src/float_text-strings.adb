@@ -1,3 +1,5 @@
+with Float_Text.Arithmetic; use Float_Text.Arithmetic;
+
 package body Float_Text.Strings
   with SPARK_Mode
 is
@@ -9,17 +11,6 @@ is
    function Digit (C : Character) return Natural
    is (Character'Pos (C) - Character'Pos ('0'))
    with Pre => C in '0' .. '9', Post => Digit'Result <= 9;
-
-   type Limits is array (Natural range 0 .. 18) of Bits;
-   function Decimal_Limits return Limits is
-      R : Limits := [others => 1];
-   begin
-      for J in 1 .. 18 loop
-         R (J) := R (J - 1) * 10;
-      end loop;
-      return R;
-   end Decimal_Limits;
-   Bound : constant Limits := Decimal_Limits;
 
    function Scan (S : String) return Numeral is
       N                                   : Numeral;
@@ -37,7 +28,9 @@ is
                 and Total <= Wide (J - S'First));
          pragma
            Loop_Invariant
-             (N.Lead < Bound (N.Count) and (N.Count = 0 or N.Lead > 0));
+             (N.Lead < Bound (N.Count)
+                and N.Lead < 10**18
+                and (N.Count = 0 or N.Lead > 0));
          pragma
            Loop_Invariant
              (N.Count = 0
@@ -63,6 +56,7 @@ is
                         end if;
                         N.Last := J;
                         if N.Count < 18 then
+                           Next_Bound (N.Count);
                            N.Lead := N.Lead * 10 + Bits (Digit (C));
                            N.Count := N.Count + 1;
                         else
@@ -103,18 +97,14 @@ is
       return N;
    end Scan;
 
-   procedure Coordinates
-     (P      : Precision;
-      S      : String;
-      N      : Numeral;
-      Floor  : out Valid_Big_Integer;
-      Sticky : out Boolean)
+   function Coordinates
+     (P : Precision; S : String; N : Numeral) return Coordinate
    is
+      Floor     : Valid_Big_Integer := 0;
+      Sticky    : Boolean := False;
       Remaining : Integer range -1 .. 1475 :=
         Integer'Max (-1, N.Order + Exact.Places (P));
    begin
-      Floor := 0;
-      Sticky := False;
       for J in N.First .. N.Last loop
          pragma Loop_Invariant (Floor >= 0);
          if S (J) in '0' .. '9' then
@@ -126,7 +116,7 @@ is
             end if;
          end if;
       end loop;
-      Floor := Floor * 10**(Remaining + 1);
+      return (Floor * 10**(Remaining + 1), Sticky);
    end Coordinates;
 
    function Signed_Result
@@ -149,7 +139,7 @@ is
    begin
       return
         (if Negative then "-" else "")
-        & D (1 .. Natural'Min (1, D'Length))
+        & D (1)
         & (if D'Length > 1 then "." & D (2 .. D'Last) else "")
         & (if E = 0
            then ""
