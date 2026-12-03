@@ -18,6 +18,7 @@ test: build
 	python3 tests/pairs.py
 	python3 tests/hulls.py
 	python3 tests/meshes.py
+	python3 tests/intersections.py
 test-contracts:
 	$(MAKE) test GPRBUILD="$(GPRBUILD) -XGEOMETRY_BUILD=checks"
 
@@ -29,6 +30,7 @@ differential: test
 	$(PYTHON) tests/pairs.py --scipy
 	$(PYTHON) tests/hulls.py --geos
 	$(PYTHON) tests/meshes.py --external
+	$(PYTHON) tests/intersections.py --geos
 
 .PHONY: bench
 bench:

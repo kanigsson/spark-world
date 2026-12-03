@@ -9,10 +9,11 @@ is
        and then Between (P.Y, A.Y, B.Y)
        and then Orientation (A, B, P) = Zero);
 
-   function Straddles (A, B, C, D : Point) return Boolean
-   is (Orientation (A, B, C) /= Zero
-       and then Orientation (A, B, D) /= Zero
-       and then Orientation (A, B, C) /= Orientation (A, B, D));
+   function Straddles (Start, Finish, P, Q : Point) return Boolean
+   is (Orientation (Start, Finish, P) /= Zero
+       and then Orientation (Start, Finish, Q) /= Zero
+       and then Orientation (Start, Finish, P)
+                /= Orientation (Start, Finish, Q));
 
    function Intersects (A, B, C, D : Point) return Boolean
    with

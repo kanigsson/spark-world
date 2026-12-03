@@ -7,6 +7,8 @@ is
    type Point is record
       X, Y : Coordinate;
    end record;
+   function Before (Left, Right : Point) return Boolean
+   is (Left.X < Right.X or else (Left.X = Right.X and then Left.Y < Right.Y));
    type Point_Array is array (Positive range <>) of Point;
    type Sign is (Negative, Zero, Positive_Sign);
 
@@ -22,10 +24,10 @@ is
 
    --  Differences of two coordinates, including opposite extremes.
    subtype Displacement is Wide range 1 - 2**32 .. 2**32 - 1;
-   function DX (A, B : Point) return Displacement
-   is (Wide (A.X) - Wide (B.X));
-   function DY (A, B : Point) return Displacement
-   is (Wide (A.Y) - Wide (B.Y));
+   function DX (P, Origin : Point) return Displacement
+   is (Wide (P.X) - Wide (Origin.X));
+   function DY (P, Origin : Point) return Displacement
+   is (Wide (P.Y) - Wide (Origin.Y));
 
    subtype Minor is Wide range -(2**65) .. 2**65;
    function Determinant (AX, AY, BX, BY : Displacement) return Minor
@@ -34,8 +36,12 @@ is
        Value (Determinant'Result)
        = Value (AX) * Value (BY) - Value (AY) * Value (BX);
 
-   function Twice_Area (A, B, C : Point) return Minor
-   is (Determinant (DX (B, A), DY (B, A), DX (C, A), DY (C, A)));
+   function Twice_Area (Origin, First, Second : Point) return Minor
+   is (Determinant
+         (DX (First, Origin),
+          DY (First, Origin),
+          DX (Second, Origin),
+          DY (Second, Origin)));
    function Orientation (A, B, C : Point) return Sign
    is (Sign_Of (Twice_Area (A, B, C)));
 
