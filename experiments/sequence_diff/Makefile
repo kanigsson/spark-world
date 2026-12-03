@@ -18,3 +18,9 @@ PYTHON ?= python3
 differential:
 	$(GPRBUILD) -p -P tests.gpr -j$(JOBS)
 	$(PYTHON) tests/differential.py
+	$(PYTHON) tests/alignments.py
+
+.PHONY: bench
+bench:
+	$(GPRBUILD) -p -P tests.gpr -j$(JOBS)
+	$(PYTHON) tests/bench.py

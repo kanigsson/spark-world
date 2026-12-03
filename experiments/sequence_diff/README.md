@@ -36,3 +36,16 @@ the two rectangles. Its working storage is linear in the target length plus
 the logarithmic recursion stack. The postcondition checks both inputs at each
 returned pair. `Lemma_Length_Bound` applies to an arbitrary common subsequence
 and proves that its length cannot exceed the returned length.
+
+`Alignments.Align` implements Needleman–Wunsch and Smith–Waterman with
+configurable match and mismatch scores and a nonnegative linear gap penalty.
+It returns the score, both endpoints and the forward move sequence in the
+used suffix of the output buffer. The `Follows` predicate replays every move,
+including its weight. The global result maximizes score between the two full
+input endpoints. The local result attains the maximum over all grid endpoints
+and permits an empty alignment. The production implementation retains one
+score row and a two-bit predecessor per cell for traceback.
+
+`make differential` also needs Biopython for the alignment score oracle.
+`make bench` runs native comparisons on Linux, reports input construction
+and comparison time separately and reads each process's peak resident memory.
