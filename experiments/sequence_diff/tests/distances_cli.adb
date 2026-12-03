@@ -1,5 +1,6 @@
 with Ada.Text_IO;         use Ada.Text_IO;
 with Character_Diffs;     use Character_Diffs;
+with Character_Bit_Vectors;
 with Character_Distances; use Character_Distances;
 
 --  Line triples allow the differential suite to exercise many pairs per process.
@@ -18,7 +19,8 @@ begin
             & " "
             & Reference (A, B, Levenshtein)'Image
             & " "
-            & Ukkonen (A, B, Limit)'Image);
+            & Ukkonen (A, B, Limit)'Image & " "
+            & Character_Bit_Vectors.Distance (Character_Bit_Vectors.Compile (A), B)'Image);
       end;
    end loop;
 end Distances_CLI;

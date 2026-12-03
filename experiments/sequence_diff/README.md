@@ -61,3 +61,10 @@ matches and the script's cost equals the independent grid optimum. Hirschberg
 runs only in the proof of this search bound. For input lengths N and M,
 the rolling frontier and output use O(N + M) space, while the traceback
 rectangle uses (P + 1)(Q + 1) entries.
+
+`Distances.Bit_Vectors.Compile` prepares a reusable pattern, grouping equal
+elements within each 64-position block. `Distance` propagates horizontal
+score changes across blocks, including a partially occupied final word.
+The proof connects each bit of both output difference vectors to the scalar
+Levenshtein recurrence. The block dictionaries use equality and support
+arbitrary alphabets. Each dictionary lookup compares at most 64 keys.
