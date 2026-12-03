@@ -38,4 +38,14 @@ package Sequence_Diffs.Distances with SPARK_Mode, Pure is
      Global => null,
      Pre    => In_Range (A, B),
      Post   => Reference'Result = Optimum (A, B, A'Length, B'Length, Metric);
+
+   --  Return the exact Levenshtein distance through Limit, or Limit + 1.
+   function Ukkonen (A, B : Sequence; Limit : Count) return Natural
+   with
+     Global => null,
+     Pre    => In_Range (A, B),
+     Post   =>
+       Ukkonen'Result
+       = Natural'Min
+           (Limit + 1, Optimum (A, B, A'Length, B'Length, Levenshtein));
 end Sequence_Diffs.Distances;

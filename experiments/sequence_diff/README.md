@@ -15,3 +15,15 @@ the bounded search and fallback.
 Run `make build`, `make test`, and `make prove` from this directory. The proof
 target analyzes the concrete character instance with arbitrary sequence values
 and lengths satisfying the API preconditions.
+
+`Sequence_Diffs.Distances` accepts slices with arbitrary positive lower
+bounds. `Reference` computes the edit-graph recurrence for unit-cost
+Levenshtein or insertion/deletion distance. `Ukkonen` returns the exact
+Levenshtein distance through the given threshold and returns threshold + 1
+above it. The lower bound from the difference in prefix lengths allows the
+banded implementation to discard all other diagonals. It updates one band in
+place, with at most `2 * Limit + 1` cells. A length difference above the
+threshold returns before allocating the band. See [Ukkonen's paper](https://www.cs.helsinki.fi/u/ukkonen/InfCont85.PDF).
+
+Run `make differential PYTHON=/path/to/python` with RapidFuzz installed to
+compare against its Indel and Levenshtein implementations.
