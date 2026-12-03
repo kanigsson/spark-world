@@ -1,8 +1,8 @@
-package body Spark_Diffs
+package body Sequence_Diffs
   with SPARK_Mode
 is
    function Apply (S : Script; A : Sequence) return Sequence is
-      R : Sequence (1 .. Output_Length (S)) := [others => 0];
+      R : Sequence (1 .. Output_Length (S)) := [others => Default_Element];
       N : Natural := 0;
    begin
       for I in S'Range loop
@@ -284,7 +284,7 @@ is
          S (Used) := (Kind, Src, Dst, V);
       end Push;
    begin
-      S := [others => (Keep, 0, 0, 0)];
+      S := [others => (Keep, 0, 0, Default_Element)];
       Work := [others => [others => -1]];
       Minimal := False;
       --  Search uses only reachable coordinates; -1 denotes no path.
@@ -437,4 +437,4 @@ is
       Last := Used;
       Unique (A, B, Apply (S (1 .. Last), A), S (1 .. Last));
    end Diff;
-end Spark_Diffs;
+end Sequence_Diffs;

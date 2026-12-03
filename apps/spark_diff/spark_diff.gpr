@@ -1,3 +1,4 @@
+with "../../experiments/sequence_diff/sequence_diff.gpr";
 library project Spark_Diff is
    type Build_Mode is ("release", "checks");
    Build : Build_Mode := external ("DIFF_BUILD", "release");

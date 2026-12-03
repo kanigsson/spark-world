@@ -6,7 +6,8 @@ renders line-oriented unified diffs on top of it. The executable is
 
 ## Two theorems, and they are the product
 
-`src/` is the whole proof boundary, and the proof goes past run-time safety to
+`src/spark_diffs.ads` instantiates the generic in
+`../../experiments/sequence_diff/src/` with natural line IDs, and the proof goes past run-time safety to
 two functional results:
 
 - **Roundtrip.** `Apply (S (1 .. Last), A) = B` for every script `Diff`
@@ -55,8 +56,7 @@ make prove            # --level=2, cvc5 and z3
 ```
 
 `Prove` sets `--warnings=error` and `--checks-as-errors=on`, so anything
-outstanding fails the run. The baseline has this project fully proved at 546
-checks.
+outstanding fails the run. Check the instance analysis in the generated proof summary.
 
 The CLI tests apply generated diffs with both GNU `patch --fuzz=0` and `git
 apply`, so byte fidelity is checked against real consumers rather than against
@@ -64,4 +64,4 @@ this project's own renderer.
 
 ## Dependencies
 
-None.
+The Myers implementation lives in [sequence_diff](../../experiments/sequence_diff/).

@@ -11,5 +11,11 @@ project-files = ["spark_diff.gpr"]
 [[depends-on]]
 gnat = ">=12 & <2000"
 
+[[depends-on]]
+sequence_diff = "*"
+
+[[pins]]
+sequence_diff = { path = "../../experiments/sequence_diff" }
+
 [configuration]
 disabled = true

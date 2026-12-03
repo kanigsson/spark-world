@@ -1,0 +1,7 @@
+with "sequence_diff.gpr";
+project Instances is
+   for Source_Dirs use ("examples");
+   for Object_Dir use "obj/instances";
+   package Compiler renames Sequence_Diff.Compiler;
+   package Prove renames Sequence_Diff.Prove;
+end Instances;

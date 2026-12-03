@@ -41,6 +41,8 @@ avoids replacing the system `diff` on PATH.
 
 ## Library API
 
+The engine is a natural-number instance of the
+[generic sequence diff library](../../experiments/sequence_diff/).
 Import `spark_diff.gpr` and `with Spark_Diffs`. A sequence contains natural-number
 symbols: assign equal IDs **if and only if the underlying elements are equal**.
 The same API can compare interned lines, tokens, or byte values. The CLI interns
