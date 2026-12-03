@@ -28,3 +28,6 @@ for n in [256, 4000, 32768]:
 for n in [4000, 32768]:
     for mode in ['hull'] + (['hull_ref'] if n == 4000 else []):
         measure(mode, n, 5)
+for mode in ['mesh', 'mesh_ref']:
+    measure(mode, 128, 2)
+measure('mesh', 256, 2)

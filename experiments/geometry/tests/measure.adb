@@ -1,11 +1,12 @@
-with Ada.Command_Line; use Ada.Command_Line;
-with Ada.Text_IO;      use Ada.Text_IO;
-with Bench_Timing;     use Bench_Timing;
-with Interfaces;       use Interfaces;
-with Geometry;         use Geometry;
-with Geometry.Pairs;   use Geometry.Pairs;
+with Ada.Command_Line;  use Ada.Command_Line;
+with Ada.Text_IO;       use Ada.Text_IO;
+with Bench_Timing;      use Bench_Timing;
+with Interfaces;        use Interfaces;
+with Geometry;          use Geometry;
+with Geometry.Pairs;    use Geometry.Pairs;
 with Geometry.Pairs.Measure_Build;
-with Geometry.Hulls;   use Geometry.Hulls;
+with Geometry.Hulls;    use Geometry.Hulls;
+with Geometry.Delaunay; use Geometry.Delaunay;
 
 procedure Measure is
    Mode    : constant String := Argument (1);
@@ -42,6 +43,23 @@ begin
             begin
                Sum := Sum + Separation (P, B);
             end;
+         elsif Mode = "mesh" then
+            declare
+               Item : Cursor := Next (P);
+            begin
+               while Item.Found loop
+                  Sum := Sum + 1;
+                  Item := Next (P, Item.Edge);
+               end loop;
+            end;
+         elsif Mode = "mesh_ref" then
+            for B in P'Range loop
+               for C in P'Range loop
+                  if Reference_Opposite (P, B, C) /= 0 then
+                     Sum := Sum + 1;
+                  end if;
+               end loop;
+            end loop;
          elsif Mode = "hull" then
             declare
                H : constant Boundary := Convex_Hull (P);

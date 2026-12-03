@@ -62,3 +62,25 @@ Its proof counts points below a linear projection to establish termination
 and capacity. Replacing a runtime radix sort with this ghost count reduced
 one 32,768-point run from 19.65 to 8.43 ms per hull, with peak RSS dropping
 from 4,452 to 2,896 KiB.
+
+`Geometry.Delaunay.Next (P)` starts an exact point-set triangulation.
+While the cursor is found, consume `Face` and call `Next (P, Item.Edge)`.
+Face vertices are original indices in counterclockwise order. Duplicate sites
+use their first occurrence. Empty, singleton and collinear sets have no
+two-dimensional faces.
+
+For four or more sites on one empty circle, the faces form a fan from the
+lexicographically smallest site. B and C must be consecutive on the arc
+away from the root A. The contract requires all sites to lie outside or on
+the circle, and every cocircular site to be on the left of BC or on BC.
+The cursor proves that every earlier directed edge since the previous cursor
+contains no canonical face. Its row and column mapping has a proved inverse.
+
+The streaming routine visits directed edges in input order. An in-circle
+comparison eliminates one of two competing anchors for a given edge. Two
+sites inside the diameter disk on opposite sides rule out the entire edge.
+The scan uses constant working space and O(n³) worst-case time over a mesh.
+`Reference_Opposite` enumerates every anchor against every site, giving an
+O(n⁴) reference mesh. The external tests compare unique triangulations with
+SciPy/Qhull, and check GEOS union and pairwise interior disjointness even
+when multiple diagonals are legal.
