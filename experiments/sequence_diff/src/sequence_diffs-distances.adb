@@ -43,6 +43,60 @@ is
       return Row (B'Length);
    end Reference;
 
+   function Over_Limit (A, B : Sequence; I, J, Limit : Count) return Boolean
+   is (Optimum (A, B, I, J, Levenshtein) > Limit)
+   with
+     Ghost,
+     Pre => In_Range (A, B) and then I <= A'Length and then J <= B'Length;
+
+   procedure Reject_Cell (A, B : Sequence; I, J, Limit : Count)
+   with
+     Ghost,
+     Pre  =>
+       In_Range (A, B)
+       and then I in 1 .. A'Length
+       and then J <= B'Length
+       and then Over_Limit (A, B, I - 1, J, Limit)
+       and then (if J > 0
+                 then
+                   Over_Limit (A, B, I - 1, J - 1, Limit)
+                   and then Over_Limit (A, B, I, J - 1, Limit)),
+     Post => Over_Limit (A, B, I, J, Limit)
+   is
+   begin
+      null;
+   end Reject_Cell;
+
+   --  Every continuation crosses the exhausted row. Costs on every
+   --  outgoing edge are nonnegative, including a zero-cost matching pair.
+   procedure Reject_Remaining (A, B : Sequence; Row, Limit : Count)
+   with
+     Ghost,
+     Pre  =>
+       In_Range (A, B)
+       and then Row <= A'Length
+       and then (for all J in 0 .. B'Length =>
+                   Over_Limit (A, B, Row, J, Limit)),
+     Post => Over_Limit (A, B, A'Length, B'Length, Limit)
+   is
+      pragma
+        Annotate
+          (GNATprove, Hide_Info, "Expression_Function_Body", Over_Limit);
+   begin
+      for I in Row + 1 .. A'Length loop
+         pragma
+           Loop_Invariant
+             (for all J in 0 .. B'Length =>
+                Over_Limit (A, B, I - 1, J, Limit));
+         for J in 0 .. B'Length loop
+            Reject_Cell (A, B, I, J, Limit);
+            pragma
+              Loop_Invariant
+                (for all K in 0 .. J => Over_Limit (A, B, I, K, Limit));
+         end loop;
+      end loop;
+   end Reject_Remaining;
+
    function Ukkonen (A, B : Sequence; Limit : Count) return Natural is
       N   : constant Count := A'Length;
       M   : constant Count := B'Length;
@@ -64,6 +118,7 @@ is
            array (-Integer'Min (N, Limit) .. Integer'Min (M, Limit))
            of Natural := [others => Cap];
          Left, Above : Natural;
+         Viable      : Boolean;
          J           : Count;
       begin
          for K in 0 .. High (0) loop
@@ -77,7 +132,12 @@ is
                 (for all D in Low (I - 1) .. High (I - 1) =>
                    Band (D) = Cell (I - 1, I - 1 + D));
             Left := Cap;
+            Viable := False;
             for K in Low (I) .. High (I) loop
+               pragma
+                 Loop_Invariant
+                   (if not Viable
+                      then (for all D in Low (I) .. K - 1 => Band (D) = Cap));
                pragma
                  Loop_Invariant
                    (for all D in Low (I) .. K - 1 =>
@@ -110,7 +170,28 @@ is
                end if;
                Band (K) := Left;
                pragma Assert (Left = Cell (I, J));
+               Viable := Viable or Left < Cap;
             end loop;
+            if not Viable then
+               for H in 0 .. M loop
+                  if H - I in Low (I) .. High (I) then
+                     pragma
+                       Assert
+                         (Band (H - I) = Cap
+                            and then Band (H - I) = Cell (I, H));
+                  else
+                     pragma
+                       Assert
+                         (Optimum (A, B, I, H, Levenshtein) >= abs (I - H));
+                  end if;
+                  pragma Assert (Over_Limit (A, B, I, H, Limit));
+                  pragma
+                    Loop_Invariant
+                      (for all K in 0 .. H => Over_Limit (A, B, I, K, Limit));
+               end loop;
+               Reject_Remaining (A, B, I, Limit);
+               return Cap;
+            end if;
          end loop;
          return Band (M - N);
       end;

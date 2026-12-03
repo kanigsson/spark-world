@@ -26,7 +26,9 @@ differential:
 	$(PYTHON) tests/alignments.py
 	$(PYTHON) tests/readable.py
 
-.PHONY: bench
+.PHONY: bench bench-oracles
 bench:
 	$(GPRBUILD) -p -P tests.gpr -j$(JOBS)
 	$(PYTHON) tests/bench.py
+bench-oracles:
+	$(PYTHON) tests/bench_oracles.py
