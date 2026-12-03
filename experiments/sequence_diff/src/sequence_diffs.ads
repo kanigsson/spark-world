@@ -108,6 +108,17 @@ package Sequence_Diffs with SPARK_Mode, Pure is
        Edit_Cost'Result = Prefix_Cost (S, S'Length)
        and then Edit_Cost'Result <= S'Length;
 
+   function Keeps_Pair (S : Script; P : Matched_Pair; Rank : Positive) return Boolean is
+     (P.X <= Max_Length and then P.Y <= Max_Length and then
+      P.X + P.Y - Rank in S'Range and then
+      S (P.X + P.Y - Rank).Kind = Keep and then
+      S (P.X + P.Y - Rank).Source = P.X - 1 and then S (P.X + P.Y - Rank).Target = P.Y - 1)
+   with Ghost;
+
+   function Retains (S : Script; List : Matches) return Boolean is
+     (for all K in List'Range => Keeps_Pair (S, List (K), K - List'First + 1))
+   with Ghost;
+
    procedure From_Matches
      (A, B : Sequence; List : Matches; S : out Script; Last : out Natural)
    with
@@ -126,6 +137,7 @@ package Sequence_Diffs with SPARK_Mode, Pure is
        Last <= S'Length
        and then Describes (A, B, S (1 .. Last))
        and then Apply (S (1 .. Last), A) = B
+       and then Retains (S (1 .. Last), List)
        and then Edit_Cost (S (1 .. Last))
                 = A'Length + B'Length - 2 * List'Length;
 
