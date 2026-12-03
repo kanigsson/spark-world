@@ -19,8 +19,10 @@ begin
             & " "
             & Reference (A, B, Levenshtein)'Image
             & " "
-            & Ukkonen (A, B, Limit)'Image & " "
-            & Character_Bit_Vectors.Distance (Character_Bit_Vectors.Compile (A), B)'Image);
+            & Ukkonen (A, B, Limit)'Image
+            & " "
+            & Character_Bit_Vectors.Distance
+                (Character_Bit_Vectors.Compile (A), B)'Image);
       end;
    end loop;
 end Distances_CLI;

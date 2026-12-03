@@ -128,19 +128,27 @@ is
       Monotone (A, B, P, Q, E.P, E.Q);
    end Witness;
 
-   function Arrived (A, B : Sequence; E : Endpoint) return Boolean is
-     (E.P <= A'Length and then E.Q <= B'Length and then E.P + E.Q <= Optimum (A, B, A'Length, B'Length, Insert_Delete)
-       and then E.P + Reach (A, B, E.P, E.Q) >= A'Length and then E.Q + Reach (A, B, E.P, E.Q) >= B'Length)
+   function Arrived (A, B : Sequence; E : Endpoint) return Boolean
+   is (E.P <= A'Length
+       and then E.Q <= B'Length
+       and then E.P + E.Q <= Optimum (A, B, A'Length, B'Length, Insert_Delete)
+       and then E.P + Reach (A, B, E.P, E.Q) >= A'Length
+       and then E.Q + Reach (A, B, E.P, E.Q) >= B'Length)
    with Ghost, Pre => In_Range (A, B);
 
    type Search_Result is record
       Found : Boolean;
-      E : Endpoint;
+      E     : Endpoint;
    end record;
    function Find_End (A, B : Sequence; Budget : Natural) return Search_Result
-   with Pre => In_Range (A, B),
-     Post => (if Find_End'Result.Found then Arrived (A, B, Find_End'Result.E) and then Find_End'Result.E.P + Find_End'Result.E.Q <= Budget
-              else Budget < Optimum (A, B, A'Length, B'Length, Insert_Delete))
+   with
+     Pre  => In_Range (A, B),
+     Post =>
+       (if Find_End'Result.Found
+        then
+          Arrived (A, B, Find_End'Result.E)
+          and then Find_End'Result.E.P + Find_End'Result.E.Q <= Budget
+        else Budget < Optimum (A, B, A'Length, B'Length, Insert_Delete))
    is
       Row                            : array (0 .. A'Length) of Count :=
         [others => 0];
@@ -187,7 +195,9 @@ is
             Row (P) := H;
          end loop;
          pragma Assert (D < Target.P + Target.Q);
-         if D = Budget then return (False, (0, 0)); end if;
+         if D = Budget then
+            return (False, (0, 0));
+         end if;
          D := D + 1;
       end loop;
    end Find_End;
@@ -268,12 +278,22 @@ is
       end loop;
    end Take_Run;
 
-   procedure Traceback (A, B : Sequence; E : Endpoint; Pairs : out Matches; Last : out Natural)
-   with Pre => In_Range (A, B) and then Arrived (A, B, E) and then Pairs'First = 1 and then Pairs'Last = Natural'Min (A'Length, B'Length),
-     Post => Last <= Pairs'Length and then Common (A, B, Pairs (1 .. Last), 0, 0, A'Length, B'Length)
-       and then 2 * Last + Optimum (A, B, A'Length, B'Length, Insert_Delete) = A'Length + B'Length
+   procedure Traceback
+     (A, B : Sequence; E : Endpoint; Pairs : out Matches; Last : out Natural)
+   with
+     Pre  =>
+       In_Range (A, B)
+       and then Arrived (A, B, E)
+       and then Pairs'First = 1
+       and then Pairs'Last = Natural'Min (A'Length, B'Length),
+     Post =>
+       Last <= Pairs'Length
+       and then Common (A, B, Pairs (1 .. Last), 0, 0, A'Length, B'Length)
+       and then 2 * Last + Optimum (A, B, A'Length, B'Length, Insert_Delete)
+                = A'Length + B'Length
    is
-      pragma Annotate (GNATprove, Hide_Info, "Expression_Function_Body", Common);
+      pragma
+        Annotate (GNATprove, Hide_Info, "Expression_Function_Body", Common);
       Trace                              :
         array (0 .. E.P, 0 .. E.Q) of Count := [others => [others => 0]];
       P                                  : Count := E.P;
@@ -337,7 +357,12 @@ is
       Last := Total;
    end Traceback;
 
-   procedure Optimal_Matches (A, B : Sequence; Trace_Depth : Natural; Pairs : out Matches; Last : out Natural) is
+   procedure Optimal_Matches
+     (A, B        : Sequence;
+      Trace_Depth : Natural;
+      Pairs       : out Matches;
+      Last        : out Natural)
+   is
       R : constant Search_Result := Find_End (A, B, Trace_Depth);
    begin
       if R.Found then

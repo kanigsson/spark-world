@@ -5,11 +5,23 @@ generic
 package Sequence_Diffs.Distances.Shortest_Scripts with SPARK_Mode, Pure is
    --  Search the first Trace_Depth edit layers with Myers. Hirschberg
    --  reconstructs the optimum in linear space beyond that depth.
-   procedure Optimal_Matches (A, B : Sequence; Trace_Depth : Natural; Pairs : out Matches; Last : out Natural)
-   with Global => null, Always_Terminates,
-     Pre => In_Range (A, B) and then Pairs'First = 1 and then Pairs'Last = Natural'Min (A'Length, B'Length),
-     Post => Last <= Pairs'Length and then Common (A, B, Pairs (1 .. Last), 0, 0, A'Length, B'Length)
-       and then 2 * Last + Optimum (A, B, A'Length, B'Length, Insert_Delete) = A'Length + B'Length;
+   procedure Optimal_Matches
+     (A, B        : Sequence;
+      Trace_Depth : Natural;
+      Pairs       : out Matches;
+      Last        : out Natural)
+   with
+     Global => null,
+     Always_Terminates,
+     Pre    =>
+       In_Range (A, B)
+       and then Pairs'First = 1
+       and then Pairs'Last = Natural'Min (A'Length, B'Length),
+     Post   =>
+       Last <= Pairs'Length
+       and then Common (A, B, Pairs (1 .. Last), 0, 0, A'Length, B'Length)
+       and then 2 * Last + Optimum (A, B, A'Length, B'Length, Insert_Delete)
+                = A'Length + B'Length;
 
    procedure Myers (A, B : Sequence; S : out Script; Last : out Natural)
    with

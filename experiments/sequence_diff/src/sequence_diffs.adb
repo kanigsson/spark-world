@@ -86,8 +86,14 @@ is
    end Cost_Of_Prefix;
 
    procedure Preserve_Keeps (Previous, Current : Script; L : Matches)
-   with Ghost, Pre => Previous'First = 1 and then Current'First = 1 and then Previous'Last in 0 .. Current'Length
-      and then Previous = Current (1 .. Previous'Last) and then Retains (Previous, L),
+   with
+     Ghost,
+     Pre  =>
+       Previous'First = 1
+       and then Current'First = 1
+       and then Previous'Last in 0 .. Current'Length
+       and then Previous = Current (1 .. Previous'Last)
+       and then Retains (Previous, L),
      Post => Retains (Current, L)
    is
    begin
@@ -99,7 +105,12 @@ is
    end Preserve_Keeps;
 
    procedure Include_Last (S : Script; L : Matches)
-   with Ghost, Pre => L'Length > 0 and then Retains (S, L (L'First .. L'Last - 1)) and then Keeps_Pair (S, L (L'Last), L'Length),
+   with
+     Ghost,
+     Pre  =>
+       L'Length > 0
+       and then Retains (S, L (L'First .. L'Last - 1))
+       and then Keeps_Pair (S, L (L'Last), L'Length),
      Post => Retains (S, L)
    is
    begin
@@ -157,8 +168,11 @@ is
           and then X = X'Old + (if Kind = Insert then 0 else 1)
           and then Y = Y'Old + (if Kind = Delete then 0 else 1)
           and then Kept = Kept'Old + (if Kind = Keep then 1 else 0)
-          and then Used = Used'Old + 1 and then S (1 .. Used'Old) = S'Old (1 .. Used'Old)
-          and then S (Used).Kind = Kind and then S (Used).Source = X'Old and then S (Used).Target = Y'Old
+          and then Used = Used'Old + 1
+          and then S (1 .. Used'Old) = S'Old (1 .. Used'Old)
+          and then S (Used).Kind = Kind
+          and then S (Used).Source = X'Old
+          and then S (Used).Target = Y'Old
       is
          Old_Cost   : constant Natural := Prefix_Cost (S, Used)
          with Ghost;
@@ -191,8 +205,12 @@ is
           and then U in X .. A'Length
           and then V in Y .. B'Length,
         Post =>
-          Correct_Prefix and then X = U and then Y = V and then Kept = Kept'Old
-          and then Used >= Used'Old and then S (1 .. Used'Old) = S'Old (1 .. Used'Old)
+          Correct_Prefix
+          and then X = U
+          and then Y = V
+          and then Kept = Kept'Old
+          and then Used >= Used'Old
+          and then S (1 .. Used'Old) = S'Old (1 .. Used'Old)
       is
       begin
          while X < U loop
@@ -203,7 +221,11 @@ is
                    and then X <= U
                    and then Y <= V
                    and then Kept = Kept'Loop_Entry);
-            pragma Loop_Invariant (Used >= Used'Loop_Entry and then S (1 .. Used'Loop_Entry) = S'Loop_Entry (1 .. Used'Loop_Entry));
+            pragma
+              Loop_Invariant
+                (Used >= Used'Loop_Entry
+                   and then S (1 .. Used'Loop_Entry)
+                            = S'Loop_Entry (1 .. Used'Loop_Entry));
             Push (Delete);
          end loop;
          while Y < V loop
@@ -214,7 +236,11 @@ is
                    and then X = U
                    and then Y <= V
                    and then Kept = Kept'Loop_Entry);
-            pragma Loop_Invariant (Used >= Used'Loop_Entry and then S (1 .. Used'Loop_Entry) = S'Loop_Entry (1 .. Used'Loop_Entry));
+            pragma
+              Loop_Invariant
+                (Used >= Used'Loop_Entry
+                   and then S (1 .. Used'Loop_Entry)
+                            = S'Loop_Entry (1 .. Used'Loop_Entry));
             Push (Insert);
          end loop;
       end Gap;
@@ -227,19 +253,26 @@ is
              (if K = List'First
                 then X = 0 and then Y = 0
                 else X = List (K - 1).X and then Y = List (K - 1).Y);
-         pragma Loop_Invariant (Retains (S (1 .. Used), List (List'First .. K - 1)));
+         pragma
+           Loop_Invariant
+             (Retains (S (1 .. Used), List (List'First .. K - 1)));
          declare
-            Previous : constant Script := S (1 .. Used) with Ghost;
+            Previous : constant Script := S (1 .. Used)
+            with Ghost;
          begin
             Gap (List (K).X - 1, List (K).Y - 1);
             Push (Keep);
-            Preserve_Keeps (Previous, S (1 .. Used), List (List'First .. K - 1));
-            pragma Assert (Keeps_Pair (S (1 .. Used), List (K), K - List'First + 1));
+            Preserve_Keeps
+              (Previous, S (1 .. Used), List (List'First .. K - 1));
+            pragma
+              Assert
+                (Keeps_Pair (S (1 .. Used), List (K), K - List'First + 1));
             Include_Last (S (1 .. Used), List (List'First .. K));
          end;
       end loop;
       declare
-         Previous : constant Script := S (1 .. Used) with Ghost;
+         Previous : constant Script := S (1 .. Used)
+         with Ghost;
       begin
          Gap (A'Length, B'Length);
          Preserve_Keeps (Previous, S (1 .. Used), List);
