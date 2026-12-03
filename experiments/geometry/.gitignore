@@ -1,0 +1,6 @@
+/obj/
+/lib/
+/bin/
+/proof/
+/local.mk
+__pycache__/

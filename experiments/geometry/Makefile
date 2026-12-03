@@ -1,0 +1,19 @@
+include ../../tools/project.mk
+
+GNATPROVE ?= $(SPARK_WORLD_PROVE)
+PROOF = -P geometry.gpr -j$(JOBS)
+
+.PHONY: build flow prove
+build:
+	$(GPRBUILD) -p -P geometry.gpr -j$(JOBS)
+flow:
+	$(GNATPROVE) $(PROOF) --mode=flow
+prove:
+	$(GNATPROVE) $(PROOF) --level=2 --timeout=15 --prover=cvc5,z3 --counterexamples=off
+
+.PHONY: test test-contracts
+test: build
+	$(GPRBUILD) -p -P tests.gpr -j$(JOBS)
+	python3 tests/kernel.py
+test-contracts:
+	$(MAKE) test GPRBUILD="$(GPRBUILD) -XGEOMETRY_BUILD=checks"
