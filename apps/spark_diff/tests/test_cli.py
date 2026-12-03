@@ -64,6 +64,11 @@ with tempfile.TemporaryDirectory(prefix='spark-diff-test-') as tmp:
                                              for _ in range(rng.randrange(4))]
         compare(b''.join(a), b''.join(b), ['-U', str(rng.randrange(6))])
     compare(b'a\nb\nc\n', b'x\ny\nz\n', ['--max-distance', '0'])
+    # Force exhaustion of the bounded search. The exact search still keeps
+    # the shared middle line; both independent patch consumers replay it.
+    p = compare(b'a\nshared\nb\n', b'x\nshared\ny\n',
+                ['--max-distance', '0', '--minimal'])
+    check(b' shared\n' in p.stdout and b'-shared\n' not in p.stdout, p.stdout)
     compare(b'a' * 150000 + b'\nlast', b'a' * 150000 + b'\nlast\n')
     # Distant changes form distinct hunks; touching context merges.
     a = b''.join(f'{i}\n'.encode() for i in range(40))

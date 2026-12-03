@@ -26,6 +26,11 @@ bin/spark-diff --max-distance 512 old.txt new.txt
 bin/spark-diff -q old.txt new.txt
 ```
 
+`--minimal` selects the exact generic Myers engine. It computes a shortest
+script over the line IDs even when the distance exceeds `--max-distance`.
+Its traceback memory grows with the number of insertions times the number of
+deletions. The default mode bounds this memory with the distance budget.
+
 Unified output is the default; `-u` is also accepted. `-U N`, `-UN`, and
 `--unified=N` set context, `--label TEXT` supplies each header label in order,
 `--` ends options, and one input may be `-` for stdin. See `--help` for bounds.

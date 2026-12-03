@@ -200,6 +200,7 @@ is
                 then
                   List (K - 1).X < List (K).X
                   and then List (K - 1).Y < List (K).Y);
+         pragma Assert (A (A'First + (List (K).X - 1)) = B (B'First + (List (K).Y - 1)));
          pragma
            Loop_Invariant (Common (A, B, List (List'First .. K), X, Y, I, J));
       end loop;

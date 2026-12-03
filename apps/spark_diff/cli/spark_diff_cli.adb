@@ -4,6 +4,7 @@ with Ada.Strings.Unbounded;
 with Ada.Text_IO;
 with Diff_Text;
 with Spark_Diffs;
+with Line_Shortest_Scripts;
 
 procedure Spark_Diff_Cli is
    use Ada.Command_Line;
@@ -14,6 +15,7 @@ procedure Spark_Diff_Cli is
    Path_Count, Label_Count : Natural := 0;
    Context                 : Natural := 3;
    Budget                  : Natural := 256;
+   Require_Minimal : Boolean := False;
    Brief, Options_Done     : Boolean := False;
    Arg                     : Positive := 1;
 
@@ -28,6 +30,7 @@ procedure Spark_Diff_Cli is
       Put_Line ("  -q, --brief         report only whether files differ");
       Put_Line
         ("  --label TEXT        old/new header label, repeated at most twice");
+      Put_Line ("  --minimal           compute a shortest script without a budget");
       Put_Line ("  --max-distance N    Myers budget (0..4096; default 256)");
       Put_Line ("  --help              show this help");
       Put_Line ("  --                  end options");
@@ -109,6 +112,8 @@ begin
            and then A (1 .. 10) = "--unified="
          then
             Context := Number (A (11 .. A'Last), 1_000_000);
+         elsif not Options_Done and then A = "--minimal" then
+            Require_Minimal := True;
          elsif not Options_Done and then A = "--max-distance" then
             Budget := Number (Next, 4096);
          elsif not Options_Done and then A = "--label" then
@@ -169,8 +174,12 @@ begin
       else
          Budget := Natural'Min (Budget, A'Length + B'Length);
          S := new Script (1 .. A'Length + B'Length);
-         Work := new Workspace (0 .. Budget, -Budget .. Budget);
-         Diff (A.all, B.all, Work.all, S.all, Last, Minimal);
+         if Require_Minimal then
+            Line_Shortest_Scripts.Myers (A.all, B.all, S.all, Last);
+         else
+            Work := new Workspace (0 .. Budget, -Budget .. Budget);
+            Diff (A.all, B.all, Work.all, S.all, Last, Minimal);
+         end if;
          Diff_Text.Unified
            (S (1 .. Last),
             Symbols,

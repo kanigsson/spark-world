@@ -26,6 +26,9 @@ The converse claim — that *every* within-budget optimum is certified — is
 **tested, not proved**, against an independent dynamic-programming oracle. Do
 not write it up as proved.
 
+The CLI's `--minimal` mode uses `Line_Shortest_Scripts`. Its proof establishes
+an unconditional minimum edit cost. The fallback below belongs to budgeted mode.
+
 ## The fallback is not a failure path
 
 Budget exhaustion or a rejected candidate yields all deletions followed by all
