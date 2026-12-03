@@ -124,13 +124,31 @@ host bits, enumerates feasible coefficients by digit count across decades, and
 checks closest selection. The power-table check reads every checked-in row and
 evaluates the defining inequalities with exact fractions.
 
-GNATprove checks termination, run-time safety and the explicit numerical
-contracts. These include reference midpoint selection, recovery of the original magnitude by rounding the reference decimal, closest selection on
-the coarsest feasible grid, cached grid selection, endpoint projection and
-binary mantissa tie-breaking. The complete public bits-to-String-to-bits
-composition and the connection between the cache certificate and each
-fixed-point multiplication also rely on the reasoning above and independent
-tests. The native representation adapter relies on the host ABI.
+### Proof status by variant
+
+The forced GNATprove FSF 16.1.0 run discharged all 980 project checks
+(112 by flow analysis and 868 by provers), with zero justified or unproved
+checks. The SPARK conversion routines have proofs of run-time safety and
+termination. Their functional contracts cover different parts of conversion.
+
+| Variant | Proved in SPARK | Remaining numerical proof |
+|---|---|---|
+| Exact reference | `Round` selects the ties-to-even rounding cell for an exact decimal coordinate and sticky bit. `Shortest` selects the closest coefficient on the coarsest feasible grid, with even decimal ties. Rounding that numerical decimal recovers the original finite magnitude. | Derive minimum significant-digit count and closest selection across decades from the grid criterion, and lift numerical recovery through text rendering and scanning. |
+| Original cached codec | Fixed-width multiplication bounds the product between two integers at most one apart. Endpoint projection, coarsest-grid coefficient choice and ties-to-even mantissa rounding have functional contracts. | Connect the certified powers and computed intervals to the exact decimal input and prove that the complete fast formatter and parser agree with the reference. The parser's `Pack` contract bounds its encoding by infinity. |
+| Cox unrounded scaling | Every caller satisfies the scaling domain, and the optimized kernel equals the full corrected product. The formatter's shortcuts and general path satisfy the same closest/coarsest-grid contract. For a retained decimal prefix, `Pack` places the result between the two correct midpoints in the full-product model, including ties, underflow and overflow. | Exact rational certificates in Python connect the model to powers of ten and the actual binary and decimal grids. The arbitrary-length scanner, prefix/tail decision and renderer still need a composed public text-level proof. |
+| Portable Żmij `yy` (formatting only) | Exponent and shift bounds, lossless significand shifting, the limbs of the retained product, and output sign and signed-zero spelling. | Prove that the final coarse/fine candidate classifier always selects the shortest, closest round-tripping decimal, including asymmetric power-of-two cells. The upstream Lean theorem covers regularly spaced binary64 values in its own model. |
+
+The shared text-level obligation is to give an arbitrary accepted String an
+exact decimal meaning and prove that scanning and rendering preserve it.
+That would support a public `Parse (Format (raw))` theorem for both widths
+and both signs of zero. The host bit-cast adapter relies on the host ABI,
+and the exact model uses the GNAT runtime's word/big-integer conversions.
+
+As a separate exhaustive execution check, Cox and Żmij matched libstdc++ for
+all 2,139,095,040 nonnegative finite binary32 encodings, and Cox parsed every
+one of its images back to the original bits. Binary64 coverage is sampled.
+The [comparison notes](comparison/README.md) describe the certificates,
+upstream variants and test populations.
 
 The Linux benchmark times conversion inside Ada on 4,096 reproducible finite
 encodings per width. It reports first-call latency, corpus construction time,
