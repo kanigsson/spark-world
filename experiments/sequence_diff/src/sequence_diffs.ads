@@ -1,10 +1,9 @@
 --  Default_Element initializes unused storage. It is a valid input value.
+
 generic
    type Element is private;
    Default_Element : Element;
-package Sequence_Diffs
-  with SPARK_Mode, Pure
-is
+package Sequence_Diffs with SPARK_Mode, Pure is
    Max_Length : constant := Natural'Last / 4;
    subtype Count is Natural range 0 .. Max_Length;
    subtype Symbol is Element;
@@ -14,7 +13,8 @@ is
       Kind   : Edit_Kind := Keep;
       Source : Count := 0; -- elements consumed before this edit
       Target : Count := 0; -- elements produced before this edit
-      Value  : Symbol := Default_Element; -- expected old value or inserted value
+      Value  : Symbol :=
+        Default_Element; -- expected old value or inserted value
    end record;
    type Script is array (Positive range <>) of Edit;
    function Source_After (E : Edit) return Natural
@@ -69,6 +69,25 @@ is
      Pre    => Valid (A, S),
      Post   => Apply'Result'First = 1 and then Describes (A, Apply'Result, S);
 
+   type Matched_Pair is record
+      X, Y : Positive;  -- one-based offsets, including for input slices
+   end record;
+   type Matches is array (Positive range <>) of Matched_Pair;
+
+   function Common
+     (A, B : Sequence; List : Matches; X, Y, I, J : Count) return Boolean
+   is (I in X .. A'Length
+       and then J in Y .. B'Length
+       and then (for all K in List'Range =>
+                   List (K).X in X + 1 .. I
+                   and then List (K).Y in Y + 1 .. J
+                   and then A (A'First + (List (K).X - 1))
+                            = B (B'First + (List (K).Y - 1))
+                   and then (if K > List'First
+                             then
+                               List (K - 1).X < List (K).X
+                               and then List (K - 1).Y < List (K).Y)));
+
    --  Caller-owned Myers trace. Bound memory by choosing the distance budget.
    --  Rows are 0 .. Budget, columns -Budget .. Budget. A small budget is valid:
    --  exhaustion gives a complete replacement, never an incomplete script.
@@ -88,6 +107,27 @@ is
      Post   =>
        Edit_Cost'Result = Prefix_Cost (S, S'Length)
        and then Edit_Cost'Result <= S'Length;
+
+   procedure From_Matches
+     (A, B : Sequence; List : Matches; S : out Script; Last : out Natural)
+   with
+     Global => null,
+     Always_Terminates,
+     Pre    =>
+       A'First = 1
+       and then B'First = 1
+       and then A'Length <= Max_Length
+       and then B'Length <= Max_Length
+       and then List'Length <= Natural'Min (A'Length, B'Length)
+       and then Common (A, B, List, 0, 0, A'Length, B'Length)
+       and then S'First = 1
+       and then S'Length = A'Length + B'Length,
+     Post   =>
+       Last <= S'Length
+       and then Describes (A, B, S (1 .. Last))
+       and then Apply (S (1 .. Last), A) = B
+       and then Edit_Cost (S (1 .. Last))
+                = A'Length + B'Length - 2 * List'Length;
 
    function Workspace_Shape (W : Workspace) return Boolean
    is (W'First (1) = 0

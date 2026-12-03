@@ -65,6 +65,153 @@ is
       return Cost;
    end Edit_Cost;
 
+   procedure Cost_Of_Prefix (S, T : Script; N : Natural)
+   with
+     Ghost,
+     Pre  =>
+       S'First = 1
+       and then T'First = 1
+       and then S'Length <= 2 * Max_Length
+       and then T'Length <= 2 * Max_Length
+       and then N <= S'Length
+       and then N <= T'Length
+       and then S (1 .. N) = T (1 .. N),
+     Post => Prefix_Cost (S, N) = Prefix_Cost (T, N)
+   is
+   begin
+      for K in 1 .. N loop
+         pragma
+           Loop_Invariant (Prefix_Cost (S, K - 1) = Prefix_Cost (T, K - 1));
+      end loop;
+   end Cost_Of_Prefix;
+
+   procedure From_Matches
+     (A, B : Sequence; List : Matches; S : out Script; Last : out Natural)
+   is
+      X, Y, Used, Kept : Natural := 0;
+      function Correct_Prefix return Boolean
+      is (A'First = 1
+          and then B'First = 1
+          and then A'Length <= Max_Length
+          and then B'Length <= Max_Length
+          and then S'First = 1
+          and then S'Length = A'Length + B'Length
+          and then X <= A'Length
+          and then Y <= B'Length
+          and then Kept <= X
+          and then Kept <= Y
+          and then Used <= S'Length
+          and then Used + Kept = X + Y
+          and then Prefix_Cost (S, Used) = Used - Kept
+          and then (if Used = 0
+                    then X = 0 and then Y = 0
+                    else
+                      S (1).Source = 0
+                      and then S (1).Target = 0
+                      and then Source_After (S (Used)) = X
+                      and then Target_After (S (Used)) = Y)
+          and then (for all K in 1 .. Used =>
+                      Source_After (S (K)) <= X
+                      and then Target_After (S (K)) <= Y
+                      and then (if S (K).Kind /= Insert
+                                then S (K).Value = A (S (K).Source + 1))
+                      and then (if S (K).Kind /= Delete
+                                then S (K).Value = B (S (K).Target + 1))
+                      and then (if K < Used
+                                then
+                                  Source_After (S (K)) = S (K + 1).Source
+                                  and then Target_After (S (K))
+                                           = S (K + 1).Target)))
+      with Ghost;
+
+      procedure Push (Kind : Edit_Kind)
+      with
+        Pre  =>
+          Correct_Prefix
+          and then (if Kind /= Insert then X < A'Length)
+          and then (if Kind /= Delete then Y < B'Length)
+          and then (if Kind = Keep then A (X + 1) = B (Y + 1)),
+        Post =>
+          Correct_Prefix
+          and then X = X'Old + (if Kind = Insert then 0 else 1)
+          and then Y = Y'Old + (if Kind = Delete then 0 else 1)
+          and then Kept = Kept'Old + (if Kind = Keep then 1 else 0)
+      is
+         Old_Cost   : constant Natural := Prefix_Cost (S, Used)
+         with Ghost;
+         Old_Prefix : constant Script := S (1 .. Used)
+         with Ghost;
+      begin
+         Cost_Of_Prefix (S, Old_Prefix, Used);
+         S (Used + 1) :=
+           (Kind, X, Y, (if Kind = Insert then B (Y + 1) else A (X + 1)));
+         pragma Assert (S (1 .. Used) = Old_Prefix);
+         --  Prefix_Cost reads only the supplied prefix.
+         Cost_Of_Prefix (S, Old_Prefix, Used);
+         pragma Assert (Prefix_Cost (S, Used) = Old_Cost);
+         Used := Used + 1;
+         if Kind /= Insert then
+            X := X + 1;
+         end if;
+         if Kind /= Delete then
+            Y := Y + 1;
+         end if;
+         if Kind = Keep then
+            Kept := Kept + 1;
+         end if;
+      end Push;
+
+      procedure Gap (U, V : Natural)
+      with
+        Pre  =>
+          Correct_Prefix
+          and then U in X .. A'Length
+          and then V in Y .. B'Length,
+        Post =>
+          Correct_Prefix and then X = U and then Y = V and then Kept = Kept'Old
+      is
+      begin
+         while X < U loop
+            pragma Loop_Variant (Decreases => U - X);
+            pragma
+              Loop_Invariant
+                (Correct_Prefix
+                   and then X <= U
+                   and then Y <= V
+                   and then Kept = Kept'Loop_Entry);
+            Push (Delete);
+         end loop;
+         while Y < V loop
+            pragma Loop_Variant (Decreases => V - Y);
+            pragma
+              Loop_Invariant
+                (Correct_Prefix
+                   and then X = U
+                   and then Y <= V
+                   and then Kept = Kept'Loop_Entry);
+            Push (Insert);
+         end loop;
+      end Gap;
+   begin
+      S := [others => (Keep, 0, 0, Default_Element)];
+      for K in List'Range loop
+         pragma Loop_Invariant (Correct_Prefix and then Kept = K - List'First);
+         pragma
+           Loop_Invariant
+             (if K = List'First
+                then X = 0 and then Y = 0
+                else X = List (K - 1).X and then Y = List (K - 1).Y);
+         Gap (List (K).X - 1, List (K).Y - 1);
+         Push (Keep);
+      end loop;
+      Gap (A'Length, B'Length);
+      pragma Assert (Used + Kept = X + Y);
+      Last := Used;
+      pragma Assert (Describes (A, B, S (1 .. Last)));
+      Unique (A, B, Apply (S (1 .. Last), A), S (1 .. Last));
+      Cost_Of_Prefix (S, S (1 .. Last), Last);
+   end From_Matches;
+
    procedure Certificate_Facts (A, B : Sequence; W : Workspace; D : Natural)
    with
      Ghost,

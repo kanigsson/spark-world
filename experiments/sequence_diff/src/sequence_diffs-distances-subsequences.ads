@@ -1,24 +1,5 @@
 generic
 package Sequence_Diffs.Distances.Subsequences with SPARK_Mode, Pure is
-   type Matched_Pair is record
-      X, Y : Positive;  -- one-based offsets, including for input slices
-   end record;
-   type Matches is array (Positive range <>) of Matched_Pair;
-
-   function Common
-     (A, B : Sequence; List : Matches; X, Y, I, J : Count) return Boolean
-   is (I in X .. A'Length
-       and then J in Y .. B'Length
-       and then (for all K in List'Range =>
-                   List (K).X in X + 1 .. I
-                   and then List (K).Y in Y + 1 .. J
-                   and then A (A'First + (List (K).X - 1))
-                            = B (B'First + (List (K).Y - 1))
-                   and then (if K > List'First
-                             then
-                               List (K - 1).X < List (K).X
-                               and then List (K - 1).Y < List (K).Y)));
-
    procedure Hirschberg
      (A, B : Sequence; List : out Matches; Last : out Natural)
    with
