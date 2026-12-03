@@ -3,6 +3,7 @@
 import os
 from pathlib import Path
 import random
+import re
 import shutil
 import subprocess
 import tempfile
@@ -54,6 +55,17 @@ with tempfile.TemporaryDirectory(prefix='spark-diff-test-') as tmp:
         for b in samples:
             for context in (0, 1, 3):
                 compare(a, b, ['-U', str(context)])
+            # With no context, hunk lengths count just the edits. Compare
+            # line-level shortestness independently of either hunk placement.
+            exact = compare(a, b, ['--minimal', '-U0'])
+            hunks = re.findall(rb'^@@ -[0-9]+(?:,([0-9]+))? [+][0-9]+(?:,([0-9]+))? @@',
+                               exact.stdout, re.M)
+            observed = sum(int(n or b'1') for hunk in hunks for n in hunk)
+            oracle = subprocess.run(['git', 'diff', '--no-index', '--minimal', '--numstat',
+                                     str(old), str(new)], capture_output=True)
+            check(oracle.returncode == int(a != b), oracle.stderr)
+            expected = sum(map(int, oracle.stdout.split(b'\t')[:2])) if a != b else 0
+            check(observed == expected, (a, b, observed, expected))
     rng = random.Random(20260911)
     for i in range(200):
         a = [rng.choice([b'a\n', b'b\n', b'c\n', b'\n']) for _ in range(rng.randrange(50))]

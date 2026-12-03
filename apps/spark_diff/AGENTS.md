@@ -45,8 +45,9 @@ nothing of lines, so equal IDs must mean equal elements — the CLI's dictionary
 checks string equality even when hashes collide, and that check is what makes
 the theorem apply to text.
 
-The library performs no I/O, uses no access types and allocates nothing; the
-CLI heap-allocates the search buffers. Keep new storage on the CLI side.
+The library performs no I/O and uses no access types. The CLI heap-allocates
+its line and script buffers and the default engine's bounded search workspace.
+Exact Myers also uses local arrays for its rolling search and traceback.
 
 ## Build, test, prove
 
