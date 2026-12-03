@@ -169,6 +169,19 @@ is
        and then (Raw = Infinity (P) or else not Past_Boundary (P, F, U, Raw)))
    with Ghost;
 
+   function Round_On_Grid (U : Bits; Coarse : Boolean) return Bits
+   is (Nearest (if Coarse then Shift_Right (U, 1) or (U and 1) else U))
+   with
+     Post =>
+       (declare
+          Unit : constant Bits := (if Coarse then 8 else 4);
+          M    : constant Bits := Round_On_Grid'Result;
+        begin
+          M in U / Unit .. U / Unit + 1
+          and then not Past_Midpoint (U, Unit, M)
+          and then (M = 0 or else Past_Midpoint (U, Unit, M - 1))),
+     Inline;
+
    function Encode (P : Precision; F : Field_Index; U : Bits) return Bits
    with
      Pre  => U < 16 * Exact.Hidden (P),
@@ -179,10 +192,30 @@ is
       Raw  : Bits;
    begin
       if U > 8 * H then
-         --  Halve with a sticky low bit before rounding on the wider grid.
-         Raw := Base + H + Nearest (Shift_Right (U, 1) or (U and 1));
+         declare
+            Excess : constant Bits := U - 8 * H;
+            M      : constant Bits := Round_On_Grid (Excess, True);
+            Pivot  : constant Bits := Base + 2 * H;
+         begin
+            Raw := Pivot + M;
+            --  The predecessor of the first wider code is on the finer grid.
+            if M = 0 then
+               pragma Assert (Past_Midpoint (U, 4, 2 * H - 1));
+            else
+               pragma Assert (Raw - 1 - Pivot = M - 1);
+            end if;
+            pragma Assert (Past_Boundary (P, F, U, Raw - 1));
+            pragma Assert (not Past_Boundary (P, F, U, Raw));
+         end;
       else
-         Raw := Base + Nearest (U);
+         declare
+            M : constant Bits := Round_On_Grid (U, False);
+         begin
+            Raw := Base + M;
+            pragma Assert (M <= 2 * H);
+            pragma Assert (Raw = 0 or else Past_Boundary (P, F, U, Raw - 1));
+            pragma Assert (not Past_Boundary (P, F, U, Raw));
+         end;
       end if;
       return Bits'Min (Raw, Infinity (P));
    end Encode;

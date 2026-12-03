@@ -27,6 +27,6 @@ is
        (if Parse'Result.Status = Ok
         then
           Is_Finite (P, Parse'Result.Raw)
-          and (Parse'Result.Raw >= Sign_Bit (P))
-              = (S'Length > 0 and then S (S'First) = '-'));
+          and ((Parse'Result.Raw >= Sign_Bit (P))
+               = (S'Length > 0 and then S (S'First) = '-')));
 end Float_Text.Unrounded;
