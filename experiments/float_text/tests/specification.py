@@ -32,6 +32,8 @@ def inspect(width, frac, max_exp):
         patterns.extend([(field << frac) + i for i in (-1, 0, 1)])
     patterns.extend(rng.randrange(1, inf) for _ in range(500))
     images = batch("queries", [f"{w}F{b}" for b in patterns])
+    for mode in ("C",):
+        assert batch("queries", [f"{w}{mode}{b}" for b in patterns]) == images
     ties = crossings = 0
     for raw, text in zip(patterns, images):
         v = value(raw, width)
@@ -72,6 +74,7 @@ def grammar():
     syntactic = re.compile(r"[+-]?(?:[0-9]+(?:\.[0-9]*)?|\.[0-9]+)(?:[Ee][+-]?[0-9]+)?")
     inputs = ["".join(chars) for n in range(5) for chars in itertools.product("01.e+- ", repeat=n)]
     observed = batch("queries", ["dP" + s for s in inputs])
+    assert batch("queries", ["dc" + s for s in inputs]) == observed
     for s, result in zip(inputs, observed):
         assert bool(syntactic.fullmatch(s)) == (result != "INVALID"), (s, result)
     print(f"{len(inputs)} grammar witnesses")

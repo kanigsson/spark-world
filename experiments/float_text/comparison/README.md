@@ -1,6 +1,6 @@
 # Cox unrounded scaling and Żmij comparison
 
-This optional driver builds an ordinary Ada prototype alongside the proved
+This optional driver builds the SPARK Cox implementation alongside the original
 codec and three upstream implementations. It covers finite binary32 and
 binary64 shortest formatting and decimal parsing. The companion Żmij port
 only formats binary64.
@@ -21,7 +21,7 @@ machine-float fast path and a specialized exact midpoint comparison.
 The prototype calls `Float_Text.Scaling.Scale` for its formatting endpoints,
 center and decimal prefix. Run `make prove` to verify the SPARK kernel and
 `make differential` to check the compiled cache against exact powers of ten.
-The enclosing Cox formatter and parser still live in the comparison project.
+The enclosing Cox formatter and parser live in the SPARK library.
 
 Write `B = 2**64` and `P = B*High - Correction`. GNATprove establishes that
 the optimized kernel gives the same result as computing
@@ -49,10 +49,31 @@ zeros before normalization, leaving nine trailing zeros even on its narrower
 quarter-ulp endpoint. The parser normalizes a prefix at most `10**18`, giving
 four trailing zeros, and its shift is at least `60 - fraction_bits >= 8`.
 The certificate covers every shift from 0 to 63 for multiples of 512 and
-from 8 to 63 for multiples of 16. The caller assertions can also be executed
-in a contracts build. The exact-power certificate runs in Python. The remaining
-SPARK work includes proving the caller bounds, decimal grid selection and
-ties-to-even packing against the public conversion contracts.
+from 8 to 63 for multiples of 16. GNATprove establishes these preconditions
+at all four calls, including both decimal prefixes, from verified normalization.
+
+For formatting, write `y = endpoint * 10**q`, where the binary endpoint
+includes its binary exponent. The kernel returns `floor(2*y) + ceil(2*y)`.
+An even code denotes an exact half-integer and an odd code lies strictly
+between successive half-integers. The proved endpoint projections apply the
+IEEE tie inclusions. The center code gives both the floor of twice the center
+and its exactness for `Grids.Select_Coefficient`. Its postcondition requires
+a closest, ties-to-even coefficient inside the coarsest nonempty grid.
+The exact checker reads both grid choices from Ada for every binary exponent.
+Each cell is at least one and less than ten grid units wide. A width-one cell
+has an integer center. The lower endpoint is positive even for the first
+subnormal. These facts exclude the formatter's defensive empty-window fallback.
+
+For parsing, `Pack` has a proved postcondition expressed using the full scale
+and the midpoint comparisons on either side of the returned encoding.
+`Past_Boundary` uses four quarter-ulp units per code below a binade boundary
+and eight above. It includes exact ties precisely for an even result.
+The checker reads 80,040 compiled prefix grid choices, covering both widths,
+all 667 decimal exponents and all 60 possible normalization counts. Exact
+extrema put every prefix on the modeled binades or below half the least
+subnormal for the early zero return. The rational power and geometry
+certificates run in Python. The public scanner and text rendering contracts
+do not yet express an end-to-end theorem over the value of a String.
 
 ## Reproduce
 

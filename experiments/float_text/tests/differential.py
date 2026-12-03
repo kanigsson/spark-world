@@ -42,8 +42,10 @@ def run(w, n, f, bias):
     mags.update(rng.randrange(infinity) for _ in range(8000))
     bits = [mag + (sign if rng.randrange(2) else 0) for mag in sorted(mags)]
     expected = batch("oracle", [f"{w} {b}" for b in bits])
-    check([f"{w}F{b}" for b in bits], expected)
-    check([f"{w}P{s}" for s in expected], [str(b) for b in bits])
+    for mode in ("F", "C"):
+        check([f"{w}{mode}{b}" for b in bits], expected)
+    for mode in ("P", "c"):
+        check([f"{w}{mode}{s}" for s in expected], [str(b) for b in bits])
     check([f"{w}f{b}" for b in bits[::23]], expected[::23])
 
     probes, answers = [], []
@@ -83,7 +85,8 @@ def run(w, n, f, bias):
         add(s, sign)
     for s in [".", "-.", "1+2", "12e-", "3.e+0x", "1e1.2", "NaN", "Inf", "1\t", "１"]:
         add(s, "INVALID")
-    check([w + "P" + s for s in probes], answers)
+    for mode in ("P", "c"):
+        check([w + mode + s for s in probes], answers)
     check([w + "p" + s for s in probes[::5]], answers[::5])
     print(f"binary{n}: {len(bits)} shortest strings and round trips, {len(probes)} parse probes")
 

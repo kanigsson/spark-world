@@ -1,0 +1,251 @@
+--  Adapted from Zig PR 37793 (MIT, see comparison/LICENSE-Zig).
+with Float_Text.Exact;
+with Float_Text.Exponents; use Float_Text.Exponents;
+with Float_Text.Powers;
+with Float_Text.Grids;
+with Float_Text.Reference;
+with Float_Text.Scaling;
+with Float_Text.Strings;
+
+package body Float_Text.Unrounded
+  with SPARK_Mode
+is
+   use Interfaces;
+   use Scaling;
+
+   function Leading_Zeros (X : Bits) return Shift_Count
+   with
+     Pre  => X > 0,
+     Post =>
+       Shift_Left (X, Leading_Zeros'Result) >= 2**63
+       and then Shift_Right
+                  (Shift_Left (X, Leading_Zeros'Result), Leading_Zeros'Result)
+                = X
+       and then (if X < 2**53 then Leading_Zeros'Result >= 11)
+       and then (if X <= 10**18 then Leading_Zeros'Result >= 4)
+   is
+      V : Bits := X;
+      Z : Shift_Count := 0;
+   begin
+      if V < 2**32 then
+         V := Shift_Left (V, 32);
+         Z := Z + 32;
+      end if;
+      if V < 2**48 then
+         V := Shift_Left (V, 16);
+         Z := Z + 16;
+      end if;
+      if V < 2**56 then
+         V := Shift_Left (V, 8);
+         Z := Z + 8;
+      end if;
+      if V < 2**60 then
+         V := Shift_Left (V, 4);
+         Z := Z + 4;
+      end if;
+      if V < 2**62 then
+         V := Shift_Left (V, 2);
+         Z := Z + 2;
+      end if;
+      if V < 2**63 then
+         V := Shift_Left (V, 1);
+         Z := Z + 1;
+      end if;
+      pragma Assert (V = Shift_Left (X, Z));
+      return Z;
+   end Leading_Zeros;
+
+   --  Two low bits distinguish exact, below-half, tie and above-half.
+   function Nearest (U : Bits) return Bits
+   is (U
+       / 4
+       + Boolean'Pos
+           (U mod 4 = 3 or else (U mod 4 = 2 and then (U / 4) mod 2 = 1)))
+   with
+     Post =>
+       Nearest'Result in U / 4 .. U / 4 + 1
+       and then (case U mod 4 is
+                   when 0 | 1  => Nearest'Result = U / 4,
+                   when 2      => Nearest'Result mod 2 = 0,
+                   when others => Nearest'Result = U / 4 + 1);
+
+   --  Project the encoded endpoint onto the decimal integer grid,
+   --  excluding an exact tie when the source significand is odd.
+   function Lower (U : Bits; Odd : Bits) return Bits
+   is ((U + 3 + Odd) / 4)
+   with
+     Pre  => U <= Bits'Last - 4 and Odd <= 1,
+     Post => Lower'Result = U / 4 + Boolean'Pos (U mod 4 /= 0 or Odd = 1);
+
+   function Upper (U : Bits; Odd : Bits) return Bits
+   is (if U < Odd then 0 else (U - Odd) / 4)
+   with
+     Pre  => Odd <= 1,
+     Post =>
+       Upper'Result = U / 4 - Boolean'Pos (Odd = 1 and U >= 4 and U mod 4 = 0);
+
+   function Format (P : Precision; Raw : Bits) return String is
+      Negative : constant Boolean := Raw >= Sign_Bit (P);
+      Mag      : constant Bits :=
+        (if Negative then Raw - Sign_Bit (P) else Raw);
+      Frac     : constant Natural := Exact.Fraction_Bits (P);
+      Field    : constant Integer := Exact.Field_Of (P, Mag);
+      Mantissa : constant Bits := Exact.Mantissa (P, Mag);
+   begin
+      if Mag = 0 then
+         return (if Negative then "-0" else "0");
+      end if;
+      declare
+         Z          : constant Natural := Leading_Zeros (Mantissa);
+         M          : constant Bits := Shift_Left (Mantissa, Z);
+         Ulp        : constant Binary_Exponent :=
+           Integer'Max (1, Field) - Bias (P) - Frac;
+         E          : constant Integer := Ulp - Z;
+         Skew       : constant Boolean :=
+           Field > 1 and Mantissa = Exact.Hidden (P);
+         Q          : constant Powers.Decimal_Power := Cox_Power (Ulp, Skew);
+         S          : constant Natural := -(E + Log2_Pow10 (Q) + 3);
+         Half       : constant Bits := Shift_Left (Bits'(1), Z - 1);
+         Odd        : constant Bits := Mantissa mod 2;
+         Left       : constant Bits := M - (if Skew then Half / 2 else Half);
+         Right      : constant Bits := M + Half;
+         --  The exact-power certificate covers these aligned endpoints.
+         pragma
+           Assert (Left mod 512 = 0 and M mod 512 = 0 and Right mod 512 = 0);
+         pragma Assert (Left < M and then M < Right);
+         Lo         : constant Bits := Lower (Scale_Cached (Left, Q, S), Odd);
+         Upper_Code : constant Bits := Scale_Cached (Right, Q, S);
+         Hi         : constant Bits := Upper (Upper_Code, Odd);
+      begin
+         if Lo = 0 or else Hi < Lo then
+            return Reference.Format (P, Raw);
+         end if;
+         declare
+            Center : constant Bits := Scale_Cached (M, Q, S);
+            W      : constant Grids.Window :=
+              (Lo, Hi, Center / 2, Center mod 2 = 0);
+            Choice : constant Grids.Choice := Grids.Select_Coefficient (W);
+         begin
+            return
+              Strings.Scientific
+                (Negative,
+                 Strings.Decimal_Digits (Choice.Coefficient),
+                 -Q + Choice.Removed);
+         end;
+      end;
+   end Format;
+
+   function Past_Midpoint (U, Unit, Index : Bits) return Boolean
+   is (U / Unit > Index
+       or else (U / Unit = Index
+                and then (U mod Unit > Unit / 2
+                          or else (U mod Unit = Unit / 2
+                                   and Index mod 2 = 1))))
+   with Ghost, Pre => Unit in 4 | 8;
+
+   --  In quarter-ulp units consecutive code points are four apart below
+   --  the next binade and eight apart above it. Compare without forming
+   --  the coordinate of a distant raw encoding (it could exceed 64 bits).
+   function Past_Boundary
+     (P : Precision; F : Field_Index; U, Raw : Bits) return Boolean
+   is (declare
+         H     : constant Bits := Exact.Hidden (P);
+         Base  : constant Bits := Bits (F - 1) * H;
+         Pivot : constant Bits := Base + 2 * H;
+       begin
+         (if Raw < Base
+          then True
+          elsif Raw < Pivot
+          then Past_Midpoint (U, 4, Raw - Base)
+          elsif U < 8 * H
+          then False
+          else Past_Midpoint (U - 8 * H, 8, Raw - Pivot)))
+   with Ghost;
+
+   function In_Cell
+     (P : Precision; F : Field_Index; U, Raw : Bits) return Boolean
+   is (Raw <= Infinity (P)
+       and then (Raw = 0 or else Past_Boundary (P, F, U, Raw - 1))
+       and then (Raw = Infinity (P) or else not Past_Boundary (P, F, U, Raw)))
+   with Ghost;
+
+   function Encode (P : Precision; F : Field_Index; U : Bits) return Bits
+   with
+     Pre  => U < 16 * Exact.Hidden (P),
+     Post => In_Cell (P, F, U, Encode'Result)
+   is
+      H    : constant Bits := Exact.Hidden (P);
+      Base : constant Bits := Bits (F - 1) * H;
+      Raw  : Bits;
+   begin
+      if U > 8 * H then
+         --  Halve with a sticky low bit before rounding on the wider grid.
+         Raw := Base + H + Nearest (Shift_Right (U, 1) or (U and 1));
+      else
+         Raw := Base + Nearest (U);
+      end if;
+      return Bits'Min (Raw, Infinity (P));
+   end Encode;
+
+   function In_Rounding_Cell
+     (P : Precision; D : Bits; Q : Powers.Decimal_Power; Raw : Bits)
+      return Boolean
+   is (declare
+         Z : constant Shift_Count := Leading_Zeros (D);
+         G : constant Prefix_Grid := Parser_Grid (P, Q, Z);
+       begin
+         (if G.Shift >= 64
+          then Raw = 0
+          else
+            In_Cell
+              (P,
+               G.Field,
+               Full_Scale (Shift_Left (D, Z), Cached (Q), G.Shift),
+               Raw)))
+   with Ghost, Pre => D in 1 .. 10**18;
+
+   function Pack
+     (P : Precision; D : Bits; Q : Powers.Decimal_Power) return Bits
+   with
+     Pre  => D in 1 .. 10**18,
+     Post =>
+       Pack'Result <= Infinity (P)
+       and then In_Rounding_Cell (P, D, Q, Pack'Result)
+   is
+      Z : constant Shift_Count := Leading_Zeros (D);
+      G : constant Prefix_Grid := Parser_Grid (P, Q, Z);
+   begin
+      if G.Shift >= 64 then
+         return 0;
+      end if;
+      return Encode (P, G.Field, Scale_Cached (Shift_Left (D, Z), Q, G.Shift));
+   end Pack;
+
+   function Parse (P : Precision; S : String) return Parse_Result is
+      N   : constant Strings.Numeral := Strings.Scan (S);
+      Mag : Bits;
+   begin
+      if not N.Valid then
+         return (Status => Invalid);
+      elsif N.Count = 0 or else N.Order < -324 then
+         Mag := 0;
+      elsif N.Order > 308 then
+         Mag := Infinity (P);
+      else
+         declare
+            Q : constant Integer := N.Order - N.Count + 1;
+         begin
+            Mag := Pack (P, N.Lead, Q);
+            if N.Tail and then Mag /= Pack (P, N.Lead + 1, Q) then
+               declare
+                  V : constant Strings.Coordinate :=
+                    Strings.Coordinates (P, S, N);
+               begin
+                  Mag := Exact.Round (P, V.Floor, V.Sticky);
+               end;
+            end if;
+         end;
+      end if;
+      return Strings.Signed_Result (P, N.Negative, Mag);
+   end Parse;
+end Float_Text.Unrounded;

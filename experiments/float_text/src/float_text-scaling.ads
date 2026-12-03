@@ -19,5 +19,15 @@ is
    with Ghost;
 
    function Scale (X : Bits; C : Power; S : Shift_Count) return Bits
-   with Post => Scale'Result = Full_Scale (X, C, S), Inline;
+   with
+     Post =>
+       Scale'Result = Full_Scale (X, C, S)
+       and then Scale'Result <= (Interfaces.Shift_Right (Bits'Last, S) or 1),
+     Inline;
+
+   --  These domains have also been certified against the exact power of ten.
+   function Scale_Cached
+     (X : Bits; Q : Powers.Decimal_Power; S : Shift_Count) return Bits
+   is (Scale (X, Cached (Q), S))
+   with Pre => X mod 512 = 0 or else (X mod 16 = 0 and S >= 8), Inline;
 end Float_Text.Scaling;

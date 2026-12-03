@@ -131,9 +131,23 @@ is
       end if;
    end Signed_Result;
 
+   function Decimal_Digits (Value : Bits) return String is
+      D : String (1 .. 20) := [others => '0'];
+      V : Bits := Value;
+   begin
+      for J in reverse D'Range loop
+         pragma Loop_Invariant (V <= Value);
+         D (J) := Character'Val (Character'Pos ('0') + Natural (V mod 10));
+         V := V / 10;
+         if V = 0 then
+            return D (J .. D'Last);
+         end if;
+      end loop;
+      return D;
+   end Decimal_Digits;
+
    function Scientific
-     (Negative : Boolean; Digits_Text : String; K : Exact.Grid_Exponent)
-      return String
+     (Negative : Boolean; Digits_Text : String; K : Integer) return String
    is
       D   : constant String (1 .. Digits_Text'Length) := Digits_Text;
       E   : constant Wide := Wide (K) + Wide (D'Length) - 1;

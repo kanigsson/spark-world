@@ -112,27 +112,6 @@ is
          Q = Interfaces.Shift_Right (E.High, Shift));
    end Locate;
 
-   function Decimal_Digits (Value : Bits) return String
-   with
-     Post =>
-       Decimal_Digits'Result'Length in 1 .. 20
-       and then Decimal_Digits'Result (Decimal_Digits'Result'First)
-                in '0' .. '9'
-   is
-      D : String (1 .. 20) := [others => '0'];
-      V : Bits := Value;
-   begin
-      for J in reverse D'Range loop
-         pragma Loop_Invariant (V <= Value);
-         D (J) := Character'Val (Character'Pos ('0') + Natural (V mod 10));
-         V := V / 10;
-         if V = 0 then
-            return D (J .. D'Last);
-         end if;
-      end loop;
-      return D;
-   end Decimal_Digits;
-
    function Format (P : Precision; Raw : Bits) return String is
       Negative : constant Boolean := Raw >= Sign_Bit (P);
       Mag      : constant Bits :=
@@ -176,7 +155,7 @@ is
                   return
                     Strings.Scientific
                       (Negative,
-                       Decimal_Digits (D.Coefficient),
+                       Strings.Decimal_Digits (D.Coefficient),
                        K + D.Removed);
                end;
             end if;

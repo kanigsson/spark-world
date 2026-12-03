@@ -25,11 +25,12 @@ def floor_sum(count, modulus, slope, offset):
         slope, modulus = modulus, slope
 
 
-def check_row(q, high, correction):
+def check_row(q, high, correction, ada_log):
     exact = Fraction(10) ** q
     log = exact.numerator.bit_length() - exact.denominator.bit_length()
     if exact < Fraction(2) ** log:
         log -= 1
+    assert ada_log == log, q
     r = exact * Fraction(2) ** (127 - log)
     p = B * high - correction
     assert B // 2 <= high < B and 0 <= correction < B
@@ -68,11 +69,43 @@ def main(exe):
                         (slope * i + offset) // modulus for i in range(count)
                     )
     rows = subprocess.check_output([exe], text=True).splitlines()
-    values = [tuple(map(int, row.split())) for row in rows]
-    assert [q for q, _, _ in values] == list(EXPONENTS)
-    for q, high, correction in values:
-        check_row(q, high, correction)
-    print(f"{len(values)} Ada scaling multipliers certified over both operand domains")
+    powers = [list(map(int, row.split()[1:])) for row in rows if row.startswith("power ")]
+    grids = [list(map(int, row.split()[1:])) for row in rows if row.startswith("grid ")]
+    assert [row[0] for row in powers] == list(EXPONENTS)
+    for row in powers:
+        check_row(*row)
+    assert [e for e, _, _ in grids] == list(range(-1074, 972))
+    for e, regular, skew in grids:
+        for asymmetric, q in [(False, regular), (True, skew)]:
+            ulp = Fraction(2) ** e * Fraction(10) ** q
+            width = ulp * (Fraction(3, 4) if asymmetric else 1)
+            # Every open/closed IEEE cell contains a positive integer on
+            # this grid. At width exactly one the regular center is an
+            # integer, so both endpoints are half-integers.
+            assert 1 <= width < 10, (e, q, asymmetric)
+            assert width != 1 or (not asymmetric and ulp == 1)
+            assert (2**53 - Fraction(1, 2)) * ulp < 10**18
+    prefixes = (list(map(int, row.split()[1:])) for row in rows if row.startswith("prefix "))
+    for precision, frac, bias in [(0, 23, 127), (1, 52, 1023)]:
+        for q, _, _, log in powers:
+            power = Fraction(10) ** q
+            for z in range(4, 64):
+                pp, qq, zz, field, shift = next(prefixes)
+                assert (pp, qq, zz) == (precision, q, z)
+                e = frac + bias - field
+                assert shift == z - e - log - 3
+                unit = power * Fraction(2) ** e
+                # Exact extrema over every possible integer prefix with z
+                # leading zeros, including the upper adjacent prefix 10**18.
+                lower = 2**(63-z) * unit
+                upper = min(10**18, 2**(64-z)-1) * unit
+                assert 0 < lower <= upper < 4 * 2**frac
+                assert field == 1 or lower >= 2**frac
+                if shift >= 64:
+                    assert field == 1 and upper < Fraction(1, 2)
+    assert next(prefixes, None) is None
+    print(f"{len(powers)} compiled power/log rows, {2*len(grids)} Cox grid widths "
+          f"and {2*60*len(powers)} binary prefix scales certified")
 
 
 if __name__ == "__main__":

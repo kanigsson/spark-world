@@ -47,9 +47,14 @@ is
         then
           Is_Finite (P, Signed_Result'Result.Raw)
           and (Signed_Result'Result.Raw >= Sign_Bit (P)) = Negative);
+   function Decimal_Digits (Value : Bits) return String
+   with
+     Post =>
+       Decimal_Digits'Result'Length in 1 .. 20
+       and then Decimal_Digits'Result (Decimal_Digits'Result'First)
+                in '0' .. '9';
    function Scientific
-     (Negative : Boolean; Digits_Text : String; K : Exact.Grid_Exponent)
-      return String
+     (Negative : Boolean; Digits_Text : String; K : Integer) return String
    with
      Pre  =>
        Digits_Text'Length in 1 .. Exact.Capacity
