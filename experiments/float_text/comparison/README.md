@@ -1,27 +1,21 @@
 # Cox unrounded scaling and Żmij comparison
 
-This optional driver builds the SPARK Cox implementation alongside the original
-codec and three upstream implementations. It covers finite binary32 and
-binary64 shortest formatting and decimal parsing. The companion Żmij port
-only formats binary64.
+The driver compares the SPARK cached codec, Cox, portable Żmij, native Zig
+and native Żmij on finite binary32 and binary64 values. The SPARK exact
+reference also participates in the benchmark. Żmij provides formatting only.
 
-The Ada prototype shares the existing 18-digit scanner, scientific rendering
-policy and exact arithmetic fallback. It derives a 128-bit normalized power
-table once at elaboration from the library's existing table. Cox's unrounded
-value carries the integer, half and sticky bits. Formatting chooses the grid
-from the ulp, with a separate scale for an asymmetric power-of-two cell. Its
-inward-rounded endpoints decide whether there is a multiple of ten; otherwise
-it uses the sole candidate or rounds the center. Parsing scales the retained
-prefix and consults more digits when its two endpoints disagree. The prototype
-uses the existing exact search in that case. The native Zig parser also has a
-machine-float fast path and a specialized exact midpoint comparison.
+`Float_Text.Unrounded` shares the 18-digit scanner, scientific renderer and
+exact fallback with the original codec. Its 128-bit normalized powers are
+derived at elaboration. The formatter projects the binary rounding cell onto
+a decimal grid, including the asymmetric lower boundary at powers of two.
+The parser scales both endpoints of a truncated prefix. When they round
+differently it uses the existing exact search. Native Zig fp also has a
+machine-float parsing fast path and a specialized exact midpoint comparison.
 
-## Scaling proof
+## Cox proof
 
-The prototype calls `Float_Text.Scaling.Scale` for its formatting endpoints,
-center and decimal prefix. Run `make prove` to verify the SPARK kernel and
+Run `make prove` to verify the kernel and its callers in SPARK and
 `make differential` to check the compiled cache against exact powers of ten.
-The enclosing Cox formatter and parser live in the SPARK library.
 
 Write `B = 2**64` and `P = B*High - Correction`. GNATprove establishes that
 the optimized kernel gives the same result as computing
@@ -59,6 +53,9 @@ between successive half-integers. The proved endpoint projections apply the
 IEEE tie inclusions. The center code gives both the floor of twice the center
 and its exactness for `Grids.Select_Coefficient`. Its postcondition requires
 a closest, ties-to-even coefficient inside the coarsest nonempty grid.
+A unique candidate on the units or tens grid whose last digit is nonzero
+can skip the center multiply. Both shortcuts prove the same postcondition
+against the full center product.
 The exact checker reads both grid choices from Ada for every binary exponent.
 Each cell is at least one and less than ten grid units wide. A width-one cell
 has an integer center. The lower endpoint is positive even for the first
@@ -74,6 +71,24 @@ extrema put every prefix on the modeled binades or below half the least
 subnormal for the early zero return. The rational power and geometry
 certificates run in Python. The public scanner and text rendering contracts
 do not yet express an end-to-end theorem over the value of a String.
+
+## Portable Żmij
+
+`Float_Text.Zmij.Format` implements the portable `yy` path in the upstream
+C++ header. It uses the upper 128 bits of a 192-bit integer product. A
+comparison of the fractional remainder with a half-ulp chooses a neighbouring
+decimal multiple of ten when possible, or a candidate on the fine grid.
+It handles asymmetric power-of-two cells separately and removes trailing
+zeros before calling the same scientific renderer as the other SPARK formatters.
+
+GNATprove checks termination, run-time safety, the exponent and shift bounds,
+lossless significand shifting, the limb product and the signed result contract.
+The independent certificate compares every compiled floor multiplier and
+regular/irregular exponent choice with rational arithmetic. The shortest and
+closest selection rules in the Ada port are tested against libstdc++. Upstream's
+Lean theorem for regularly spaced binary64 values describes the mathematical
+`yy` model. A refinement proof connecting the Ada classifier to that theorem
+remains open. [Upstream portable implementation](https://github.com/vitaut/zmij/blob/e7cb9e19858d70da1a777df094e9677135083c63/zmij.h#L624) · [Upstream theorem](https://github.com/vitaut/zmij/blob/e7cb9e19858d70da1a777df094e9677135083c63/test/YY.lean#L1889)
 
 ## Reproduce
 
@@ -92,22 +107,58 @@ python3 comparison/build.py --zig-std /path/to/zig/lib/std/fmt \
   --zig-zmij /path/to/zig-fp/third_party/zmij.zig --zmij /path/to/zmij
 python3 comparison/compare.py
 python3 comparison/compare.py --bench
+python3 comparison/compare.py --exhaustive32 --jobs 16
 ```
 
 The correctness command exits nonzero on any measured discrepancy. With the
 pinned sources the companion Zig port has 3,249 binary64 round-trip failures
-on this corpus. For example, it formats −0.5 as `5e-1`. Both upstream C++
-entry points, Zig fp, the Ada prototype and Float_Text passed their tested
-domains. Output comparisons preserve the sign of zero and compare exact
+on this corpus. For example, it formats −0.5 as `5e-1`. The optimized and portable upstream C++ paths, Zig fp and the SPARK
+implementations passed their tested domains. Output comparisons preserve the sign of zero and compare exact
 decimal values before counting differences in spelling. Each emitted string
 is also parsed through Float_Text. Parsing tests compare raw bits or overflow
 with independent expectations.
 
+The exhaustive check compares the SPARK Cox and Żmij images with the
+source-width libstdc++ scientific conversion for all 2,139,095,040 nonnegative
+finite binary32 encodings, including zero. It parses every such Cox image
+back to its input bits. The signed corpus separately exercises negative
+values and negative zero in both widths.
+
 The benchmark uses 8,192 reproducible signed finite encodings per width.
-Every parser receives the same preformatted strings. It reports median and
-range over seven interleaved trials of 64 corpus sweeps, pinned to one CPU on
-Linux. Times include complete conversion and a checksum, with input creation
-outside the timed loop. The Ada implementations return strings and the harness
-copies them to the output buffer. Native Zig and C++ write into that buffer.
-The two upstream C++ modes measure the scientific `to_chars` and default
-`write` entry points separately. Their digit-writing paths differ.
+Every parser receives the same preformatted strings. It reports the median
+and range of seven interleaved trials pinned to one CPU on Linux. Each fast
+method makes 64 corpus sweeps per trial. The exact reference makes one full
+sweep per trial, and its checksum is checked against the fast methods after
+accounting for the repetition count. Input construction is outside the timer.
+The Ada APIs return strings which the harness copies into its buffer. The
+native formatters write to the supplied buffer. Upstream C++ `to_chars`, its
+default `write`, and a direct call to its portable `write_constexpr` use
+different rendering paths. The portable path is the algorithm used by the
+SPARK Żmij formatter. To include an older Cox executable in the same trials,
+pass `--bench --previous-cox /path/to/previous/compare_conversions`.
+
+## Measured performance
+
+AMD Ryzen 9 3950X, x86-64 Linux, CPU 0. GNAT and G++ 16.1 used `-O2`.
+The native Zig code used ReleaseFast and baseline x86-64. The entries
+are median nanoseconds per conversion. All methods, including the rebuilt
+earlier Cox executable, ran in the same seven interleaved trials.
+
+| Implementation | binary32 format | binary32 parse | binary64 format | binary64 parse |
+|---|---:|---:|---:|---:|
+| SPARK Cox | 96.87 | 57.93 | 124.16 | 73.73 |
+| Earlier Ada Cox (`3f3b230`) | 85.44 | 45.71 | 96.66 | 58.66 |
+| SPARK Żmij, portable yy | 99.17 | — | 109.66 | — |
+| Original SPARK cached codec | 291.81 | 87.11 | 293.74 | 101.18 |
+| Native Zig fp | 28.32 | 37.47 | 31.50 | 39.34 |
+| Upstream C++ Żmij, portable yy | 48.55 | — | 61.18 | — |
+| Upstream C++ Żmij, scientific | 38.41 | — | 50.76 | — |
+| Upstream C++ Żmij, default write | 15.69 | — | 17.72 | — |
+| Companion Zig Żmij, known failures | — | — | 28.80 | — |
+| SPARK exact reference | 21,646.57 | 60,652.79 | 175,347.30 | 437,010.32 |
+
+On binary64, SPARK Cox formatting ranged from 107.14 to 135.66 ns/value and
+SPARK Żmij from 107.96 to 119.53. The ranges overlap. Cox also supplies
+a parser. The scientific C++ path is the closest optimized comparison in
+output style, while portable C++ yy is the closest comparison in numerical
+algorithm.

@@ -2,6 +2,7 @@
 
 import argparse
 import collections
+from concurrent.futures import ThreadPoolExecutor
 import ctypes
 import decimal
 from fractions import Fraction
@@ -15,7 +16,7 @@ import subprocess
 
 ROOT = Path(__file__).resolve().parents[1]
 EXE = ROOT / "bin/compare_conversions"
-ENGINES = ["spark", "cox", "zig", "zmij", "zmij_default", "zmij_port"]
+ENGINES = ["spark", "cox", "zig", "zmij", "zmij_default", "zmij_yy", "zmij_port", "zmij_spark"]
 
 
 def lines(cmd, data):
@@ -146,15 +147,18 @@ def compare(n, f, bias):
     return failed
 
 
-def bench():
+def bench(previous_cox=None):
     # Pin on Linux; interleave methods and report wall-clock medians.
     if hasattr(os, "sched_setaffinity"):
         cpu = min(os.sched_getaffinity(0))
         os.sched_setaffinity(0, {cpu})
         print(f"CPU {cpu}", flush=True)
+    engines = [*ENGINES, "ref"]
+    if previous_cox:
+        engines.append("previous_cox")
     jobs = [
         (e, w, op)
-        for e in ENGINES
+        for e in engines
         for w in ("binary32", "binary64")
         for op in ("format", "parse")
         if (op == "format" or not e.startswith("zmij"))
@@ -166,8 +170,13 @@ def bench():
     for _ in range(7):
         rng.shuffle(jobs)
         for job in jobs:
+            # Exact arithmetic is slow enough to time a single full sweep.
+            engine, width, op = job
+            runs = 1 if engine == "ref" else 64
+            exe = previous_cox if engine == "previous_cox" else EXE
+            method = "cox" if engine == "previous_cox" else engine
             elapsed, count, checksum = subprocess.check_output(
-                [EXE, *job, "64"], text=True
+                [exe, method, width, op, str(runs)], text=True
             ).split()
             samples[job].append(float(elapsed) * 1e9 / int(count))
             assert checksums.setdefault(job, checksum) == checksum
@@ -178,14 +187,40 @@ def bench():
         )
     for w in ("binary32", "binary64"):
         assert len({checksums[e, w, "parse"] for e in ("spark", "cox", "zig")}) == 1
-        assert checksums["spark", w, "format"] == checksums["cox", w, "format"]
+        for engine in ("cox", "zmij_spark"):
+            assert checksums["spark", w, "format"] == checksums[engine, w, "format"]
+        for op in ("format", "parse"):
+            if previous_cox:
+                assert checksums["previous_cox", w, op] == checksums["cox", w, op]
+            assert int(checksums["ref", w, op]) * 64 % 2**64 == int(checksums["spark", w, op])
+
+
+def exhaustive32(jobs):
+    limit = 0x7f800000
+    def shard(args):
+        engine, i = args
+        first, end = limit * i // jobs, limit * (i + 1) // jobs
+        subprocess.run([EXE, engine, "binary32", "audit32", str(first), str(end-1)], check=True)
+    with ThreadPoolExecutor(max_workers=jobs) as pool:
+        for engine in ("cox", "zmij_spark"):
+            list(pool.map(shard, [(engine, i) for i in range(jobs)]))
+            print(f"{engine}: {limit:,} finite binary32 magnitudes matched libstdc++", flush=True)
 
 
 if __name__ == "__main__":
     ap = argparse.ArgumentParser()
-    ap.add_argument("--bench", action="store_true")
-    if ap.parse_args().bench:
-        bench()
+    mode = ap.add_mutually_exclusive_group()
+    mode.add_argument("--bench", action="store_true")
+    mode.add_argument("--exhaustive32", action="store_true")
+    ap.add_argument("--jobs", type=int, default=8)
+    ap.add_argument("--previous-cox", type=Path, help="prior comparison executable to benchmark alongside Cox")
+    args = ap.parse_args()
+    if args.exhaustive32:
+        if not 1 <= args.jobs <= 256:
+            ap.error("--jobs must be in 1..256")
+        exhaustive32(args.jobs)
+    elif args.bench:
+        bench(args.previous_cox)
     else:
         errors32 = compare(32, 23, 127)
         errors64 = compare(64, 52, 1023)

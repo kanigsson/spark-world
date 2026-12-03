@@ -24,7 +24,7 @@ test-contracts:
 	python3 tests/smoke.py bin/contracts/queries
 	bin/contracts/host_checks
 
-bin/oracle: tests/oracle.cpp
+bin/oracle: tests/oracle.cpp tests/oracle.hpp
 	mkdir -p bin
 	$(CXX) -std=c++20 -O2 $< -o $@
 

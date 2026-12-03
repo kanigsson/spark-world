@@ -3,6 +3,8 @@ with Ada.Real_Time;    use Ada.Real_Time;
 with Ada.Text_IO;      use Ada.Text_IO;
 with Float_Text;       use Float_Text;
 with Float_Text.Codec;
+with Float_Text.Reference;
+with Float_Text.Zmij;
 with Float_Text.Unrounded;
 with Interfaces.C;
 with System;
@@ -18,14 +20,25 @@ procedure Compare_Conversions is
      (Single : UInt; Text : System.Address; Len : Size) return Bits
    with Import, Convention => C, External_Name => "zig_parse";
    function Zmij_Format
-     (Single : UInt; Raw : Bits; Scientific : UInt; Buf : System.Address)
-      return Size
+     (Single : UInt; Raw : Bits; Mode : UInt; Buf : System.Address) return Size
    with Import, Convention => C, External_Name => "zmij_format";
 
    function Port_Format (Raw : Bits; Buf : System.Address) return Size
    with Import, Convention => C, External_Name => "port_format";
 
-   type Engine is (Spark, Cox, Zig, Zmij, Zmij_Default, Zmij_Port);
+   function Oracle32 (Raw : UInt; Buf : System.Address) return Size
+   with Import, Convention => C, External_Name => "oracle32";
+
+   type Engine is
+     (Spark,
+      Ref,
+      Cox,
+      Zig,
+      Zmij,
+      Zmij_Default,
+      Zmij_Yy,
+      Zmij_Port,
+      Zmij_Spark);
    Method : constant Engine := Engine'Value (Argument (1));
    P      : constant Precision := Precision'Value (Argument (2));
    Single : constant UInt := Boolean'Pos (P = Binary32);
@@ -33,27 +46,34 @@ procedure Compare_Conversions is
    function Render (Raw : Bits; Buf : out Buffer) return Natural is
    begin
       case Method is
-         when Zig                 =>
+         when Zig                            =>
             return Natural (Zig_Format (Single, Raw, Buf'Address));
 
-         when Zmij_Port           =>
+         when Zmij_Port                      =>
             if P /= Binary64 then
                raise Constraint_Error;
             end if;
             return Natural (Port_Format (Raw, Buf'Address));
 
-         when Zmij | Zmij_Default =>
+         when Zmij | Zmij_Default | Zmij_Yy  =>
             return
               Natural
                 (Zmij_Format
-                   (Single, Raw, Boolean'Pos (Method = Zmij), Buf'Address));
+                   (Single,
+                    Raw,
+                    (if Method = Zmij_Yy
+                     then 2
+                     else Boolean'Pos (Method = Zmij)),
+                    Buf'Address));
 
-         when Spark | Cox         =>
+         when Spark | Ref | Cox | Zmij_Spark =>
             declare
                S : constant String :=
-                 (if Method = Spark
-                  then Codec.Format (P, Raw)
-                  else Unrounded.Format (P, Raw));
+                 (case Method is
+                    when Ref        => Reference.Format (P, Raw),
+                    when Cox        => Unrounded.Format (P, Raw),
+                    when Zmij_Spark => Float_Text.Zmij.Format (P, Raw),
+                    when others     => Codec.Format (P, Raw));
             begin
                Buf (1 .. S'Length) := S;
                return S'Length;
@@ -63,6 +83,9 @@ procedure Compare_Conversions is
    function Parse (S : String) return Parse_Result is
    begin
       case Method is
+         when Ref    =>
+            return Reference.Parse (P, S);
+
          when Spark  =>
             return Codec.Parse (P, S);
 
@@ -114,6 +137,36 @@ procedure Compare_Conversions is
          end;
       end loop;
    end Queries;
+   procedure Audit32 is
+      First            : constant Bits := Bits'Value (Argument (4));
+      Last             : constant Bits := Bits'Value (Argument (5));
+      Expected, Actual : Buffer;
+   begin
+      if P /= Binary32 or else Last >= Infinity (P) or else First > Last then
+         raise Constraint_Error;
+      end if;
+      for Raw in First .. Last loop
+         declare
+            N : constant Natural :=
+              Natural (Oracle32 (UInt (Raw), Expected'Address));
+            M : constant Natural := Render (Raw, Actual);
+         begin
+            if Expected (1 .. N) /= Actual (1 .. M) then
+               raise Program_Error
+                 with
+                   Raw'Image
+                   & " "
+                   & Actual (1 .. M)
+                   & " expected "
+                   & Expected (1 .. N);
+            end if;
+            if Method = Cox and then Parse (Actual (1 .. M)) /= (Ok, Raw) then
+               raise Program_Error with "parse round trip at " & Raw'Image;
+            end if;
+         end;
+      end loop;
+   end Audit32;
+
    procedure Bench is
       Count   : constant := 8192;
       Runs    : constant Positive := Positive'Value (Argument (4));
@@ -165,6 +218,8 @@ procedure Compare_Conversions is
 begin
    if Argument_Count = 2 then
       Queries;
+   elsif Argument (3) = "audit32" then
+      Audit32;
    else
       Bench;
    end if;
