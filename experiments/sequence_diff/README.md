@@ -49,3 +49,15 @@ score row and a two-bit predecessor per cell for traceback.
 `make differential` also needs Biopython for the alignment score oracle.
 `make bench` runs native comparisons on Linux, reports input construction
 and comparison time separately and reads each process's peak resident memory.
+
+`Distances.Shortest_Scripts.Myers` always produces a shortest insertion/deletion
+script. At depth D, its rolling frontier records the greatest number of keeps H
+after P deletions and Q insertions, where P + Q = D. A path then ends at
+(P + H, Q + H). Matching runs extend the better predecessor. When both input
+ends are covered, a second pass saves just the predecessor rectangle needed
+for traceback. A ghost longest common subsequence witnesses that the search
+must arrive by the optimum depth. The traceback supplies actual increasing
+matches and the script's cost equals the independent grid optimum. Hirschberg
+runs only in the proof of this search bound. For input lengths N and M,
+the rolling frontier and output use O(N + M) space, while the traceback
+rectangle uses (P + 1)(Q + 1) entries.
