@@ -1,0 +1,27 @@
+from pathlib import Path
+import subprocess
+
+CASES = {
+    "df0": "0",
+    "df9223372036854775808": "-0",
+    "df1": "5e-324",
+    "df9218868437227405311": "1.7976931348623157e308",
+    "sf1": "1e-45",
+    "sf2139095039": "3.4028235e38",
+    "dp-.0e999999999999": "9223372036854775808",
+    "dp4.9406564584124654e-324": "1",
+    "sp3.4028236e38": "OVERFLOW",
+    "dp1.e309": "OVERFLOW",
+    "sp16777217": "1266679808",
+    "dp1e": "INVALID",
+    "dp+": "INVALID",
+    "dp.e3": "INVALID",
+    "dp 1": "INVALID",
+    "sp1_0": "INVALID",
+    "dp": "INVALID",
+}
+exe = Path(__file__).resolve().parents[1] / "bin" / "queries"
+out = subprocess.run([exe], input="\n".join(CASES) + "\n", text=True,
+                     capture_output=True, check=True).stdout.splitlines()
+assert out == list(CASES.values()), list(zip(CASES.items(), out))
+print(f"{len(CASES)} reference cases passed")
