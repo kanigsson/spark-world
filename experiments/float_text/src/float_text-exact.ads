@@ -157,4 +157,12 @@ is
                    * Step (P, Shortest'Result.Exponent),
                    False,
                    Mag);
+   --  Any witness in this rounding cell is sent back to the same encoding.
+   --  Applying this to Shortest's postcondition gives the numerical round trip.
+   procedure Recover
+     (P : Precision; Floor : Valid_Big_Integer; Sticky : Boolean; Mag : Bits)
+   with
+     Ghost,
+     Pre  => Floor >= 0 and then Rounded (P, Floor, Sticky, Mag),
+     Post => Round (P, Floor, Sticky) = Mag;
 end Float_Text.Exact;

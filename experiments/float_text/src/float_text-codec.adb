@@ -40,6 +40,16 @@ is
       pragma Assert (Interfaces.Shift_Right (A, 64) = A / 2**64);
       pragma Assert (Interfaces.Shift_Right (B, 64) = B / 2**64);
    end Carry;
+   procedure Add_Carry (Main, Low, High : Product)
+   with
+     Ghost,
+     Pre  =>
+       Main <= 2**123 and Low <= High and High <= 2**64 and High <= Low + 1,
+     Post => Main + Low <= Main + High and Main + High <= Main + Low + 1
+   is
+   begin
+      null;
+   end Add_Carry;
    function Multiply (X : Bits; Power : Entry_Value) return Enclosure
    with
      Pre  => X in 1 .. 2**56,
@@ -54,6 +64,10 @@ is
         (if Power.Tail_Exact then Extra else Extra + Product (X) - 1);
    begin
       Carry (Extra, Last);
+      Add_Carry
+        (Main,
+         Interfaces.Shift_Right (Extra, 64),
+         Interfaces.Shift_Right (Last, 64));
       return
         (Main + Interfaces.Shift_Right (Extra, 64),
          Main + Interfaces.Shift_Right (Last, 64),
@@ -233,8 +247,11 @@ is
          pragma Assert (Interfaces.Shift_Right (X, Drop) < 2**53);
          declare
             Q        : constant Product := Interfaces.Shift_Right (X, Drop);
-            Half     : constant Product := Interfaces.Shift_Left (1, Drop - 1);
+            Unit     : constant Product := Interfaces.Shift_Left (1, Drop);
+            Half     : constant Product := Unit / 2;
             Remain   : constant Product := X - Interfaces.Shift_Left (Q, Drop);
+            pragma Assert (Unit mod 2 = 0);
+            pragma Assert (Unit = 2 * Half);
             pragma Assert (Remain < Interfaces.Shift_Left (1, Drop));
             Mantissa : constant Bits := Round_Mantissa (Q, Remain, Half);
          begin

@@ -102,11 +102,15 @@ is
       null;
    end Double_Predecessor;
 
-   procedure Double_Spacing (M, Before, R : Valid_Big_Integer)
+   procedure Double_Spacing (M, Before : Valid_Big_Integer; C, B : Cell)
    with
      Ghost,
-     Pre  => Before + 1 = 2 * M,
-     Post => M * 2 * (2 * R) = Before * 2 * R + 2 * R
+     Pre  =>
+       Before + 1 = 2 * M
+       and C.Radius = 2 * B.Radius
+       and C.Center = M * 2 * C.Radius
+       and B.Center = Before * 2 * B.Radius,
+     Post => C.Center = B.Center + 2 * B.Radius
    is
    begin
       null;
@@ -118,6 +122,8 @@ is
      Post =>
        Field_Of (P, Mag - 1)
        = Field_Of (P, Mag) - (if Mag mod Hidden (P) = 0 then 1 else 0)
+       and (if Mag > Hidden (P) and Mag mod Hidden (P) = 0
+            then Field_Of (P, Mag) >= 2)
    is
    begin
       if P = Binary32 then
@@ -164,7 +170,7 @@ is
              (Words.To_Big_Integer (Before) + 1
                 = 2 * Words.To_Big_Integer (M));
          Double_Spacing
-           (Words.To_Big_Integer (M), Words.To_Big_Integer (Before), B.Radius);
+           (Words.To_Big_Integer (M), Words.To_Big_Integer (Before), C, B);
          pragma Assert (C.Center = B.Center + 2 * B.Radius);
       else
          if Mag mod Hidden (P) = 0 then
@@ -260,4 +266,46 @@ is
          return (Value, L);
       end;
    end Shortest;
+   procedure Increasing (P : Precision; A, B : Bits)
+   with
+     Ghost,
+     Pre  => A < B and B < Infinity (P),
+     Post => Upper (P, A) < Upper (P, B)
+   is
+   begin
+      for K in A + 1 .. B loop
+         pragma Loop_Invariant (Upper (P, A) <= Upper (P, K - 1));
+         Adjacent (P, K);
+         pragma Assert (Upper (P, K - 1) <= Decode (P, K).Center);
+         pragma Assert (Upper (P, K - 1) < Upper (P, K));
+      end loop;
+   end Increasing;
+
+   procedure Exclude
+     (P : Precision; Floor : Valid_Big_Integer; Sticky : Boolean; A, B : Bits)
+   with
+     Ghost,
+     Pre  =>
+       A < B
+       and then B <= Infinity (P)
+       and then not Above (P, A, Floor, Sticky),
+     Post => not Above (P, B - 1, Floor, Sticky)
+   is
+   begin
+      if A < B - 1 then
+         Increasing (P, A, B - 1);
+      end if;
+   end Exclude;
+
+   procedure Recover
+     (P : Precision; Floor : Valid_Big_Integer; Sticky : Boolean; Mag : Bits)
+   is
+      Actual : constant Bits := Round (P, Floor, Sticky);
+   begin
+      if Actual < Mag then
+         Exclude (P, Floor, Sticky, Actual, Mag);
+      elsif Actual > Mag then
+         Exclude (P, Floor, Sticky, Mag, Actual);
+      end if;
+   end Recover;
 end Float_Text.Exact;
