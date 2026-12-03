@@ -74,8 +74,8 @@ is
          end if;
       end Partition_Sort;
    begin
-      Order := (for I in Order'Range => I);
-      Rank := (for I in Rank'Range => I);
+      Order := [for I in Order'Range => I];
+      Rank := [for I in Rank'Range => I];
       if P'Length > 1 then
          Partition_Sort (P'First, P'Last, Sort_Key'First, Sort_Key'Last);
       end if;

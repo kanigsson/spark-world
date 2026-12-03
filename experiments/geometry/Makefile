@@ -1,5 +1,6 @@
 include ../../tools/project.mk
 
+PYTHON ?= python3
 GNATPROVE ?= $(SPARK_WORLD_PROVE)
 PROOF = -P geometry.gpr -j$(JOBS)
 
@@ -14,15 +15,17 @@ prove:
 .PHONY: test test-contracts
 test: build
 	$(GPRBUILD) -p -P tests.gpr -j$(JOBS)
-	python3 tests/kernel.py
-	python3 tests/pairs.py
-	python3 tests/hulls.py
-	python3 tests/meshes.py
-	python3 tests/intersections.py
+	$(PYTHON) tests/kernel.py
+	$(PYTHON) tests/pairs.py
+	$(PYTHON) tests/hulls.py
+	$(PYTHON) tests/meshes.py
+	$(PYTHON) tests/intersections.py
 test-contracts:
-	$(MAKE) test GPRBUILD="$(GPRBUILD) -XGEOMETRY_BUILD=checks"
+	# Exhaustive ghost quantifiers are executed on small adversarial cases here.
+	$(GPRBUILD) -p -P tests.gpr -XGEOMETRY_BUILD=checks --subdirs=checks -j$(JOBS) review_contracts.adb envelope_contracts.adb
+	bin/checks/review_contracts
+	$(PYTHON) tests/audit.py
 
-PYTHON ?= python3
 .PHONY: differential
 differential: test
 	$(PYTHON) tests/polygons.py
@@ -36,3 +39,7 @@ differential: test
 bench:
 	$(GPRBUILD) -p -P tests.gpr -j$(JOBS)
 	$(PYTHON) tests/bench.py
+
+.PHONY: bench-oracles
+bench-oracles:
+	$(PYTHON) tests/bench_oracles.py

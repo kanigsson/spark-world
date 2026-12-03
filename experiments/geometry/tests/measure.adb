@@ -1,3 +1,5 @@
+with Geometry.Polygons;
+with Geometry.Intersections;
 with Ada.Command_Line;  use Ada.Command_Line;
 with Ada.Text_IO;       use Ada.Text_IO;
 with Bench_Timing;      use Bench_Timing;
@@ -27,6 +29,15 @@ procedure Measure is
    end Next;
    P       : Point_Array (1 .. N);
    Sum     : Wide := 0;
+   Ring    : constant Point_Array :=
+     [(-400_000, -200_000),
+      (0, -450_000),
+      (400_000, -200_000),
+      (300_000, 100_000),
+      (450_000, 350_000),
+      (0, 200_000),
+      (-450_000, 350_000),
+      (-300_000, 100_000)];
 begin
    for V of P loop
       V.X := Next;
@@ -52,6 +63,8 @@ begin
                   Item := Next (P, Item.Edge);
                end loop;
             end;
+         elsif Mode = "triangulate" then
+            Sum := Sum + Wide (Triangulate (P)'Length);
          elsif Mode = "mesh_ref" then
             for B in P'Range loop
                for C in P'Range loop
@@ -73,6 +86,45 @@ begin
               + Wide (Reference_Envelope (P, Upper)'Length);
          elsif Mode = "build" then
             Sum := Sum + Wide (Measure_Build (P));
+         elsif Mode = "orientation" then
+            for I in 3 .. N loop
+               Sum :=
+                 Sum + Sign'Pos (Orientation (P (I - 2), P (I - 1), P (I)));
+            end loop;
+         elsif Mode = "distance" then
+            for I in 4 .. N loop
+               Sum :=
+                 Sum
+                 + Sign'Pos
+                     (Compare_Distances
+                        (P (I - 3), P (I - 2), P (I - 1), P (I)));
+            end loop;
+         elsif Mode = "intersects" then
+            for I in 4 .. N loop
+               Sum :=
+                 Sum
+                 + Boolean'Pos
+                     (Geometry.Polygons.Intersects
+                        (P (I - 3), P (I - 2), P (I - 1), P (I)));
+            end loop;
+         elsif Mode = "construct" then
+            for I in 4 .. N loop
+               Sum :=
+                 Sum
+                 + Geometry.Intersections.Kind'Pos
+                     (Geometry.Intersections.Intersection
+                        (P (I - 3), P (I - 2), P (I - 1), P (I))
+                        .Form);
+            end loop;
+         elsif Mode = "locate" then
+            for V of P loop
+               Sum :=
+                 Sum
+                 + Geometry.Polygons.Location'Pos
+                     (Geometry.Polygons.Locate (Ring, V));
+            end loop;
+         elsif Mode = "area" then
+            Sum := Sum + Geometry.Polygons.Signed_Twice_Area (P);
          elsif Mode = "circle" then
             for I in 4 .. N loop
                Sum :=

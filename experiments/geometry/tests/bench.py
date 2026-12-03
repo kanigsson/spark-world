@@ -13,7 +13,9 @@ def measure(mode, n, repeats, *options):
         samples.append(float(elapsed) / repeats)
         peaks.append(int(result[1].split()[1]))
     elapsed = statistics.median(samples)
-    rate = (n - 3 if mode in ('det', 'circle') else n) / elapsed
+    consumed = {'det': 3, 'circle': 3, 'distance': 3, 'intersects': 3, 'construct': 3,
+                'orientation': 2}.get(mode, 0)
+    rate = (n - consumed) / elapsed
     print(f'{mode:10s} {n:8d} {",".join(options) or "20-bit":8s} {elapsed*1000:10.3f}'
           f' {rate:13,.0f} {statistics.median(peaks):8,d} {checksum:>12s}')
 
@@ -31,3 +33,7 @@ for n in [4000, 32768]:
 for mode in ['mesh', 'mesh_ref']:
     measure(mode, 128, 2)
 measure('mesh', 256, 2)
+
+for mode in ['orientation','distance','intersects','construct','locate','area']:
+    measure(mode, 100000, 5)
+measure('triangulate', 1000, 1)

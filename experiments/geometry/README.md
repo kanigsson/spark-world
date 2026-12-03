@@ -84,3 +84,32 @@ The scan uses constant working space and O(n³) worst-case time over a mesh.
 O(n⁴) reference mesh. The external tests compare unique triangulations with
 SciPy/Qhull, and check GEOS union and pairwise interior disjointness even
 when multiple diagonals are legal.
+
+`Geometry.Intersections.Intersection` returns `Disjoint`, `Single_Point`,
+or `Overlap`. A single point has two signed numerators and a common positive
+denominator. The fraction need not be reduced. An overlap's endpoints are
+input grid points in increasing lexicographic order.
+
+`Geometry.Delaunay.Triangulate` materializes the cursor's complete face
+sequence. Its postcondition requires a legal face at every position, strict
+advance, and an empty interval at every gap and after the last face. The
+collector grows chunks geometrically and never rescans a face for sizing.
+
+```ada
+declare
+   Sites : constant Geometry.Point_Array :=
+     [(0, 0), (4, 0), (0, 4), (1, 1)];
+   Faces : constant Geometry.Delaunay.Triangle_Array :=
+     Geometry.Delaunay.Triangulate (Sites);
+   Pair : constant Geometry.Pairs.Index_Pair :=
+     Geometry.Pairs.Closest (Sites);
+begin
+   pragma Assert (Faces'Length = 3);
+   pragma Assert (Geometry.Pairs.Separation (Sites, Pair) = 2);
+end;
+```
+
+`make test-contracts` runs assertion-enabled witnesses for wrong answers and
+tie cases. It also checks 10,912 proposed hull chains directly against the
+contract, using an independently implemented monotone-chain oracle.
+`make bench-oracles` times Qhull and cKDTree on the same input sequence.

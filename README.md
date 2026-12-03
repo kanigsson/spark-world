@@ -29,6 +29,9 @@ at various stages of completion. A more or less complete list:
 
 ## Experiments
 
+- [geometry](experiments/geometry/README.md) implements exact integer predicates,
+  convex hulls, Delaunay triangulations, and closest-pair and polygon queries.
+
 - BWT: implementation and complete proof of Burrows-Wheeler transform, including
        bijective form.
 - [roaring](experiments/roaring/README.md) implements 32-bit bitmaps with proved

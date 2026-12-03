@@ -5,9 +5,6 @@ is
 
    subtype Sort_Key is Wide range 0 .. 2**64 - 1;
    type Keys is array (Positive range <>) of Sort_Key;
-   function Key (P : Point) return Sort_Key
-   is ((Wide (P.X) + 2**31) * 2**32 + Wide (P.Y) + 2**31);
-
    function Permutation (Order, Rank : Indices) return Boolean
    is (Order'First = Rank'First
        and then Order'Last = Rank'Last
