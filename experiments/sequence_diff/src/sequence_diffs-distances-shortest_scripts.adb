@@ -372,6 +372,30 @@ is
       end if;
    end Optimal_Matches;
 
+   procedure Lemma_Script_Bound (A, B : Sequence; Alternative : Script) is
+      X, Y : Count := 0;
+   begin
+      for K in Alternative'Range loop
+         pragma
+           Loop_Invariant
+             (Alternative (K).Source = X and then Alternative (K).Target = Y);
+         pragma Loop_Invariant (X <= A'Length and then Y <= B'Length);
+         pragma
+           Loop_Invariant
+             (Optimum (A, B, X, Y, Insert_Delete)
+                <= Prefix_Cost (Alternative, K - 1));
+         if Alternative (K).Kind = Keep then
+            pragma Assert (A (X + 1) = B (Y + 1));
+         end if;
+         X := Source_After (Alternative (K));
+         Y := Target_After (Alternative (K));
+         pragma
+           Assert
+             (Optimum (A, B, X, Y, Insert_Delete)
+                <= Prefix_Cost (Alternative, K));
+      end loop;
+   end Lemma_Script_Bound;
+
    procedure Myers (A, B : Sequence; S : out Script; Last : out Natural) is
       Pairs : Matches (1 .. Natural'Min (A'Length, B'Length));
       Total : Natural;

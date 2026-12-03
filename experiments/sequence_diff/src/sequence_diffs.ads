@@ -267,4 +267,9 @@ package Sequence_Diffs with SPARK_Mode, Pure is
                  then Lower_Bound (A, B, Work, Edit_Cost (S (1 .. Last))));
    --  Minimal certifies a shortest script via Lemma_Minimal. Work retains
    --  the lower-bound certificate after traceback.
+private
+   function Prefix_Cost (S : Script; N : Natural) return Natural
+   is (if N = 0
+       then 0
+       else Prefix_Cost (S, N - 1) + (if S (N).Kind = Keep then 0 else 1));
 end Sequence_Diffs;

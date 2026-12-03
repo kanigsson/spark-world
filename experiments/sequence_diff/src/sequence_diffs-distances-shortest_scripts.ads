@@ -23,6 +23,18 @@ package Sequence_Diffs.Distances.Shortest_Scripts with SPARK_Mode, Pure is
        and then 2 * Last + Optimum (A, B, A'Length, B'Length, Insert_Delete)
                 = A'Length + B'Length;
 
+   --  Compare the grid minimum with any replayable edit script, including
+   --  a script constructed by an entirely different algorithm.
+   procedure Lemma_Script_Bound (A, B : Sequence; Alternative : Script)
+   with
+     Ghost,
+     Global => null,
+     Always_Terminates,
+     Pre    => In_Range (A, B) and then Describes (A, B, Alternative),
+     Post   =>
+       Optimum (A, B, A'Length, B'Length, Insert_Delete)
+       <= Edit_Cost (Alternative);
+
    procedure Myers (A, B : Sequence; S : out Script; Last : out Natural)
    with
      Global => null,

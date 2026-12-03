@@ -48,11 +48,6 @@ is
       end loop;
    end Unique;
 
-   function Prefix_Cost (S : Script; N : Natural) return Natural
-   is (if N = 0
-       then 0
-       else Prefix_Cost (S, N - 1) + (if S (N).Kind = Keep then 0 else 1));
-
    function Edit_Cost (S : Script) return Natural is
       Cost : Natural := 0;
    begin
@@ -92,7 +87,7 @@ is
        Previous'First = 1
        and then Current'First = 1
        and then Previous'Last in 0 .. Current'Length
-       and then Previous = Current (1 .. Previous'Last)
+       and then (for all K in Previous'Range => Previous (K) = Current (K))
        and then Retains (Previous, L),
      Post => Retains (Current, L)
    is
@@ -169,7 +164,7 @@ is
           and then Y = Y'Old + (if Kind = Delete then 0 else 1)
           and then Kept = Kept'Old + (if Kind = Keep then 1 else 0)
           and then Used = Used'Old + 1
-          and then S (1 .. Used'Old) = S'Old (1 .. Used'Old)
+          and then (for all K in 1 .. Used'Old => S (K) = S'Old (K))
           and then S (Used).Kind = Kind
           and then S (Used).Source = X'Old
           and then S (Used).Target = Y'Old
@@ -210,8 +205,10 @@ is
           and then Y = V
           and then Kept = Kept'Old
           and then Used >= Used'Old
-          and then S (1 .. Used'Old) = S'Old (1 .. Used'Old)
+          and then (for all K in 1 .. Used'Old => S (K) = S'Old (K))
       is
+         Before : constant Script := S (1 .. Used)
+         with Ghost;
       begin
          while X < U loop
             pragma Loop_Variant (Decreases => U - X);
@@ -223,9 +220,8 @@ is
                    and then Kept = Kept'Loop_Entry);
             pragma
               Loop_Invariant
-                (Used >= Used'Loop_Entry
-                   and then S (1 .. Used'Loop_Entry)
-                            = S'Loop_Entry (1 .. Used'Loop_Entry));
+                (Used >= Before'Last
+                   and then (for all K in Before'Range => S (K) = Before (K)));
             Push (Delete);
          end loop;
          while Y < V loop
@@ -238,9 +234,8 @@ is
                    and then Kept = Kept'Loop_Entry);
             pragma
               Loop_Invariant
-                (Used >= Used'Loop_Entry
-                   and then S (1 .. Used'Loop_Entry)
-                            = S'Loop_Entry (1 .. Used'Loop_Entry));
+                (Used >= Before'Last
+                   and then (for all K in Before'Range => S (K) = Before (K)));
             Push (Insert);
          end loop;
       end Gap;
