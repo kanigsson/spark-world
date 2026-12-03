@@ -70,5 +70,9 @@ is
                              and not Before (R.Last, Q)))))
    with Ghost;
    function Intersection (A, B, C, D : Point) return Intersection_Result
-   with Post => Is_Intersection (A, B, C, D, Intersection'Result);
+   with
+     Post =>
+       Is_Intersection (A, B, C, D, Intersection'Result)
+       and then (Intersection'Result.Form /= Disjoint)
+                = Polygons.Intersects (A, B, C, D);
 end Geometry.Intersections;

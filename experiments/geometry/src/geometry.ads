@@ -46,12 +46,16 @@ is
    is (Sign_Of (Twice_Area (A, B, C)));
 
    subtype Distance is Wide range 0 .. 2**65;
+   --  Explicit products also give the exact mathematical square when the
+   --  FSF 16.1 Big_Integer runtime executes contracts with a base of -2.
    function Squared_Distance (A, B : Point) return Distance
    with
      Post =>
        Squared_Distance'Result = DX (A, B)**2 + DY (A, B)**2
        and then Value (Squared_Distance'Result)
-                = Value (DX (A, B))**2 + Value (DY (A, B))**2;
+                = Value (DX (A, B))
+                  * Value (DX (A, B))
+                  + Value (DY (A, B)) * Value (DY (A, B));
    function Compare_Distances (A, B, C, D : Point) return Sign
    is (Sign_Of (Squared_Distance (A, B) - Squared_Distance (C, D)));
 
