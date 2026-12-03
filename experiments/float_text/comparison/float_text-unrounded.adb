@@ -1,38 +1,11 @@
 --  Adapted from Zig PR 37793 (MIT, see LICENSE-Zig).
 with Float_Text.Exact;
-with Float_Text.Powers;
+with Float_Text.Scaling;
 with Float_Text.Strings;
 
 package body Float_Text.Unrounded is
    use Interfaces;
-   subtype Wide is Unsigned_128;
-
-   --  ceil(10**q * 2**(127-floor(log2(10**q)))) = High*2**64 - Correction.
-   type Power is record
-      High, Correction : Bits;
-   end record;
-   type Table is array (Powers.Decimal_Power) of Power;
-   function Build_Table return Table is
-      T : Table;
-   begin
-      for Q in T'Range loop
-         declare
-            V        : constant Powers.Entry_Value := Powers.Lookup (Q);
-            Fraction : constant Bits :=
-              Shift_Left (Bits (V.M mod 8), 61) + Shift_Right (V.Tail, 3);
-            Low      : constant Bits :=
-              Fraction
-              + Boolean'Pos (V.Tail mod 8 /= 0 or else not V.Tail_Exact);
-            H        : constant Bits := Bits (V.M / 8);
-         begin
-            T (Q) :=
-              (H + Boolean'Pos (V.M mod 8 /= 0 or else not V.Integral),
-               0 - Low);
-         end;
-      end loop;
-      return T;
-   end Build_Table;
-   Cache : constant Table := Build_Table;
+   use Scaling;
 
    function Leading_Zeros (X : Bits) return Integer;
    pragma Import (Intrinsic, Leading_Zeros, "__builtin_clzll");
@@ -43,25 +16,6 @@ package body Float_Text.Unrounded is
    is (Floor_Div (P * 108_853, 32_768));
    function Log10_Pow2 (E : Integer) return Integer
    is (Floor_Div (E * 78_913, 262_144));
-
-   --  Return the integer part followed by the half and sticky bits.
-   function Scale (X : Bits; C : Power; S : Natural) return Bits is
-      First : constant Wide := Wide (X) * Wide (C.High);
-      H     : Bits := Bits (Shift_Right (First, 64));
-      Tail  : Bits := 1;
-   begin
-      if (H and (Shift_Left (Bits'(1), S mod 64) - 1)) = 0 then
-         declare
-            Middle     : constant Bits := Bits (First and Wide (Bits'Last));
-            Correction : constant Bits :=
-              Bits (Shift_Right (Wide (X) * Wide (C.Correction), 64));
-         begin
-            Tail := Boolean'Pos (Middle - Correction > 1);
-            H := H - Boolean'Pos (Middle < Correction);
-         end;
-      end if;
-      return Shift_Right (H, S) or Tail;
-   end Scale;
 
    function Nearest (U : Bits) return Bits
    is (Shift_Right (U + 1 + (Shift_Right (U, 2) and 1), 2));
@@ -112,16 +66,19 @@ package body Float_Text.Unrounded is
            -(if Skew
              then Floor_Div (Ulp_Exponent * 631_305 - 261_663, 2**21)
              else Log10_Pow2 (Ulp_Exponent));
-         C            : constant Power := Cache (Q);
+         C            : constant Power := Cached (Q);
          S            : constant Natural := -(E + Log2_Pow10 (Q) + 3);
          Half         : constant Bits := Shift_Left (Bits'(1), Z - 1);
          Odd          : constant Bits := Mantissa mod 2;
+         Left         : constant Bits := M - (if Skew then Half / 2 else Half);
+         Right        : constant Bits := M + Half;
+         --  The exact-power certificate covers these aligned endpoints.
+         pragma
+           Assert (Left mod 512 = 0 and M mod 512 = 0 and Right mod 512 = 0);
          Lo           : constant Bits :=
-           Shift_Right
-             (Scale (M - (if Skew then Half / 2 else Half), C, S) + Odd + 3,
-              2);
+           Shift_Right (Scale (Left, C, S) + Odd + 3, 2);
          Hi           : constant Bits :=
-           Shift_Right (Scale (M + Half, C, S) - Odd, 2);
+           Shift_Right (Scale (Right, C, S) - Odd, 2);
          D            : Bits := Hi / 10;
          K            : Integer := -Q;
       begin
@@ -152,7 +109,9 @@ package body Float_Text.Unrounded is
       if S >= 64 then
          return 0;
       end if;
-      U := Scale (Shift_Left (D, Z), Cache (Q), S);
+      --  D is at most 10**18. The exponent cap can only increase S.
+      pragma Assert (Shift_Left (D, Z) mod 16 = 0 and S >= 8);
+      U := Scale (Shift_Left (D, Z), Cached (Q), S);
       if U >= Shift_Left (Bits'(4), Frac + 1) - 2 then
          U := Shift_Right (U, 1) or (U and 1);
          E := E - 1;
