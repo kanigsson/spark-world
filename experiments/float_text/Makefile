@@ -31,6 +31,7 @@ bin/oracle: tests/oracle.cpp
 .PHONY: differential
 differential: test bin/oracle
 	python3 tools/powers.py --check
+	python3 tools/check_scaling.py bin/float_text-dump_scaling_cache
 	python3 tests/differential.py
 	python3 tests/specification.py
 

@@ -16,8 +16,43 @@ prefix and consults more digits when its two endpoints disagree. The prototype
 uses the existing exact search in that case. The native Zig parser also has a
 machine-float fast path and a specialized exact midpoint comparison.
 
-The Ada prototype lives only in compare.gpr. The library's verification
-receipt applies to float_text.gpr.
+## Scaling proof
+
+The prototype calls `Float_Text.Scaling.Scale` for its formatting endpoints,
+center and decimal prefix. Run `make prove` to verify the SPARK kernel and
+`make differential` to check the compiled cache against exact powers of ten.
+The enclosing Cox formatter and parser still live in the comparison project.
+
+Write `B = 2**64` and `P = B*High - Correction`. GNATprove establishes that
+the optimized kernel gives the same result as computing
+`K = X*High - floor(X*Correction/B)` in 128-bit arithmetic. For shift `S`
+between 0 and 63, divide `K` by `2**(65+S)`. The quotient `j` encodes as
+`2*j` for residues zero and one, and `2*j+1` otherwise. The fast path
+skips the correction multiply when the discarded high-word bits are nonzero.
+A borrow can then reduce the high word by one without changing the retained
+bits, and the wrapped low word is at least two.
+
+The Python checker reads both limbs of every multiplier from the Ada test
+executable. For decimal exponent `q`, let `r` be the exact power of ten
+normalized to `[2**127, 2**128)`. It verifies `0 <= P-r < 1`. With
+`D = 2**(129+S)`, the mathematically desired result is
+`floor(X*r/D) + ceil(X*r/D)`. This distinguishes an exact boundary from
+either adjacent open interval, including when the cached power rounds up.
+
+The kernel's two corresponding terms are `floor((X*P+B-1)/D)` and
+`floor((X*P+D-B-1)/D)`. The first bounds the exact floor from above and
+the second bounds the exact ceiling from below because `0 <= X*(P-r) < B`.
+Equality of the sums **for each term separately** therefore implies equality
+at every operand. Euclidean reduction evaluates these sums over the complete
+operand ranges for all 667 exponents. The formatter has at least 11 leading
+zeros before normalization, leaving nine trailing zeros even on its narrower
+quarter-ulp endpoint. The parser normalizes a prefix at most `10**18`, giving
+four trailing zeros, and its shift is at least `60 - fraction_bits >= 8`.
+The certificate covers every shift from 0 to 63 for multiples of 512 and
+from 8 to 63 for multiples of 16. The caller assertions can also be executed
+in a contracts build. The exact-power certificate runs in Python. The remaining
+SPARK work includes proving the caller bounds, decimal grid selection and
+ties-to-even packing against the public conversion contracts.
 
 ## Reproduce
 
