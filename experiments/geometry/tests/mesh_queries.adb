@@ -17,6 +17,20 @@ begin
             Coords.Get (V.X);
             Coords.Get (V.Y);
          end loop;
+         declare
+            Mesh : constant Triangle_Array := Triangulate (P);
+         begin
+            Item := Next (P);
+            for F of Mesh loop
+               if not Item.Found or else F /= Item.Face then
+                  raise Program_Error;
+               end if;
+               Item := Next (P, Item.Edge);
+            end loop;
+            if Item.Found then
+               raise Program_Error;
+            end if;
+         end;
          Item := Next (P);
          for B in P'Range loop
             for C in P'Range loop

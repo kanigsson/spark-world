@@ -93,6 +93,8 @@ is
       pragma Assert (DX (V, V) = 0 and DY (V, V) = 0);
    end At_Origin;
 
+   --  Keep the ring identity over scalar integers separate from rewriting
+   --  the geometric terms. Expanding both at once overwhelms the solvers.
    procedure Substitute
      (BX, BY, CX, CY, UX, UY, NB, NC, NU, CU, UB, BC, LU, LV, TU, TV, D :
         Big.Valid_Big_Integer)
@@ -170,7 +172,11 @@ is
    end Expand;
 
    procedure Exchange (B, C, A, D : Point)
-   with Ghost, Post => Circle_Value (B, C, A, D) = -Circle_Value (B, C, D, A)
+   with
+     Ghost,
+     Post =>
+       Circle_Value (A => B, B => C, C => A, D => D)
+       = -Circle_Value (A => B, B => C, C => D, D => A)
    is
    begin
       Expand (B, C, A, D);
@@ -184,7 +190,7 @@ is
          when Positive_Sign => True,
          when Negative      => False,
          when Zero          =>
-           Earlier (P (D), P (A)) or else (P (D) = P (A) and then D < A))
+           Before (P (D), P (A)) or else (P (D) = P (A) and then D < A))
    with
      Pre =>
        B in P'Range
@@ -340,8 +346,8 @@ is
            Loop_Invariant
              (for all J in P'First .. I - 1 =>
                 (if J /= Best then not Is_Face (P, (J, B, C))));
-         if Earlier (P (I), P (B))
-           and then Earlier (P (I), P (C))
+         if Before (P (I), P (B))
+           and then Before (P (I), P (C))
            and then Orientation (P (B), P (C), P (I)) = Positive_Sign
          then
             if Best = 0 then
@@ -407,27 +413,235 @@ is
       null;
    end Vacant;
 
+   type Sector is mod 8;
+   type Neighbors is array (Sector) of Natural;
+
+   function Octant (O, Q : Point) return Sector is
+      X : constant Displacement := DX (Q, O);
+      Y : constant Displacement := DY (Q, O);
+   begin
+      if X >= 0 then
+         if Y >= 0 then
+            return (if X >= Y then 0 else 1);
+         else
+            return (if X >= -Y then 7 else 6);
+         end if;
+      elsif Y >= 0 then
+         return (if -X >= Y then 3 else 2);
+      else
+         return (if X <= Y then 4 else 5);
+      end if;
+   end Octant;
+
+   procedure Find_Neighbors (P : Point_Array; O : Point; H : out Neighbors)
+   with Post => (for all J of H => J = 0 or else J in P'Range)
+   is
+   begin
+      H := [others => 0];
+      for I in P'Range loop
+         pragma Loop_Invariant (for all J of H => J = 0 or else J in P'Range);
+         if P (I) /= O then
+            declare
+               S : constant Sector := Octant (O, P (I));
+            begin
+               if H (S) = 0
+                 or else Squared_Distance (O, P (I))
+                         < Squared_Distance (O, P (H (S)))
+               then
+                  H (S) := I;
+               end if;
+            end;
+         end if;
+      end loop;
+   end Find_Neighbors;
+
+   function Neighbors_Block
+     (P : Point_Array; B, C : Positive; H : Neighbors) return Boolean
+   with
+     Pre  =>
+       B in P'Range
+       and then C in P'Range
+       and then (for all J of H => J = 0 or else J in P'Range),
+     Post => (if Neighbors_Block'Result then Empty_Edge (P, B, C))
+   is
+      S : constant Sector := Octant (P (B), P (C));
+      L : constant Natural := H (S + 1);
+      R : constant Natural := H (S - 1);
+   begin
+      if L /= 0
+        and then R /= 0
+        and then Lift (P (B), P (C), P (L)) < 0
+        and then Lift (P (B), P (C), P (R)) < 0
+        and then Twice_Area (P (B), P (C), P (L)) >= 0
+        and then Twice_Area (P (B), P (C), P (R)) <= 0
+      then
+         Exclude (P, B, C, L, R);
+         Vacant (P, B, C);
+         return True;
+      end if;
+      return False;
+   end Neighbors_Block;
+
    function Next (P : Point_Array; After : Edge_Number := 0) return Cursor is
-      E    : Edge_Number := After;
-      B, C : Positive;
+      E      : Edge_Number := After;
+      B, C   : Positive;
+      Cached : Natural := 0;
+      H      : Neighbors := [others => 0];
    begin
       while E < Edge_Count (P) loop
          pragma Loop_Invariant (E in After .. Edge_Count (P));
          pragma Loop_Invariant (Skipped (P, After, E));
+         pragma Loop_Invariant (for all J of H => J = 0 or else J in P'Range);
          pragma Loop_Variant (Increases => E);
          E := E + 1;
          B := Row (P, E);
          C := Column (P, E);
          pragma Assert (Number (P, B, C) = E);
-         declare
-            A : constant Natural := Opposite (P, B, C);
-         begin
-            if A /= 0 then
-               return (True, (A, B, C), E);
-            end if;
-            Vacant (P, B, C);
-         end;
+         if B /= Cached then
+            Find_Neighbors (P, P (B), H);
+            Cached := B;
+         end if;
+         if not Neighbors_Block (P, B, C, H) then
+            declare
+               A : constant Natural := Opposite (P, B, C);
+            begin
+               if A /= 0 then
+                  return (True, (A, B, C), E);
+               end if;
+               Vacant (P, B, C);
+            end;
+         end if;
       end loop;
       return (Found => False);
    end Next;
+   procedure Join_Prefixes
+     (P                : Point_Array;
+      After, E         : Edge_Number;
+      Head, Tail, Both : Triangle_Array)
+   with
+     Ghost,
+     Pre  =>
+       Head'First = 1
+       and then Head'Length > 0
+       and then Tail'First = 1
+       and then Tail'Length <= Edge_Number'Last - Head'Length
+       and then Both'First = 1
+       and then Both = Head & Tail
+       and then Model.Prefix (P, After, Head)
+       and then Model.End_Edge (P, After, Head) = E
+       and then Model.Prefix (P, E, Tail),
+     Post => Model.Prefix (P, After, Both)
+   is
+      pragma
+        Annotate (GNATprove, Hide_Info, "Expression_Function_Body", Is_Face);
+   begin
+      for I in Both'Range loop
+         if I <= Head'Last then
+            pragma Assert (Both (I) = Head (I));
+            pragma
+              Assert
+                (Model.Follows
+                   (P,
+                    (if I = 1
+                     then After
+                     else Number (P, Head (I - 1).B, Head (I - 1).C)),
+                    Head (I)));
+         else
+            declare
+               J : constant Edge_Number := I - Head'Last;
+            begin
+               pragma Assert (Both (I) = Tail (J));
+               pragma
+                 Assert
+                   (Model.Follows
+                      (P,
+                       (if J = 1
+                        then E
+                        else Number (P, Tail (J - 1).B, Tail (J - 1).C)),
+                       Tail (J)));
+               if J > 1 then
+                  pragma Assert (Both (I - 1) = Tail (J - 1));
+               else
+                  pragma Assert (Both (I - 1) = Head (Head'Last));
+               end if;
+            end;
+         end if;
+         pragma Assert (Is_Face (P, Both (I)));
+         pragma
+           Assert
+             (Model.Follows
+                (P,
+                 (if I = 1
+                  then After
+                  else Number (P, Both (I - 1).B, Both (I - 1).C)),
+                 Both (I)));
+         pragma Loop_Invariant (for all J in 1 .. I => Is_Face (P, Both (J)));
+         pragma
+           Loop_Invariant
+             (for all J in 1 .. I =>
+                Model.Follows
+                  (P,
+                   (if J = 1
+                    then After
+                    else Number (P, Both (J - 1).B, Both (J - 1).C)),
+                   Both (J)));
+      end loop;
+   end Join_Prefixes;
+
+   function Collect
+     (P : Point_Array; After, Capacity : Edge_Number) return Triangle_Array
+   with
+     Pre                =>
+       After <= Edge_Count (P)
+       and then Capacity <= Edge_Count (P) - After
+       and then (Capacity > 0 or else After = Edge_Count (P)),
+     Post               =>
+       Collect'Result'First = 1
+       and then Collect'Result'Length <= Edge_Count (P) - After
+       and then Model.Complete (P, After, Collect'Result),
+     Subprogram_Variant => (Decreases => Edge_Count (P) - After)
+   is
+      pragma
+        Annotate
+          (GNATprove, Unhide_Info, "Expression_Function_Body", Model.Follows);
+      Chunk : Triangle_Array (1 .. Capacity) := [others => (1, 1, 1)];
+      E     : Edge_Number := After;
+   begin
+      for I in Chunk'Range loop
+         pragma Loop_Invariant (E in After + (I - 1) .. Edge_Count (P));
+         pragma Loop_Invariant (Model.Prefix (P, After, Chunk (1 .. I - 1)));
+         pragma
+           Loop_Invariant (E = Model.End_Edge (P, After, Chunk (1 .. I - 1)));
+         declare
+            Item : constant Cursor := Next (P, E);
+         begin
+            if not Item.Found then
+               return Chunk (1 .. I - 1);
+            end if;
+            Chunk (I) := Item.Face;
+            pragma Assert (Model.Follows (P, E, Chunk (I)));
+            E := Item.Edge;
+         end;
+         pragma Assert (Model.Prefix (P, After, Chunk (1 .. I)));
+      end loop;
+      if E = Edge_Count (P) then
+         return Chunk;
+      end if;
+      declare
+         Space     : constant Edge_Number := Edge_Count (P) - E;
+         Next_Size : constant Edge_Number :=
+           Edge_Number'Min
+             (Space, 2 * Edge_Number'Min (Capacity, Edge_Number'Last / 2));
+         Tail      : constant Triangle_Array := Collect (P, E, Next_Size);
+         Both      : constant Triangle_Array := Chunk & Tail;
+      begin
+         Join_Prefixes (P, After, E, Chunk, Tail, Both);
+         pragma
+           Assert
+             (Model.End_Edge (P, After, Both) = Model.End_Edge (P, E, Tail));
+         return Both;
+      end;
+   end Collect;
+   function Triangulate (P : Point_Array) return Triangle_Array
+   is (Collect (P, 0, Edge_Number'Min (32, Edge_Count (P))));
 end Geometry.Delaunay;

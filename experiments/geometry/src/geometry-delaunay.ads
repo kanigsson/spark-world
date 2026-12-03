@@ -5,8 +5,6 @@ is
       A, B, C : Positive;
    end record;
 
-   function Earlier (A, B : Point) return Boolean
-   is (A.X < B.X or else (A.X = B.X and then A.Y < B.Y));
    function Representative (P : Point_Array; I : Positive) return Boolean
    is (for all J in P'First .. I - 1 => P (J) /= P (I))
    with Pre => I in P'Range;
@@ -18,7 +16,7 @@ is
          when Negative      => True,
          when Positive_Sign => False,
          when Zero          =>
-           not Earlier (Q, A) and then Orientation (B, C, Q) /= Negative);
+           not Before (Q, A) and then Orientation (B, C, Q) /= Negative);
 
    function Is_Face (P : Point_Array; F : Triangle) return Boolean
    is (F.A in P'Range
@@ -27,10 +25,14 @@ is
        and then Representative (P, F.A)
        and then Representative (P, F.B)
        and then Representative (P, F.C)
-       and then Earlier (P (F.A), P (F.B))
-       and then Earlier (P (F.A), P (F.C))
+       and then Before (P (F.A), P (F.B))
+       and then Before (P (F.A), P (F.C))
        and then Orientation (P (F.B), P (F.C), P (F.A)) = Positive_Sign
-       and then (for all Q of P => Allows (P (F.A), P (F.B), P (F.C), Q)));
+       and then (for all Q of P => Allows (P (F.A), P (F.B), P (F.C), Q)))
+   with
+     Post =>
+       (if Is_Face'Result
+        then F.A in P'Range and then F.B in P'Range and then F.C in P'Range);
 
    --  A nonzero answer is the original index of the unique triangle
    --  opposite the directed edge B,C in the canonical representation.
@@ -113,4 +115,43 @@ is
                    (if Next'Result.Found
                     then Next'Result.Edge - 1
                     else Edge_Count (P)));
+   type Triangle_Array is array (Edge_Number range <>) of Triangle;
+
+   package Model
+     with Ghost
+   is
+      function Follows
+        (P : Point_Array; After : Edge_Number; F : Triangle) return Boolean
+      is (Is_Face (P, F)
+          and then After < Number (P, F.B, F.C)
+          and then Skipped (P, After, Number (P, F.B, F.C) - 1))
+      with Annotate => (GNATprove, Hide_Info, "Expression_Function_Body");
+      function Prefix
+        (P : Point_Array; After : Edge_Number; M : Triangle_Array)
+         return Boolean
+      is ((for all F of M => Is_Face (P, F))
+          and then (for all I in M'Range =>
+                      Follows
+                        (P,
+                         (if I = M'First
+                          then After
+                          else Number (P, M (I - 1).B, M (I - 1).C)),
+                         M (I))));
+      function End_Edge
+        (P : Point_Array; After : Edge_Number; M : Triangle_Array)
+         return Edge_Number
+      is (if M'Length = 0
+          then After
+          else Number (P, M (M'Last).B, M (M'Last).C))
+      with Pre => M'Length = 0 or else Is_Face (P, M (M'Last));
+      function Complete
+        (P : Point_Array; After : Edge_Number; M : Triangle_Array)
+         return Boolean
+      is (After <= Edge_Count (P)
+          and then Prefix (P, After, M)
+          and then Skipped (P, End_Edge (P, After, M), Edge_Count (P)));
+   end Model;
+
+   function Triangulate (P : Point_Array) return Triangle_Array
+   with Post => Model.Complete (P, 0, Triangulate'Result);
 end Geometry.Delaunay;
