@@ -128,20 +128,19 @@ is
       Monotone (A, B, P, Q, E.P, E.Q);
    end Witness;
 
-   function Find_End (A, B : Sequence) return Endpoint
-   with
-     Pre  => In_Range (A, B),
-     Post =>
-       Find_End'Result.P <= A'Length
-       and then Find_End'Result.Q <= B'Length
-       and then Find_End'Result.P + Find_End'Result.Q
-                <= Optimum (A, B, A'Length, B'Length, Insert_Delete)
-       and then Find_End'Result.P
-                + Reach (A, B, Find_End'Result.P, Find_End'Result.Q)
-                >= A'Length
-       and then Find_End'Result.Q
-                + Reach (A, B, Find_End'Result.P, Find_End'Result.Q)
-                >= B'Length
+   function Arrived (A, B : Sequence; E : Endpoint) return Boolean is
+     (E.P <= A'Length and then E.Q <= B'Length and then E.P + E.Q <= Optimum (A, B, A'Length, B'Length, Insert_Delete)
+       and then E.P + Reach (A, B, E.P, E.Q) >= A'Length and then E.Q + Reach (A, B, E.P, E.Q) >= B'Length)
+   with Ghost, Pre => In_Range (A, B);
+
+   type Search_Result is record
+      Found : Boolean;
+      E : Endpoint;
+   end record;
+   function Find_End (A, B : Sequence; Budget : Natural) return Search_Result
+   with Pre => In_Range (A, B),
+     Post => (if Find_End'Result.Found then Arrived (A, B, Find_End'Result.E) and then Find_End'Result.E.P + Find_End'Result.E.Q <= Budget
+              else Budget < Optimum (A, B, A'Length, B'Length, Insert_Delete))
    is
       Row                            : array (0 .. A'Length) of Count :=
         [others => 0];
@@ -157,7 +156,7 @@ is
       Witness (A, B, Target);
       loop
          pragma Loop_Variant (Decreases => A'Length + B'Length - D);
-         pragma Loop_Invariant (D <= Target.P + Target.Q);
+         pragma Loop_Invariant (D <= Target.P + Target.Q and then D <= Budget);
          pragma
            Loop_Invariant
              (if D > 0
@@ -183,11 +182,12 @@ is
             From_Insert := (if Q = 0 then 0 else Row (P));
             H := Advance (A, B, P, Q, From_Delete, From_Insert);
             if P + H >= A'Length and then Q + H >= B'Length then
-               return (P, Q);
+               return (True, (P, Q));
             end if;
             Row (P) := H;
          end loop;
          pragma Assert (D < Target.P + Target.Q);
+         if D = Budget then return (False, (0, 0)); end if;
          D := D + 1;
       end loop;
    end Find_End;
@@ -268,19 +268,19 @@ is
       end loop;
    end Take_Run;
 
-   procedure Myers (A, B : Sequence; S : out Script; Last : out Natural) is
-      pragma
-        Annotate (GNATprove, Hide_Info, "Expression_Function_Body", Common);
-      E                                  : constant Endpoint :=
-        Find_End (A, B);
+   procedure Traceback (A, B : Sequence; E : Endpoint; Pairs : out Matches; Last : out Natural)
+   with Pre => In_Range (A, B) and then Arrived (A, B, E) and then Pairs'First = 1 and then Pairs'Last = Natural'Min (A'Length, B'Length),
+     Post => Last <= Pairs'Length and then Common (A, B, Pairs (1 .. Last), 0, 0, A'Length, B'Length)
+       and then 2 * Last + Optimum (A, B, A'Length, B'Length, Insert_Delete) = A'Length + B'Length
+   is
+      pragma Annotate (GNATprove, Hide_Info, "Expression_Function_Body", Common);
       Trace                              :
         array (0 .. E.P, 0 .. E.Q) of Count := [others => [others => 0]];
       P                                  : Count := E.P;
       Q                                  : Count := E.Q;
       Deleted, Inserted, Start, H, Total : Count;
-      Pairs                              :
-        Matches (1 .. Natural'Min (A'Length, B'Length)) := [others => (1, 1)];
    begin
+      Pairs := [others => (1, 1)];
       for U in 0 .. E.P loop
          pragma
            Loop_Invariant
@@ -334,6 +334,24 @@ is
       pragma Assert (H = 0);
       Witnesses.Lemma_Length_Bound
         (A, B, Pairs (1 .. Total), 0, 0, A'Length, B'Length);
+      Last := Total;
+   end Traceback;
+
+   procedure Optimal_Matches (A, B : Sequence; Trace_Depth : Natural; Pairs : out Matches; Last : out Natural) is
+      R : constant Search_Result := Find_End (A, B, Trace_Depth);
+   begin
+      if R.Found then
+         Traceback (A, B, R.E, Pairs, Last);
+      else
+         Witnesses.Hirschberg (A, B, Pairs, Last);
+      end if;
+   end Optimal_Matches;
+
+   procedure Myers (A, B : Sequence; S : out Script; Last : out Natural) is
+      Pairs : Matches (1 .. Natural'Min (A'Length, B'Length));
+      Total : Natural;
+   begin
+      Optimal_Matches (A, B, A'Length + B'Length, Pairs, Total);
       From_Matches (A, B, Pairs (1 .. Total), S, Last);
    end Myers;
 end Sequence_Diffs.Distances.Shortest_Scripts;
