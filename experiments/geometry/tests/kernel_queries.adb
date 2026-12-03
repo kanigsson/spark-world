@@ -22,7 +22,9 @@ begin
            (Twice_Area (A, B, C)'Image
             & Squared_Distance (A, B)'Image
             & Sign'Pos (Compare_Distances (A, B, C, D))'Image
-            & Sign'Pos (In_Circle (A, B, C, D))'Image);
+            & Sign'Pos (In_Circle (A, B, C, D))'Image
+            & " "
+            & Big.To_String (Value (Circle_Determinant (A, B, C, D))));
          Skip_Line;
       end;
    end loop;

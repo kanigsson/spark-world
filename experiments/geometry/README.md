@@ -7,13 +7,15 @@ The root package exposes signed twice-area, orientation, squared distance,
 distance comparison and the oriented in-circle determinant. The latter is
 positive inside a counterclockwise circle, zero for cocircular points, and
 changes sign when the defining triangle is reversed. Four collinear points
-also yield zero. The raw determinant has a ghost integer value and an
-executable sign query.
+also yield zero. The raw determinant can be converted to an unbounded integer with `Value`
+or classified with `Sign_Of`.
 
 The kernel uses native signed 128-bit intermediates. The degree-four
 determinant uses two 128-bit fields and a radix of 2^60. The split gives
 each signed partial product room to accumulate before one normalization.
-The mathematical contracts use Ada's unbounded integers.
+For a sign query, factors with absolute value at most 2^61 use a single
+native sum. Wider factors use the split product. Both paths prove against the
+same unbounded-integer model.
 
 Run `make build`, `make test`, `make test-contracts`, and `make prove` here.
 

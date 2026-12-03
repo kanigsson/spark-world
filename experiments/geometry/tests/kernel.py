@@ -30,9 +30,10 @@ def check():
     lines = subprocess.check_output(['bin/kernel_queries'], input=data, text=True).splitlines()
     for points, line in zip(cases, lines, strict=True):
         a, b, c, d = points
+        circle = det([[x, y, x*x+y*y, 1] for x, y in points])
         want = (det([[x, y, 1] for x, y in [a, b, c]]), distance(a, b),
                 sign_index(distance(a, b) - distance(c, d)),
-                sign_index(det([[x, y, x*x+y*y, 1] for x, y in points])))
+                sign_index(circle), circle)
         got = tuple(map(int, line.split()))
         assert got == want, (points, want, got)
     print(f'{len(cases)} exact predicate cases passed')

@@ -43,38 +43,34 @@ is
    function Squared_Distance (A, B : Point) return Distance
    with
      Post =>
-       Value (Squared_Distance'Result)
-       = Value (DX (A, B))**2 + Value (DY (A, B))**2;
+       Squared_Distance'Result = DX (A, B)**2 + DY (A, B)**2
+       and then Value (Squared_Distance'Result)
+                = Value (DX (A, B))**2 + Value (DY (A, B))**2;
    function Compare_Distances (A, B, C, D : Point) return Sign
    is (Sign_Of (Squared_Distance (A, B) - Squared_Distance (C, D)));
 
    type Exact_Determinant is private;
-   function Value (X : Exact_Determinant) return Big.Valid_Big_Integer
+   function Value (X : Exact_Determinant) return Big.Valid_Big_Integer;
+   function Model_Sign (X : Big.Valid_Big_Integer) return Sign
+   is (if X < 0 then Negative elsif X > 0 then Positive_Sign else Zero)
    with Ghost;
    function Sign_Of (X : Exact_Determinant) return Sign
-   with
-     Post =>
-       Sign_Of'Result
-       = (if Value (X) < 0
-          then Negative
-          elsif Value (X) > 0
-          then Positive_Sign
-          else Zero);
+   with Post => Sign_Of'Result = Model_Sign (Value (X));
 
-   --  The determinant of rows (x,y,x*x+y*y,1), in A,B,C,D order.
+   --  Expand the determinant of rows (x,y,x*x+y*y,1) about D.
+   function Circle_Value (A, B, C, D : Point) return Big.Valid_Big_Integer
+   is (Value (Squared_Distance (A, D))
+       * Value (Twice_Area (D, B, C))
+       + Value (Squared_Distance (B, D)) * Value (Twice_Area (D, C, A))
+       + Value (Squared_Distance (C, D)) * Value (Twice_Area (D, A, B)))
+   with Ghost;
    function Circle_Determinant (A, B, C, D : Point) return Exact_Determinant
-   with
-     Post =>
-       Value (Circle_Determinant'Result)
-       = Value (Squared_Distance (A, D))
-         * Value (Twice_Area (D, B, C))
-         + Value (Squared_Distance (B, D)) * Value (Twice_Area (D, C, A))
-         + Value (Squared_Distance (C, D)) * Value (Twice_Area (D, A, B));
+   with Post => Value (Circle_Determinant'Result) = Circle_Value (A, B, C, D);
 
    --  Positive inside a counterclockwise defining triple, negative inside
    --  a clockwise one. For a collinear triple the determinant still exists.
    function In_Circle (A, B, C, D : Point) return Sign
-   is (Sign_Of (Circle_Determinant (A, B, C, D)));
+   with Post => In_Circle'Result = Model_Sign (Circle_Value (A, B, C, D));
 
 private
    Radix : constant := 2**60;
