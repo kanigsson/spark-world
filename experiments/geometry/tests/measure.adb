@@ -5,6 +5,7 @@ with Interfaces;       use Interfaces;
 with Geometry;         use Geometry;
 with Geometry.Pairs;   use Geometry.Pairs;
 with Geometry.Pairs.Measure_Build;
+with Geometry.Hulls;   use Geometry.Hulls;
 
 procedure Measure is
    Mode    : constant String := Argument (1);
@@ -41,6 +42,17 @@ begin
             begin
                Sum := Sum + Separation (P, B);
             end;
+         elsif Mode = "hull" then
+            declare
+               H : constant Boundary := Convex_Hull (P);
+            begin
+               Sum := Sum + Wide (H.Lower_Count) + Wide (H.Upper_Count);
+            end;
+         elsif Mode = "hull_ref" then
+            Sum :=
+              Sum
+              + Wide (Reference_Envelope (P, Lower)'Length)
+              + Wide (Reference_Envelope (P, Upper)'Length);
          elsif Mode = "build" then
             Sum := Sum + Wide (Measure_Build (P));
          elsif Mode = "circle" then

@@ -16,6 +16,7 @@ test: build
 	$(GPRBUILD) -p -P tests.gpr -j$(JOBS)
 	python3 tests/kernel.py
 	python3 tests/pairs.py
+	python3 tests/hulls.py
 test-contracts:
 	$(MAKE) test GPRBUILD="$(GPRBUILD) -XGEOMETRY_BUILD=checks"
 
@@ -25,6 +26,7 @@ differential: test
 	$(PYTHON) tests/polygons.py
 	$(PYTHON) tests/kernel_oracle.py
 	$(PYTHON) tests/pairs.py --scipy
+	$(PYTHON) tests/hulls.py --geos
 
 .PHONY: bench
 bench:

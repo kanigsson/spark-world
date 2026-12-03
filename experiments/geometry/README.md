@@ -46,3 +46,19 @@ for the whole search and 114.95 ms for the exhaustive scan. Peak RSS was
 queries/s on the 20-bit grid against 10.9 million/s for constructing the
 split determinant. On the full-width grid these rates were 9.2 and 9.8
 million/s. Input generation and result printing are outside the timer.
+
+`Geometry.Hulls.Convex_Hull` returns a lower chain from the lexicographic
+minimum to maximum and an upper chain from maximum to minimum. For a polygon,
+walk both chains in that order, dropping the last vertex of each. A singleton
+has one vertex in each chain. Collinear input gives its two extremes.
+Each directed edge has every input point on its left or on the edge line.
+A collinear tie goes to the farthest site in the direction of traversal.
+These properties and endpoint and vertex provenance define the hull contract.
+
+`Envelope` uses output-sensitive gift wrapping with O(nh) time for h
+vertices. The reference tests each possible next vertex against every
+remaining site. The production march needs an output buffer with n slots.
+Its proof counts points below a linear projection to establish termination
+and capacity. Replacing a runtime radix sort with this ghost count reduced
+one 32,768-point run from 19.65 to 8.43 ms per hull, with peak RSS dropping
+from 4,452 to 2,896 KiB.

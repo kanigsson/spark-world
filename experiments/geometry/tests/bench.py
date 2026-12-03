@@ -25,3 +25,6 @@ for grid in [(), ('full',)]:
 for n in [256, 4000, 32768]:
     for mode in ['build','closest'] + (['reference'] if n <= 4000 else []):
         measure(mode, n, 8 if n <= 4000 else 2)
+for n in [4000, 32768]:
+    for mode in ['hull'] + (['hull_ref'] if n == 4000 else []):
+        measure(mode, n, 5)

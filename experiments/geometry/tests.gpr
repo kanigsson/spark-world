@@ -4,6 +4,6 @@ project Tests is
    for Source_Dirs use ("tests");
    for Object_Dir use "obj/tests";
    for Exec_Dir use "bin";
-   for Main use ("kernel_queries.adb", "polygon_queries.adb", "pair_queries.adb", "measure.adb");
+   for Main use ("kernel_queries.adb", "polygon_queries.adb", "pair_queries.adb", "measure.adb", "hull_queries.adb");
    package Compiler renames Geometry.Compiler;
 end Tests;
