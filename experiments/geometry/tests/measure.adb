@@ -139,7 +139,7 @@ begin
             raise Program_Error;
          end if;
       end loop;
-      Put_Line (Duration'Image (Elapsed (Start)) & Sum'Image);
+      Put_Line (Duration'Image (Elapsed (Start)) & " " & Sum'Image);
    end;
    declare
       Status : File_Type;
