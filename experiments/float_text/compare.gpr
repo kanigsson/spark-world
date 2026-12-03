@@ -1,0 +1,9 @@
+with "float_text.gpr";
+project Compare is
+   for Source_Dirs use ("comparison");
+   for Languages use ("Ada");
+   for Object_Dir use "obj/compare";
+   for Exec_Dir use "bin";
+   for Main use ("compare_conversions.adb");
+   package Compiler renames Float_Text.Compiler;
+end Compare;
