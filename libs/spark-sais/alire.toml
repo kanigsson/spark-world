@@ -1,0 +1,16 @@
+name = "suffixes"
+description = "Verified suffix arrays and Burrows-Wheeler transforms for byte strings"
+version = "0.1.0-dev"
+authors = ["Johannes Kanig"]
+maintainers = ["Johannes Kanig <johannes.kanig@gmail.com>"]
+maintainers-logins = ["kanigsson"]
+licenses = "MIT"
+tags = ["spark", "suffix-array", "bwt", "compression", "text"]
+project-files = ["suffixes.gpr"]
+
+[configuration]
+disabled = true
+
+[[actions]]
+type = "test"
+command = ["sh", "scripts/test.sh"]

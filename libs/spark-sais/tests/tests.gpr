@@ -1,0 +1,8 @@
+with "../suffixes.gpr";
+project Tests is
+   for Source_Dirs use (".");
+   for Object_Dir use "../obj/tests/" & Suffixes.Contracts;
+   for Exec_Dir use "../bin/" & Suffixes.Contracts;
+   for Main use ("test_bwt.adb", "test_suffixes.adb", "test_induced.adb");
+   package Compiler renames Suffixes.Compiler;
+end Tests;
