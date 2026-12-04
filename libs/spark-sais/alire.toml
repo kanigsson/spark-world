@@ -14,4 +14,5 @@ disabled = true
 
 [[actions]]
 type = "test"
-command = ["sh", "scripts/test.sh"]
+# Alire 2.1 test actions need an explicit exec to put the selected tools on PATH.
+command = ["alr", "exec", "--", "sh", "scripts/test.sh"]
