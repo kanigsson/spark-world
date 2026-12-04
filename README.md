@@ -18,6 +18,8 @@ at various stages of completion. A more or less complete list:
 
 ## Libraries
 
+- [spark-sais](libs/spark-sais/README.md) builds suffix arrays and LCP arrays
+  and implements the classical and bijective Burrows–Wheeler transforms.
 - git_changes: A library to access git information
 - json: json parser
 - ore: grab-bag utilities
@@ -32,8 +34,8 @@ at various stages of completion. A more or less complete list:
 - [geometry](experiments/geometry/README.md) implements exact integer predicates,
   convex hulls, Delaunay triangulations, and closest-pair and polygon queries.
 
-- BWT: implementation and complete proof of Burrows-Wheeler transform, including
-       bijective form.
+- [BWT](experiments/BWT/README.md) contains the original proof notes, corpus
+  benchmarks, and reference comparisons for the algorithms shipped in spark-sais.
 - [roaring](experiments/roaring/README.md) implements 32-bit bitmaps with proved
   set operations and a portable Roaring codec.
 

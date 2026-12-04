@@ -1,11 +1,11 @@
-library project Suffixes is
+library project Spark_SAIS is
    for Languages use ("Ada");
    for Source_Dirs use ("src", "src/core", "src/induced");
    type Check_Mode is ("no", "yes");
    Contracts : Check_Mode := external ("SUFFIXES_CONTRACTS", "no");
    for Object_Dir use "obj/" & Contracts;
    for Library_Dir use "lib/" & Contracts;
-   for Library_Name use "suffixes";
+   for Library_Name use "spark_sais";
    for Library_Kind use "static";
 
    Common := ("-gnat2022", "-O2", "-gnatn");
@@ -23,4 +23,4 @@ library project Suffixes is
    package Prove is
       for Proof_Switches ("Ada") use ("--checks-as-errors=on");
    end Prove;
-end Suffixes;
+end Spark_SAIS;

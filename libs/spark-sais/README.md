@@ -1,6 +1,6 @@
-# Suffixes
+# spark-sais
 
-Suffixes is an Ada 2022/SPARK library for sorting suffixes of byte strings
+spark-sais is an Ada 2022/SPARK library for sorting suffixes of byte strings
 and computing Burrows–Wheeler transforms. It has no external runtime dependencies.
 
 * `Suffixes.Arrays` builds ordinary and generalized suffix arrays, permuted
@@ -22,8 +22,13 @@ begin
 end Example;
 ```
 
-Add the checkout to an Alire client with `alr with suffixes --use /path/to/suffixes`.
-The GPR project is `suffixes.gpr`. Select Ada 2022 in the client manifest:
+To use the development crate from an Alire client, run
+
+```sh
+alr with spark_sais --use /path/to/spark-world/libs/spark-sais
+```
+
+The GPR project is `spark_sais.gpr`. Select Ada 2022 in the client manifest.
 
 ```toml
 [build-switches]
@@ -54,6 +59,6 @@ zero unproved or justified checks. Set `JOBS` to control proof parallelism
 
 ## License
 
-Suffixes is distributed under the [MIT License](LICENSE). The induced BWT
+spark-sais is distributed under the [MIT License](LICENSE). The induced BWT
 encoder includes code adapted from Marcin Piątkowski’s `bbwt` implementation.
 See its [copyright and permission notice](src/induced/LICENSE.bbwt).

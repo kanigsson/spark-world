@@ -1,5 +1,5 @@
-name = "suffixes_verification"
-description = "Verification toolchain for suffixes"
+name = "spark_sais_verification"
+description = "Verification toolchain for spark-sais"
 version = "0.1.0-dev"
 
 [[depends-on]]
