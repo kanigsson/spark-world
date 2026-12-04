@@ -1,0 +1,27 @@
+name: spark-sais
+
+on:
+  push:
+    paths:
+      - 'libs/spark-sais/**'
+      - '.github/workflows/spark-sais.yml'
+  pull_request:
+    paths:
+      - 'libs/spark-sais/**'
+      - '.github/workflows/spark-sais.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: libs/spark-sais
+    steps:
+      - uses: actions/checkout@v6
+      - uses: alire-project/setup-alire@v6
+      - run: alr -n build
+      - run: alr -n test
