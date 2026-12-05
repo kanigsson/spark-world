@@ -155,62 +155,6 @@ is
         Grids.Select_Coefficient (Window_Of (Lo, Hi, Scale_Aligned (M, C, S)));
    end Choose;
 
-   function Format (P : Precision; Raw : Bits) return String is
-      --  Each image-producing callee proves the same syntax predicate.
-      --  Use those contracts without unfolding the scanner grammar here.
-      pragma
-        Annotate
-          (GNATprove, Hide_Info, "Expression_Function_Body", Syntax.Valid);
-      Negative : constant Boolean := Raw >= Sign_Bit (P);
-      Mag      : constant Bits :=
-        (if Negative then Raw - Sign_Bit (P) else Raw);
-      Frac     : constant Natural := Exact.Fraction_Bits (P);
-      Field    : constant Integer := Exact.Field_Of (P, Mag);
-      Mantissa : constant Bits := Exact.Mantissa (P, Mag);
-   begin
-      if Mag = 0 then
-         return Strings.Zero_Image (Negative);
-      end if;
-      declare
-         Z          : constant Natural := Leading_Zeros (Mantissa);
-         M          : constant Bits := Shift_Left (Mantissa, Z);
-         Ulp        : constant Binary_Exponent :=
-           Integer'Max (1, Field) - Bias (P) - Frac;
-         E          : constant Integer := Ulp - Z;
-         Skew       : constant Boolean :=
-           Field > 1 and Mantissa = Exact.Hidden (P);
-         Q          : constant Powers.Decimal_Power := Cox_Power (Ulp, Skew);
-         S          : constant Natural := -(E + Log2_Pow10 (Q) + 3);
-         C          : constant Power := Cached (Q);
-         Half       : constant Bits := Shift_Left (Bits'(1), Z - 1);
-         Odd        : constant Bits := Mantissa mod 2;
-         Left       : constant Bits := M - (if Skew then Half / 2 else Half);
-         Right      : constant Bits := M + Half;
-         --  The exact-power certificate covers these aligned endpoints.
-         pragma
-           Assert (Left mod 512 = 0 and M mod 512 = 0 and Right mod 512 = 0);
-         pragma Assert (Left < M);
-         Lo         : constant Bits := Lower (Scale_Aligned (Left, C, S), Odd);
-         Upper_Code : constant Bits := Scale_Aligned (Right, C, S);
-         Hi         : constant Bits := Upper (Upper_Code, Odd);
-      begin
-         Upper_Endpoint (Mantissa, Z);
-         pragma Assert (M < Right);
-         if Lo = 0 or else Hi < Lo then
-            return Reference.Format (P, Raw);
-         end if;
-         declare
-            Choice : constant Grids.Choice := Choose (Lo, Hi, M, C, S);
-         begin
-            return
-              Strings.Scientific
-                (Negative,
-                 Strings.Decimal_Digits (Choice.Coefficient),
-                 -Q + Choice.Removed);
-         end;
-      end;
-   end Format;
-
    function Past_Midpoint (U, Unit, Index : Bits) return Boolean
    is (U / Unit > Index
        or else (U / Unit = Index
@@ -314,6 +258,74 @@ is
                Raw)))
    with Ghost, Pre => D in 1 .. 10**18;
 
+   procedure Midpoint_Order (U, Unit, A, B : Bits)
+   with
+     Ghost,
+     Pre  => Unit in 4 | 8 and then A <= B and then Past_Midpoint (U, Unit, B),
+     Post => Past_Midpoint (U, Unit, A)
+   is
+   begin
+      null;
+   end Midpoint_Order;
+
+   procedure Boundary_Order (P : Precision; F : Field_Index; U, A, B : Bits)
+   with
+     Ghost,
+     Pre  => A <= B and then Past_Boundary (P, F, U, B),
+     Post => Past_Boundary (P, F, U, A)
+   is
+      H     : constant Bits := Exact.Hidden (P);
+      Base  : constant Bits := Bits (F - 1) * H;
+      Pivot : constant Bits := Base + 2 * H;
+   begin
+      pragma Assert (Base < Pivot);
+      if A < Base then
+         pragma Assert (Past_Boundary (P, F, U, A));
+      elsif A < Pivot then
+         if B < Pivot then
+            Midpoint_Order (U, 4, A - Base, B - Base);
+         else
+            pragma Assert (U >= 8 * H);
+            pragma Assert (A - Base < 2 * H);
+            pragma Assert (U / 4 >= 2 * H);
+         end if;
+         pragma Assert (Past_Midpoint (U, 4, A - Base));
+         pragma Assert (Past_Boundary (P, F, U, A));
+      else
+         pragma Assert (B >= Pivot and U >= 8 * H);
+         Midpoint_Order (U - 8 * H, 8, A - Pivot, B - Pivot);
+         pragma Assert (Past_Midpoint (U - 8 * H, 8, A - Pivot));
+         pragma Assert (Past_Boundary (P, F, U, A));
+      end if;
+   end Boundary_Order;
+
+   procedure Unique_Cell
+     (P : Precision; D : Bits; Q : Powers.Decimal_Power; A, B : Bits)
+   with
+     Ghost,
+     Pre  =>
+       D in 1 .. 10**18
+       and then In_Rounding_Cell (P, D, Q, A)
+       and then In_Rounding_Cell (P, D, Q, B),
+     Post => A = B
+   is
+      Z : constant Shift_Count := Leading_Zeros (D);
+      G : constant Prefix_Grid := Parser_Grid (P, Q, Z);
+   begin
+      if G.Shift < 64 then
+         declare
+            U : constant Bits :=
+              Full_Scale (Shift_Left (D, Z), Cached (Q), G.Shift);
+         begin
+            if A < B then
+               Boundary_Order (P, G.Field, U, A, B - 1);
+            elsif B < A then
+               Boundary_Order (P, G.Field, U, B, A - 1);
+            end if;
+         end;
+      end if;
+   end Unique_Cell;
+
    function Pack
      (P : Precision; D : Bits; Q : Powers.Decimal_Power) return Bits
    with
@@ -349,6 +361,10 @@ is
        and then N.Last in S'Range,
      Post =>
        Convert_Prefix'Result <= Infinity (P)
+       and then (if not N.Tail
+                 then
+                   Convert_Prefix'Result
+                   = Pack (P, N.Lead, N.Order - N.Count + 1))
        and then (declare
                    Q   : constant Integer := N.Order - N.Count + 1;
                    Mag : constant Bits := Convert_Prefix'Result;
@@ -378,7 +394,23 @@ is
       end;
    end Convert_Prefix;
 
-   function Parse (P : Precision; S : String) return Parse_Result is
+   function Parse (P : Precision; S : String) return Parse_Result
+   with
+     Refined_Post =>
+       (declare
+          N : constant Strings.Numeral := Strings.Scan (S);
+        begin
+          Parse'Result
+          = (if not N.Valid
+             then (Status => Invalid)
+             elsif N.Count = 0 or else N.Order < -324
+             then Strings.Signed_Result (P, N.Negative, 0)
+             elsif N.Order > 308
+             then Strings.Signed_Result (P, N.Negative, Infinity (P))
+             else
+               Strings.Signed_Result
+                 (P, N.Negative, Convert_Prefix (P, S, N))))
+   is
       N   : constant Strings.Numeral := Strings.Scan (S);
       Mag : Bits;
    begin
@@ -393,4 +425,168 @@ is
       end if;
       return Strings.Signed_Result (P, N.Negative, Mag);
    end Parse;
+   type Decimal_Word is record
+      Coefficient : Bits range 0 .. 10**18 - 1;
+      Exponent    : Integer range -324 .. 310;
+   end record;
+
+   --  A zero coefficient selects the exact formatter.
+   function Select_Decimal (P : Precision; Mag : Bits) return Decimal_Word
+   with Pre => Mag in 1 .. Infinity (P) - 1, Inline_Always
+   is
+      Frac       : constant Natural := Exact.Fraction_Bits (P);
+      Field      : constant Integer := Exact.Field_Of (P, Mag);
+      Mantissa   : constant Bits := Exact.Mantissa (P, Mag);
+      Z          : constant Natural := Leading_Zeros (Mantissa);
+      M          : constant Bits := Shift_Left (Mantissa, Z);
+      Ulp        : constant Binary_Exponent :=
+        Integer'Max (1, Field) - Bias (P) - Frac;
+      E          : constant Integer := Ulp - Z;
+      Skew       : constant Boolean :=
+        Field > 1 and Mantissa = Exact.Hidden (P);
+      Q          : constant Powers.Decimal_Power := Cox_Power (Ulp, Skew);
+      S          : constant Natural := -(E + Log2_Pow10 (Q) + 3);
+      C          : constant Power := Cached (Q);
+      Half       : constant Bits := Shift_Left (Bits'(1), Z - 1);
+      Odd        : constant Bits := Mantissa mod 2;
+      Left       : constant Bits := M - (if Skew then Half / 2 else Half);
+      Right      : constant Bits := M + Half;
+      --  The exact-power certificate covers these aligned endpoints.
+      pragma Assert (Left mod 512 = 0 and M mod 512 = 0 and Right mod 512 = 0);
+      pragma Assert (Left < M);
+      Lo         : constant Bits := Lower (Scale_Aligned (Left, C, S), Odd);
+      Upper_Code : constant Bits := Scale_Aligned (Right, C, S);
+      Hi         : constant Bits := Upper (Upper_Code, Odd);
+   begin
+      Upper_Endpoint (Mantissa, Z);
+      pragma Assert (M < Right);
+      if Lo = 0 or else Hi < Lo then
+         return (0, 0);
+      end if;
+      pragma Assert (S >= 5);
+      pragma Assert (Upper_Code <= (Shift_Right (Bits'Last, S) or 1));
+      pragma Assert (Upper_Code <= 2**59 - 1);
+      declare
+         Choice : constant Grids.Choice := Choose (Lo, Hi, M, C, S);
+      begin
+         Grids.Lift_Choice (Window_Of (Lo, Hi, Full_Scale (M, C, S)), Choice);
+         return (Choice.Coefficient, -Q + Choice.Removed);
+      end;
+   end Select_Decimal;
+
+   function Word_Result (P : Precision; C : Bits; K : Integer) return Bits
+   is (declare
+         E : constant Integer := K + (Strings.Word_Length (C) - 1);
+       begin
+         (if E < -324
+          then 0
+          elsif E > 308
+          then Infinity (P)
+          else Pack (P, C, K)))
+   with
+     Ghost,
+     Pre  => C in 1 .. 10**18 - 1 and then K in -341 .. 310,
+     Post => Word_Result'Result <= Infinity (P);
+
+   --  Reduce parsing the rendered word to the numerical rounding operation.
+   procedure Parse_Image
+     (P : Precision; Negative : Boolean; C : Bits; K : Integer; S : String)
+   with
+     Ghost,
+     Pre  =>
+       C in 1 .. 10**18 - 1
+       and then K in -341 .. 310
+       and then Strings.Word_Fields (S, Negative, C, K),
+     Post =>
+       Parse (P, S)
+       = Strings.Signed_Result (P, Negative, Word_Result (P, C, K))
+   is
+   begin
+      Strings.Recover_Image (Negative, C, K, S);
+   end Parse_Image;
+   function Magnitude (P : Precision; Raw : Bits) return Bits
+   is (if Raw >= Sign_Bit (P) then Raw - Sign_Bit (P) else Raw);
+
+   function Selected_Cell
+     (P : Precision; D : Decimal_Word; Mag : Bits) return Boolean
+   is (D.Coefficient > 0
+       and then D.Exponent + (Strings.Word_Length (D.Coefficient) - 1)
+                in -324 .. 308
+       and then In_Rounding_Cell (P, D.Coefficient, D.Exponent, Mag))
+   with Ghost;
+
+   function Numerical_Recovery (P : Precision; Raw : Bits) return Boolean
+   is (Magnitude (P, Raw) = 0
+       or else Selected_Cell
+                 (P,
+                  Select_Decimal (P, Magnitude (P, Raw)),
+                  Magnitude (P, Raw)));
+
+   procedure Prove_Recovery (P : Precision; Raw : Bits; D : Decimal_Word)
+   with
+     Ghost,
+     Pre  =>
+       Is_Finite (P, Raw)
+       and then Magnitude (P, Raw) > 0
+       and then D = Select_Decimal (P, Magnitude (P, Raw))
+       and then D.Coefficient > 0,
+     Post =>
+       (if Numerical_Recovery (P, Raw)
+        then Word_Result (P, D.Coefficient, D.Exponent) = Magnitude (P, Raw))
+   is
+   begin
+      if Numerical_Recovery (P, Raw) then
+         Unique_Cell
+           (P,
+            D.Coefficient,
+            D.Exponent,
+            Magnitude (P, Raw),
+            Pack (P, D.Coefficient, D.Exponent));
+      end if;
+   end Prove_Recovery;
+
+   function Format (P : Precision; Raw : Bits) return String is
+      pragma
+        Annotate
+          (GNATprove, Hide_Info, "Expression_Function_Body", Syntax.Valid);
+      Negative : constant Boolean := Raw >= Sign_Bit (P);
+      Mag      : constant Bits := Magnitude (P, Raw);
+   begin
+      if Mag = 0 then
+         declare
+            S : constant String := Strings.Zero_Image (Negative);
+         begin
+            pragma Assert (Syntax.Zero_Mantissa (S));
+            pragma Assert (Parse (P, S) = (Ok, Raw));
+            return S;
+         end;
+      end if;
+      declare
+         D : constant Decimal_Word := Select_Decimal (P, Mag);
+      begin
+         if D.Coefficient = 0 then
+            pragma Assert (not Numerical_Recovery (P, Raw));
+            return Reference.Format (P, Raw);
+         end if;
+         declare
+            S : constant String :=
+              Strings.Scientific
+                (Negative, Strings.Decimal_Digits (D.Coefficient), D.Exponent)
+            with Ghost;
+         begin
+            Parse_Image (P, Negative, D.Coefficient, D.Exponent, S);
+            Prove_Recovery (P, Raw, D);
+            pragma
+              Assert
+                (if Numerical_Recovery (P, Raw)
+                   then Word_Result (P, D.Coefficient, D.Exponent) = Mag);
+            pragma
+              Assert
+                (if Numerical_Recovery (P, Raw) then Parse (P, S) = (Ok, Raw));
+            return
+              Strings.Scientific
+                (Negative, Strings.Decimal_Digits (D.Coefficient), D.Exponent);
+         end;
+      end;
+   end Format;
 end Float_Text.Unrounded;
