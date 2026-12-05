@@ -3,6 +3,9 @@ include ../../tools/project.mk
 # All SPARK units are checked with the repository FSF prover.
 GNATPROVE ?= $(SPARK_WORLD_PROVE)
 PROOF = -P float_text.gpr -j$(JOBS)
+# The 128-bit variable shifts and quantified text contracts can take more
+# than 15 seconds per obligation on a shared host.
+PROOF_TIMEOUT ?= 45
 
 .PHONY: build flow prove
 build:
@@ -10,7 +13,7 @@ build:
 flow:
 	$(GNATPROVE) $(PROOF) --mode=flow
 prove:
-	$(GNATPROVE) $(PROOF) --level=2 --timeout=15 --prover=cvc5,z3,altergo --counterexamples=off
+	$(GNATPROVE) $(PROOF) --level=2 --timeout=$(PROOF_TIMEOUT) --prover=cvc5,z3,altergo --counterexamples=off
 
 .PHONY: test
 test: build

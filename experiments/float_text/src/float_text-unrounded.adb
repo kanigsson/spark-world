@@ -156,6 +156,11 @@ is
    end Choose;
 
    function Format (P : Precision; Raw : Bits) return String is
+      --  Each image-producing callee proves the same syntax predicate.
+      --  Use those contracts without unfolding the scanner grammar here.
+      pragma
+        Annotate
+          (GNATprove, Hide_Info, "Expression_Function_Body", Syntax.Valid);
       Negative : constant Boolean := Raw >= Sign_Bit (P);
       Mag      : constant Bits :=
         (if Negative then Raw - Sign_Bit (P) else Raw);
