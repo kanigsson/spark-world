@@ -5,7 +5,7 @@ with Float_Text;       use Float_Text;
 with Float_Text.Codec;
 with Float_Text.Reference;
 with Float_Text.Zmij;
-with Float_Text.Unrounded;
+with Float_Text.Cached;
 with Interfaces.C;
 with System;
 
@@ -71,9 +71,9 @@ procedure Compare_Conversions is
                S : constant String :=
                  (case Method is
                     when Ref        => Reference.Format (P, Raw),
-                    when Cox        => Unrounded.Format (P, Raw),
+                    when Cox        => Codec.Format (P, Raw),
                     when Zmij_Spark => Float_Text.Zmij.Format (P, Raw),
-                    when others     => Codec.Format (P, Raw));
+                    when others     => Cached.Format (P, Raw));
             begin
                Buf (1 .. S'Length) := S;
                return S'Length;
@@ -87,10 +87,10 @@ procedure Compare_Conversions is
             return Reference.Parse (P, S);
 
          when Spark  =>
-            return Codec.Parse (P, S);
+            return Cached.Parse (P, S);
 
          when Cox    =>
-            return Unrounded.Parse (P, S);
+            return Codec.Parse (P, S);
 
          when Zig    =>
             declare

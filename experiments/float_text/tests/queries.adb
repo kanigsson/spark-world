@@ -2,7 +2,7 @@ with Ada.Text_IO; use Ada.Text_IO;
 with Float_Text;  use Float_Text;
 with Float_Text.Reference;
 with Float_Text.Codec;
-with Float_Text.Unrounded;
+with Float_Text.Cached;
 with Float_Text.Zmij;
 
 procedure Queries is
@@ -22,7 +22,7 @@ begin
                Put_Line (Zmij.Format (P, Bits'Value (Arg)));
 
             when 'C'             =>
-               Put_Line (Unrounded.Format (P, Bits'Value (Arg)));
+               Put_Line (Cached.Format (P, Bits'Value (Arg)));
 
             when 'f'             =>
                Put_Line (Reference.Format (P, Bits'Value (Arg)));
@@ -33,7 +33,7 @@ begin
                     (if Line (2) = 'P'
                      then Codec.Parse (P, Arg)
                      elsif Line (2) = 'c'
-                     then Unrounded.Parse (P, Arg)
+                     then Cached.Parse (P, Arg)
                      else Reference.Parse (P, Arg));
                begin
                   case R.Status is
