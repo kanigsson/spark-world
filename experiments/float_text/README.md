@@ -33,12 +33,12 @@ and Long_Float. Its ordinary Ada body contains the four unchecked conversions.
 `Float_Text.Reference` provides the same text API for comparison.
 `Float_Text.Exact` exposes its integer model and numerical contracts.
 
-Two alternative implementations use the same finite-bit interface.
-`Float_Text.Unrounded` formats and parses with Cox's unrounded scaling.
-`Float_Text.Zmij.Format` implements the portable upstream Żmij `yy`
-formatter for binary32 and binary64. All three formatters use the same
-scientific spelling. The [comparison notes](comparison/README.md) give
-the proof boundaries, correctness checks and benchmark procedure.
+Use `Float_Text.Codec` for both directions. It uses the Cox unrounded-scaling
+algorithm for binary32 and binary64. `Float_Text.Unrounded` names the same
+implementation. The original interval codec (`Float_Text.Cached`), exact
+reference and portable Żmij formatter are available for comparison. All use
+the same scientific spelling. The [comparison notes](comparison/README.md)
+describe their performance and numerical proofs.
 
 ## Why the conversions round correctly
 
@@ -59,7 +59,7 @@ the coarsest decimal grid intersecting the closed interval of admissible
 integer coordinates. Only the two grid points bracketing the center can be the
 nearest feasible point. Every coarser grid is a subset of the preceding one.
 
-**Cached formatting.** Write the magnitude as M times two to the power E.
+**Original cached formatter.** Write the magnitude as M times two to the power E.
 The initial decimal unit is ten to the power
 `floor(log10(2**E))-1`. One binary ulp spans between 10 and 100 such units.
 The two boundaries are obtained by scaling `4*M-2` and `4*M+2` by
@@ -86,7 +86,7 @@ argument for a center above the power follows from the lower half-ulp bound.
 The digit-count audit covers the first 129 subnormal magnitudes in each width,
 including every smaller significand.
 
-**Cached parsing.** The scanner keeps the first 18 significant digits, their
+**Original cached parser.** The scanner keeps the first 18 significant digits, their
 decimal order and a flag for any nonzero tail. Scaling the retained prefix
 and its possible successor by the cached lower and upper multipliers encloses
 the complete input. Each endpoint is rounded on its own normal or subnormal
@@ -94,6 +94,15 @@ binary grid. If both endpoints give the same encoding, monotonicity makes
 that encoding valid for the entire interval. If they select neighbouring
 encodings, comparing the full input with their common midpoint decides the
 result. Wider intervals use the reference search.
+
+**Public Cox codec.** Unrounded scaling locates the boundaries and center
+on a decimal grid. The formatter selects the closest coefficient on the
+coarsest feasible grid. On a nonzero in-range prefix, the parser returns
+the common rounding cell of its endpoints when they agree. If a nonzero
+tail makes the endpoints disagree, it computes the full decimal coordinate
+and tests the cells on each side of the predicted midpoint. It checks both
+bounds of the selected cell, including the zero and overflow cases. A wider
+miss uses the exact binary search.
 
 The scanner consumes arbitrarily long input with constant auxiliary storage.
 It saturates an explicit exponent only after even a full String of opposing
@@ -126,8 +135,8 @@ evaluates the defining inequalities with exact fractions.
 
 ### Proof status by variant
 
-The forced GNATprove FSF 16.1.0 run discharged all 980 project checks
-(112 by flow analysis and 868 by provers), with zero justified or unproved
+GNATprove FSF 16.1.0 discharged all 1,172 project checks at level 2
+(131 by flow analysis and 1,041 by provers), with zero justified or unproved
 checks. The SPARK conversion routines have proofs of run-time safety and
 termination. Their functional contracts cover different parts of conversion.
 
@@ -135,16 +144,42 @@ termination. Their functional contracts cover different parts of conversion.
 |---|---|---|
 | Exact reference | `Round` selects the ties-to-even rounding cell for an exact decimal coordinate and sticky bit. `Shortest` selects the closest coefficient on the coarsest feasible grid, with even decimal ties. Rounding that numerical decimal recovers the original finite magnitude. | Derive minimum significant-digit count and closest selection across decades from the grid criterion, and lift numerical recovery through text rendering and scanning. |
 | Original cached codec | Fixed-width multiplication bounds the product between two integers at most one apart. Endpoint projection, coarsest-grid coefficient choice and ties-to-even mantissa rounding have functional contracts. | Connect the certified powers and computed intervals to the exact decimal input and prove that the complete fast formatter and parser agree with the reference. The parser's `Pack` contract bounds its encoding by infinity. |
-| Cox unrounded scaling | Every caller satisfies the scaling domain, and the optimized kernel equals the full corrected product. The formatter's shortcuts and general path satisfy the same closest/coarsest-grid contract. For a retained decimal prefix, `Pack` places the result between the two correct midpoints in the full-product model, including ties, underflow and overflow. | Exact rational certificates in Python connect the model to powers of ten and the actual binary and decimal grids. The arbitrary-length scanner, prefix/tail decision and renderer still need a composed public text-level proof. |
+| Cox unrounded scaling | Every caller satisfies the scaling domain, and the optimized kernel equals the full corrected product. The formatter's shortcuts and general path satisfy the same closest/coarsest-grid contract. For a retained prefix, `Pack` locates the rounding cell in the full-product model. `Convert_Prefix` establishes agreement of the necessary endpoints or exact cell membership for the full coordinate. | Exact rational certificates in Python connect the model to powers of ten and the actual binary and decimal grids. Connect nonzero scanner fields to the full text value and compose the two numerical directions. |
 | Portable Żmij `yy` (formatting only) | Exponent and shift bounds, lossless significand shifting, the limbs of the retained product, and output sign and signed-zero spelling. | Prove that the final coarse/fine candidate classifier always selects the shortest, closest round-tripping decimal, including asymmetric power-of-two cells. The upstream Lean theorem covers regularly spaced binary64 values in its own model. |
 
-The shared text-level obligation is to give an arbitrary accepted String an
-exact decimal meaning and prove that scanning and rendering preserve it.
-That would support a public `Parse (Format (raw))` theorem for both widths
-and both signs of zero. The host bit-cast adapter relies on the host ABI,
-and the exact model uses the GNAT runtime's word/big-integer conversions.
+`Float_Text.Syntax.Valid` specifies the accepted decimal grammar over the
+entire String. The public parser returns `Invalid` exactly when this predicate
+is false. Every valid all-zero mantissa yields the zero encoding with the
+input sign, including arbitrarily long exponents. The formatter produces a
+valid numeral for every finite encoding. Together these contracts show that
+parsing a formatted value always passes the syntax check and recovers both
+signed zeros.
 
-As a separate exhaustive execution check, Cox and Żmij matched libstdc++ for
+For example, a SPARK client with `Is_Finite (P, Raw)` can prove both
+assertions using just the public conversion contracts.
+
+```ada
+declare
+   R : constant Parse_Result := Parse (P, Format (P, Raw));
+begin
+   pragma Assert (R.Status /= Invalid);
+   if Raw = 0 or else Raw = Sign_Bit (P) then
+      pragma Assert (R = (Ok, Raw));
+   end if;
+end;
+```
+
+The word-to-decimal routine specifies each digit by repeated division by ten.
+The scientific renderer preserves the coefficient digits, places the decimal
+point and spells the adjusted exponent. The outstanding text-level numerical
+obligation is to relate the scanner's nonzero prefix, decimal order and sticky
+tail to the value denoted by all input digits. Composing that result with the
+certified scaling geometry and the rounding-cell proofs would permit a public
+bit-for-bit round-trip theorem for every finite value. The native bit-cast
+adapter relies on the host ABI, and the exact model uses the GNAT runtime's
+word/big-integer conversions.
+
+In the earlier exhaustive execution check at `d4ab3cb`, Cox and Żmij matched libstdc++ for
 all 2,139,095,040 nonnegative finite binary32 encodings, and Cox parsed every
 one of its images back to the original bits. Binary64 coverage is sampled.
 The [comparison notes](comparison/README.md) describe the certificates,
@@ -152,5 +187,10 @@ upstream variants and test populations.
 
 The Linux benchmark times conversion inside Ada on 4,096 reproducible finite
 encodings per width. It reports first-call latency, corpus construction time,
-steady-state calls per second a separate process launch/elaboration/exit measurement, and the high-water RSS from
+steady-state calls per second, thread CPU time per conversion, a separate
+process launch/elaboration/exit measurement, and the high-water RSS from
 `/proc/self/status`. RSS includes the Ada runtime and the sample corpus.
+
+The `midpoint-parse` benchmark uses 4,096 signed decimal strings per width
+from midpoints in the binade [1, 2) and their immediate decimal neighbours.
+Input construction takes place outside the conversion timer.
