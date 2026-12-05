@@ -1,9 +1,10 @@
 --  Adapted from Zig PR 37793 (MIT, see comparison/LICENSE-Zig).
 with Float_Text.Exact;
+with Float_Text.Format_Proof;
+with Float_Text.Scale_Proof;
 with Float_Text.Exponents; use Float_Text.Exponents;
 with Float_Text.Powers;
 with Float_Text.Grids;
-with Float_Text.Reference;
 with Float_Text.Scaling;
 with Float_Text.Strings;
 
@@ -430,20 +431,56 @@ is
       Exponent    : Integer range -324 .. 310;
    end record;
 
-   --  A zero coefficient selects the exact formatter.
+   function Source_Ulp (P : Precision; Mag : Bits) return Binary_Exponent
+   is (Integer'Max (1, Exact.Field_Of (P, Mag))
+       - Bias (P)
+       - Exact.Fraction_Bits (P))
+   with Pre => Mag < Infinity (P), Inline;
+
+   function Source_Skew (P : Precision; Mag : Bits) return Boolean
+   is (Exact.Field_Of (P, Mag) > 1
+       and then Exact.Mantissa (P, Mag) = Exact.Hidden (P))
+   with Pre => Mag < Infinity (P), Inline;
+
+   use type Exact.Big.Big_Integer;
+
+   function On_Source_Grid
+     (P : Precision; Mag : Bits; D : Decimal_Word) return Boolean
+   is (declare
+         U       : constant Binary_Exponent := Source_Ulp (P, Mag);
+         Skew    : constant Boolean := Source_Skew (P, Mag);
+         Q       : constant Powers.Decimal_Power := Cox_Power (U, Skew);
+         Removed : constant Integer := D.Exponent + Q;
+       begin
+         D.Coefficient > 0
+         and then Removed in Grids.Places_Removed
+         and then Format_Proof.Inside
+                    (Exact.Mantissa (P, Mag),
+                     U,
+                     Q,
+                     Skew,
+                     Exact.Words.To_Big_Integer (D.Coefficient)
+                     * Exact.Big.Big_Integer'(10)**Removed))
+   with Ghost, Pre => Mag in 1 .. Infinity (P) - 1;
+
    function Select_Decimal (P : Precision; Mag : Bits) return Decimal_Word
-   with Pre => Mag in 1 .. Infinity (P) - 1, Inline_Always
+   with
+     Pre  => Mag in 1 .. Infinity (P) - 1,
+     Post => On_Source_Grid (P, Mag, Select_Decimal'Result),
+     Inline_Always
    is
-      Frac       : constant Natural := Exact.Fraction_Bits (P);
-      Field      : constant Integer := Exact.Field_Of (P, Mag);
+      pragma
+        Annotate
+          (GNATprove,
+           Hide_Info,
+           "Expression_Function_Body",
+           Format_Proof.Inside);
       Mantissa   : constant Bits := Exact.Mantissa (P, Mag);
       Z          : constant Natural := Leading_Zeros (Mantissa);
       M          : constant Bits := Shift_Left (Mantissa, Z);
-      Ulp        : constant Binary_Exponent :=
-        Integer'Max (1, Field) - Bias (P) - Frac;
+      Ulp        : constant Binary_Exponent := Source_Ulp (P, Mag);
       E          : constant Integer := Ulp - Z;
-      Skew       : constant Boolean :=
-        Field > 1 and Mantissa = Exact.Hidden (P);
+      Skew       : constant Boolean := Source_Skew (P, Mag);
       Q          : constant Powers.Decimal_Power := Cox_Power (Ulp, Skew);
       S          : constant Natural := -(E + Log2_Pow10 (Q) + 3);
       C          : constant Power := Cached (Q);
@@ -454,22 +491,47 @@ is
       --  The exact-power certificate covers these aligned endpoints.
       pragma Assert (Left mod 512 = 0 and M mod 512 = 0 and Right mod 512 = 0);
       pragma Assert (Left < M);
-      Lo         : constant Bits := Lower (Scale_Aligned (Left, C, S), Odd);
+      Lower_Code : constant Bits := Scale_Aligned (Left, C, S);
+      Lo         : constant Bits := Lower (Lower_Code, Odd);
       Upper_Code : constant Bits := Scale_Aligned (Right, C, S);
       Hi         : constant Bits := Upper (Upper_Code, Odd);
    begin
-      Upper_Endpoint (Mantissa, Z);
-      pragma Assert (M < Right);
-      if Lo = 0 or else Hi < Lo then
-         return (0, 0);
-      end if;
+      pragma Assert (Z >= 11);
       pragma Assert (S >= 5);
       pragma Assert (Upper_Code <= (Shift_Right (Bits'Last, S) or 1));
       pragma Assert (Upper_Code <= 2**59 - 1);
+      pragma Assert (Lower_Code <= Bits'Last - 4);
+      Upper_Endpoint (Mantissa, Z);
+      pragma Assert (M < Right);
+      Scale_Proof.Exact_Scale (Left, Q, S);
+      Scale_Proof.Exact_Scale (Right, Q, S);
+      Format_Proof.Check_Window
+        (Mantissa,
+         Left,
+         Right,
+         Lower_Code,
+         Upper_Code,
+         Lo,
+         Hi,
+         Ulp,
+         Q,
+         Z,
+         S,
+         Skew);
+      Format_Proof.Window_Endpoints (Mantissa, Lo, Hi, Ulp, Q, Skew);
       declare
          Choice : constant Grids.Choice := Choose (Lo, Hi, M, C, S);
       begin
          Grids.Lift_Choice (Window_Of (Lo, Hi, Full_Scale (M, C, S)), Choice);
+         Format_Proof.Interior
+           (Mantissa,
+            Ulp,
+            Q,
+            Skew,
+            Exact.Words.To_Big_Integer (Lo),
+            Exact.Words.To_Big_Integer (Choice.Coefficient)
+            * Exact.Big.Big_Integer'(10)**Choice.Removed,
+            Exact.Words.To_Big_Integer (Hi));
          return (Choice.Coefficient, -Q + Choice.Removed);
       end;
    end Select_Decimal;
@@ -564,10 +626,6 @@ is
       declare
          D : constant Decimal_Word := Select_Decimal (P, Mag);
       begin
-         if D.Coefficient = 0 then
-            pragma Assert (not Numerical_Recovery (P, Raw));
-            return Reference.Format (P, Raw);
-         end if;
          declare
             S : constant String :=
               Strings.Scientific

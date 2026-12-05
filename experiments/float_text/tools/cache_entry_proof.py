@@ -5,7 +5,7 @@ from pathlib import Path
 
 
 def temporary_rewrites(context):
-    axioms = re.findall(r"Axiom (temp___result_\d+'def) :\s*(.*?)\.\n", context, re.S)
+    axioms = re.findall(r"Axiom (temp___result_\d+'def\d*) :\s*(.*?)\.\n", context, re.S)
     rules = []
     for name, body in axioms:
         if body.startswith("forall"):
@@ -47,5 +47,8 @@ def proof_body(context, name):
     modules = "ZArith Lia Bool CacheRow CacheBounds CachePacking FloorSum"
     if name == "all_words":
         modules += " AllScales"
+    if name == "window":
+        modules += " FormatterProjection FormatterGrid RoundingWindow"
+        template = template.replace("@LOG@", normalized.split("assert (Round", 1)[0])
     return (f"Require Import {modules}.\nOpen Scope Z_scope.\n"
             + temporary_rewrites(context) + template.replace("@ROUND@", normalized))

@@ -136,16 +136,15 @@ evaluates the defining inequalities with exact fractions.
 
 ### Proof status by variant
 
-GNATprove FSF 16.1.0 discharged all 1,649 project checks at level 2
-(161 by flow analysis and 1,488 by provers), with zero justified or unproved
-checks. The SPARK conversion routines have proofs of run-time safety and
-termination. Their functional contracts cover different parts of conversion.
+The project uses GNATprove FSF 16.1.0 at level 2 and Coq 8.11.2 for
+the Cox numerical proofs. The SPARK conversion routines have proofs of
+run-time safety and termination. Their functional contracts cover different parts of conversion.
 
 | Variant | Proved in SPARK | Remaining numerical proof |
 |---|---|---|
 | Exact reference | `Round` selects the ties-to-even rounding cell for an exact decimal coordinate and sticky bit. `Shortest` selects the closest coefficient on the coarsest feasible grid, with even decimal ties. Rounding that numerical decimal recovers the original finite magnitude. | Derive minimum significant-digit count and closest selection across decades from the grid criterion, and lift numerical recovery through text rendering and scanning. |
 | Original cached codec | Fixed-width multiplication bounds the product between two integers at most one apart. Endpoint projection, coarsest-grid coefficient choice and ties-to-even mantissa rounding have functional contracts. | Connect the certified powers and computed intervals to the exact decimal input and prove that the complete fast formatter and parser agree with the reference. The parser's `Pack` contract bounds its encoding by infinity. |
-| Cox unrounded scaling | Every caller satisfies the scaling domain, and the optimized kernel equals the full corrected product. The formatter's shortcuts and general path satisfy the same closest/coarsest-grid contract. For a retained prefix, `Pack` locates the rounding cell in the full-product model. `Convert_Prefix` establishes agreement of the necessary endpoints or exact cell membership for the full coordinate. | Discharge the numerical recovery predicate for every finite encoding in SPARK. The compiled table certificates and separate rational model cover the necessary grid identities. |
+| Cox unrounded scaling | The aligned kernel gives the exact floor-plus-ceiling code for all 667 cached powers. Every nonzero finite magnitude selects a positive coefficient in its source rounding interval. The formatter's shortcuts and general path satisfy the same closest/coarsest-grid contract. For a retained prefix, `Pack` locates the rounding cell in the full-product model. `Convert_Prefix` establishes agreement of the necessary endpoints or exact cell membership for the full coordinate. | Discharge the numerical recovery predicate for every finite encoding in SPARK. The compiled table certificates and separate rational model cover the necessary grid identities. |
 | Portable Żmij `yy` (formatting only) | Exponent and shift bounds, lossless significand shifting, the limbs of the retained product, and output sign and signed-zero spelling. | Prove that the final coarse/fine candidate classifier always selects the shortest, closest round-tripping decimal, including asymmetric power-of-two cells. The upstream Lean theorem covers regularly spaced binary64 values in its own model. |
 
 `Float_Text.Syntax.Valid` specifies the accepted decimal grammar over the
@@ -214,15 +213,18 @@ shift from 0 through 63, the returned word equals
 every unsigned 64-bit operand. It computes two pairs of Euclidean floor
 sums per shift. The sums in each pair agree, and the summands are ordered
 pointwise, so they agree at every operand. GNATprove checks the source
-table, the word-level Coq proof and the ghost caller. Generalizing this
-result to the rest of the cache and composing it with the rounding-cell
-proof are still open.
+table, the word-level Coq proof and the ghost caller.
 
-The unconditional SPARK theorem remains open. A direct attempt in
-`Select_Decimal` leaves three checks: the computed window is positive and
-nonempty, the adjusted order is in range, and the chosen word lies in the
-source magnitude's parser cell. The independent all-row certificate is
-outside this proof. The native bit-cast adapter relies on the host ABI,
+`make prove` includes `make prove-cache`. Coq checks two continued-fraction
+certificates per exponent for the two alignment regimes. GNATprove exports
+the actual 667 table rows and the word operations to Coq. The proof driver
+checks the lookup, compression, scaling and window postconditions and replays
+the scripts. The resulting formatter interval is nonempty even when a midpoint
+is excluded. Lifting the chosen coefficient through the removed decimal places
+puts its value in the source interval.
+
+The public theorem still requires a proof of the adjusted decimal order
+and of membership on the parser's grid. The native bit-cast adapter relies on the host ABI,
 and the exact model uses the GNAT runtime's word/big-integer conversions.
 
 In the earlier exhaustive execution check at `d4ab3cb`, Cox and Żmij matched libstdc++ for

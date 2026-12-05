@@ -12,7 +12,8 @@ oracle independent of the conversion code. See README.md for the numerical
 contracts and end-to-end validation boundary.
 
 The public round-trip contract is conditional on `Numerical_Recovery`.
-The universal cache-to-cell implication is open in SPARK. Keep
+The cache and formatter interval have Coq proofs attached to the Ada VCs.
+The remaining obligations are decimal order and parser cell membership. Keep
 `make roundtrip-model` as an independent check of the rational geometry.
 
 Run `make prove-tenth` for changes to the tenth row or its ghost client.
