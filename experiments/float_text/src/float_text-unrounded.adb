@@ -303,6 +303,48 @@ is
       end;
    end Pack;
 
+   --  A nonzero in-range prefix either establishes the result on both ends
+   --  of its interval, or the full input establishes it in exact coordinates.
+   function Convert_Prefix
+     (P : Precision; S : String; N : Strings.Numeral) return Bits
+   with
+     Pre  =>
+       N.Count > 0
+       and then N.Order in -324 .. 308
+       and then N.Lead in 1 .. 10**18 - 1
+       and then N.First in S'Range
+       and then N.Last in S'Range,
+     Post =>
+       Convert_Prefix'Result <= Infinity (P)
+       and then (declare
+                   Q   : constant Integer := N.Order - N.Count + 1;
+                   Mag : constant Bits := Convert_Prefix'Result;
+                 begin
+                   (In_Rounding_Cell (P, N.Lead, Q, Mag)
+                    and then (not N.Tail
+                              or else In_Rounding_Cell
+                                        (P, N.Lead + 1, Q, Mag)))
+                   or else (N.Tail
+                            and then (declare
+                                        V : constant Strings.Coordinate :=
+                                          Strings.Coordinates (P, S, N);
+                                      begin
+                                        Exact.Rounded
+                                          (P, V.Floor, V.Sticky, Mag))))
+   is
+      Q : constant Integer := N.Order - N.Count + 1;
+      L : constant Bits := Pack (P, N.Lead, Q);
+   begin
+      if not N.Tail or else L = Pack (P, N.Lead + 1, Q) then
+         return L;
+      end if;
+      declare
+         V : constant Strings.Coordinate := Strings.Coordinates (P, S, N);
+      begin
+         return Exact.Round_Near (P, V.Floor, V.Sticky, L);
+      end;
+   end Convert_Prefix;
+
    function Parse (P : Precision; S : String) return Parse_Result is
       N   : constant Strings.Numeral := Strings.Scan (S);
       Mag : Bits;
@@ -314,19 +356,7 @@ is
       elsif N.Order > 308 then
          Mag := Infinity (P);
       else
-         declare
-            Q : constant Integer := N.Order - N.Count + 1;
-         begin
-            Mag := Pack (P, N.Lead, Q);
-            if N.Tail and then Mag /= Pack (P, N.Lead + 1, Q) then
-               declare
-                  V : constant Strings.Coordinate :=
-                    Strings.Coordinates (P, S, N);
-               begin
-                  Mag := Exact.Round (P, V.Floor, V.Sticky);
-               end;
-            end if;
-         end;
+         Mag := Convert_Prefix (P, S, N);
       end if;
       return Strings.Signed_Result (P, N.Negative, Mag);
    end Parse;

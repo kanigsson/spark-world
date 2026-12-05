@@ -92,6 +92,22 @@ is
       return L;
    end Round;
 
+   function Round_Near
+     (P : Precision; Floor : Valid_Big_Integer; Sticky : Boolean; Hint : Bits)
+      return Bits is
+   begin
+      if Hint < Infinity (P) and then Above (P, Hint, Floor, Sticky) then
+         if Hint + 1 = Infinity (P)
+           or else not Above (P, Hint + 1, Floor, Sticky)
+         then
+            return Hint + 1;
+         end if;
+      elsif Hint = 0 or else Above (P, Hint - 1, Floor, Sticky) then
+         return Hint;
+      end if;
+      return Round (P, Floor, Sticky);
+   end Round_Near;
+
    procedure Double_Predecessor (M, Prev : Bits)
    with
      Ghost,
