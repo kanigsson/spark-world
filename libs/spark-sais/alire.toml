@@ -1,5 +1,9 @@
 name = "spark_sais"
 description = "Verified suffix arrays and Burrows-Wheeler transforms for byte strings"
+long-description = """
+AI tools were used to generate Ada code and SPARK proof annotations for this
+library. GNATprove checks its functional contracts. Its suffix arrays and BWT
+outputs have also been checked against independent implementations."""
 version = "0.1.0-dev"
 authors = ["Johannes Kanig"]
 maintainers = ["Johannes Kanig <johannes@kanig.org>"]

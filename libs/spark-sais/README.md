@@ -3,6 +3,10 @@
 spark-sais is an Ada 2022/SPARK library for sorting suffixes of byte strings
 and computing Burrows–Wheeler transforms. It has no external runtime dependencies.
 
+AI tools were used to generate Ada code and SPARK proof annotations for this
+library. GNATprove checks its functional contracts. Its suffix arrays and BWT
+outputs have also been checked against independent implementations.
+
 * `Suffixes.Arrays` builds ordinary and generalized suffix arrays, permuted
   longest-common-prefix arrays (PLCP), and longest-common-prefix arrays (LCP).
   A boundary mask marks document ends. Matches stop at those boundaries, and
