@@ -55,6 +55,32 @@ is
       return Z;
    end Leading_Zeros;
 
+   --  The half-ulp adds a bit below the lowest retained significand bit.
+   --  Isolate the no-carry argument from the formatter's decimal arithmetic.
+   procedure Upper_Endpoint (X : Bits; Z : Shift_Count)
+   with
+     Ghost,
+     Pre  => Z > 0,
+     Post =>
+       Shift_Left (X, Z) < Shift_Left (X, Z) + Shift_Left (Bits'(1), Z - 1)
+   is
+      M    : constant Bits := Shift_Left (X, Z);
+      S    : constant Shift_Count := Z - 1;
+      Even : constant Bits := Shift_Left (X, 1);
+      Half : constant Bits := Shift_Left (Bits'(1), S);
+   begin
+      --  Relate the machine shift counts before combining the two shifts.
+      pragma Assert (Bits (Z) = Bits (S) + 1);
+      pragma Assert (M = Shift_Left (Even, S));
+      pragma Assert ((Even and 1) = 0);
+      pragma
+        Assert
+          ((Shift_Left (Even, S) and Shift_Left (Bits'(1), S))
+             = Shift_Left (Even and 1, S));
+      pragma Assert (Half /= 0 and then (M and Half) = 0);
+      pragma Assert (M + Half = (M or Half));
+   end Upper_Endpoint;
+
    --  Two low bits distinguish exact, below-half, tie and above-half.
    function Nearest (U : Bits) return Bits
    is (Shift_Right (U + 1 + (Shift_Right (U, 2) and 1), 2))
@@ -158,11 +184,13 @@ is
          --  The exact-power certificate covers these aligned endpoints.
          pragma
            Assert (Left mod 512 = 0 and M mod 512 = 0 and Right mod 512 = 0);
-         pragma Assert (Left < M and then M < Right);
+         pragma Assert (Left < M);
          Lo         : constant Bits := Lower (Scale_Aligned (Left, C, S), Odd);
          Upper_Code : constant Bits := Scale_Aligned (Right, C, S);
          Hi         : constant Bits := Upper (Upper_Code, Odd);
       begin
+         Upper_Endpoint (Mantissa, Z);
+         pragma Assert (M < Right);
          if Lo = 0 or else Hi < Lo then
             return Reference.Format (P, Raw);
          end if;
