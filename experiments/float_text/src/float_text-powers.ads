@@ -13,7 +13,13 @@ is
    end record;
    subtype Decimal_Power is Integer range -341 .. 325;
    function Lookup (Q : Decimal_Power) return Entry_Value
-   with Inline;
+   with
+     Inline,
+     Post =>
+       (if Q = -1
+        then
+          Lookup'Result
+          = (16#66666666666666666#, 16#6666666666666666#, -70, False, False));
 
    function Scaled_Floor (Q : Decimal_Power) return Product
    is (declare

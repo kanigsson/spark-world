@@ -1,0 +1,10 @@
+with "float_text.gpr";
+project Coq_Row is
+   for Source_Dirs use ("coq");
+   for Object_Dir use "obj/coq_row";
+   package Compiler renames Float_Text.Compiler;
+   package Prove is
+      for Proof_Dir use "proof/coq_row";
+      for Proof_Switches ("Ada") use ("--report=all", "--checks-as-errors=on");
+   end Prove;
+end Coq_Row;

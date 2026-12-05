@@ -51,3 +51,9 @@ roundtrip-model:
 bench: build
 	$(GPRBUILD) -p -P tests.gpr -j$(JOBS)
 	python3 tests/bench.py
+
+# Manual arithmetic lemma for the first non-exact cache row. The Why3 Coq
+# driver uses coqtop and the certificate modules are built with matching coqc.
+.PHONY: prove-tenth
+prove-tenth:
+	python3 tools/prove_tenth.py --gnatprove "$(GNATPROVE)" --jobs $(JOBS) --timeout $(PROOF_TIMEOUT)

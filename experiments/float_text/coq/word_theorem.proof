@@ -1,0 +1,64 @@
+Require Import Lia ZArith TenthRow FloorSum.
+Open Scope Z_scope.
+intros S [[[K Q] R] Code] a d. unfold in_range1 in S.
+pose proof (t'axiom x) as X. pose proof (t'axiom1 k) as KB.
+assert (ediv : forall v m, 0 < m -> int.EuclideanDivision.div v m = v/m).
+{ intros v m M. apply int.EuclideanDivision.Div_unique; auto.
+  pose proof (div_bounds v m M). nia. }
+assert (emod : forall v m, 0 <= v < m -> int.EuclideanDivision.mod1 v m = v).
+{ intros v m V. unfold int.EuclideanDivision.mod1. rewrite ediv, Z.div_small by lia. ring. }
+assert (right : forall v n, 0 <= n <= 128 ->
+  t'int1 (lsr_bv1 v (of_int1 n)) = t'int1 v / 2^n).
+{ intros v n N. rewrite to_uint_lsr1, to_uint_of_int1 by lia.
+  unfold bv.Pow2int.pow2. rewrite two_p_equiv, ediv; [reflexivity|apply Z.pow_pos_nonneg; lia]. }
+(* Recover the two unwrapped 64-by-64 products from the Why3 word model. *)
+assert (P1 : t'int1 (mul1 (toBig x) rliteral7) = t'int x * high).
+{ rewrite to_uint_mul_bounded1, <- toBig_to_uint, rliteral_axiom7;
+    try reflexivity. rewrite <- toBig_to_uint, rliteral_axiom7. lia. }
+assert (P2 : t'int1 (mul1 (toBig x) rliteral8) = t'int x * correction).
+{ rewrite to_uint_mul_bounded1, <- toBig_to_uint, rliteral_axiom8;
+    try reflexivity. rewrite <- toBig_to_uint, rliteral_axiom8. lia. }
+assert (C : t'int1 (lsr_bv1 (mul1 (toBig x) rliteral8) (of_int1 64)) =
+            t'int x * correction / radix).
+{ rewrite right, P2 by lia. reflexivity. }
+assert (KI : t'int1 k = t'int x*high - t'int x*correction/radix).
+{ rewrite K, to_uint_sub_bounded1; rewrite P1,C; [reflexivity|].
+  pose proof (div_bounds (t'int x*correction) radix ltac:(unfold radix; lia)).
+  unfold radix, correction, high in *. lia. }
+assert (T : 2^(65+s) = boundary s).
+{ unfold boundary, unit. rewrite Z.pow_add_r by lia. reflexivity. }
+assert (B : 0 < boundary s).
+{ unfold boundary, unit, radix. pose proof (Z.pow_pos_nonneg 2 s ltac:(lia) ltac:(lia)). lia. }
+assert (QI : t'int1 q = t'int1 k / boundary s).
+{ rewrite Q, right, T by lia. reflexivity. }
+pose proof (div_bounds (t'int1 k) (boundary s) B) as QB. rewrite <- QI in QB.
+pose proof (t'axiom1 q) as Q0.
+(* The quotient shifted back to its original position still fits in 128 bits. *)
+assert (shifted : t'int1 (lsl_bv1 q (of_int1 (65+s))) = t'int1 q * boundary s).
+{ rewrite to_uint_lsl1, to_uint_of_int1 by lia. unfold bv.Pow2int.pow2.
+  rewrite two_p_equiv, T, emod; [reflexivity|nia]. }
+assert (RI : t'int1 r = t'int1 k - t'int1 q * boundary s).
+{ rewrite R, to_uint_sub_bounded1; rewrite shifted; [reflexivity|nia]. }
+assert (BC : to_int2 (bool_gt1 r rliteral5) = if 1 <? t'int1 r then 1 else 0).
+{ destruct (1 <? t'int1 r) eqn:E.
+  - apply Z.ltb_lt in E. apply (proj1 (to_int'def2 _)).
+    apply (proj1 (bool_gt'def1 _ _)). unfold ugt1. now rewrite rliteral_axiom5.
+  - apply Z.ltb_ge in E. apply (proj2 (to_int'def2 _)).
+    rewrite (proj2 (bool_gt'def1 _ _)); [discriminate|].
+    unfold ugt1. rewrite rliteral_axiom5. lia. }
+assert (Bit : 0 <= to_int2 (bool_gt1 r rliteral5) <= 1).
+{ rewrite BC. destruct (1 <? t'int1 r); lia. }
+assert (Min : 2*radix <= boundary s).
+{ unfold boundary, unit, radix. pose proof (Z.pow_pos_nonneg 2 s ltac:(lia) ltac:(lia)). lia. }
+assert (Fits : 0 <= 2*t'int1 q + 1 < radix) by (unfold radix in *; nia).
+assert (small : t'int (toSmall q) = t'int1 q).
+{ symmetry. apply toSmall_to_uint. unfold ule1. rewrite rliteral_axiom6. unfold radix in Fits. lia. }
+assert (prod : t'int (mul rliteral9 (toSmall q)) = 2*t'int1 q).
+{ rewrite to_uint_mul_bounded; rewrite rliteral_axiom9, small; unfold radix in Fits; lia. }
+assert (flag : t'int (of_int (to_int2 (bool_gt1 r rliteral5))) = to_int2 (bool_gt1 r rliteral5)).
+{ apply to_uint_of_int. lia. }
+rewrite Code, to_uint_add_bounded; rewrite prod, flag; [|unfold radix in Fits; lia].
+rewrite BC. unfold a,d. change (int.Power.power 2 s) with (unit s).
+fold (exact_den s). assert (D : 0 < exact_den s) by (unfold exact_den, unit; pose proof (Z.pow_pos_nonneg 2 s ltac:(lia) ltac:(lia)); lia).
+rewrite !Z.quot_div_nonneg by lia.
+apply (tenth_code _ _ (t'int1 k)); auto; unfold radix; lia.
