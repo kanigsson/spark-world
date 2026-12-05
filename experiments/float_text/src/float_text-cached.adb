@@ -4,7 +4,7 @@ with Float_Text.Strings;
 with Float_Text.Powers;
 with Float_Text.Reference;
 
-package body Float_Text.Codec
+package body Float_Text.Cached
   with SPARK_Mode
 is
    use Powers;
@@ -302,4 +302,4 @@ is
          end;
       end;
    end Parse;
-end Float_Text.Codec;
+end Float_Text.Cached;

@@ -1,0 +1,12 @@
+assert (Log : forall i, binary_log i = log2_10 i).
+{ intro i. unfold log2_10. destruct (binary_log__def_axiom i) as [PosLog NegLog].
+  destruct (Z_le_dec 0 i); [rewrite PosLog by lia|rewrite NegLog by lia];
+    rewrite Z.quot_div_nonneg by lia; try reflexivity.
+  pose proof (div_bounds (i*108853) 32768 ltac:(lia)).
+  pose proof (div_bounds (-(i*108853+1)) 32768 ltac:(lia)). lia. }
+assert (Round : forall i, rounded i = cached_num i).
+{ intro i. unfold cached_num, ceiling, num, den, bin_exponent.
+  rewrite rounded__def_axiom. temps. rewrite numerator__def_axiom, denominator__def_axiom. temps.
+  rewrite binary_factor__def_axiom. temps. rewrite Log.
+  rewrite Z.quot_div_nonneg; [reflexivity| |]; pose proof (positive_num i);
+    unfold num, den, bin_exponent in *; change int.Power.power with Z.pow; lia. }

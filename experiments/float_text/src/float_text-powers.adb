@@ -1000,4 +1000,5 @@ is
         (16#62D0293BB10DF149E#, 16#384C5B982920C42C#, 1013, False, False)];
    function Lookup (Q : Decimal_Power) return Entry_Value
    is (Table (Q));
+   procedure Check_Entry (Q : Decimal_Power) is null;
 end Float_Text.Powers;

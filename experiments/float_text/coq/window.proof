@@ -1,0 +1,79 @@
+intros U Q Zp Sp. cbn zeta. temps.
+intros [[[[[[[[[[[[[M Z2] [Grid Guard]] Shift] Cut] Restore] Left] Right] Greater] LC] HC] Lbound] Lo] Hi].
+unfold in_range4 in U. unfold in_range5 in Zp, Sp.
+unfold ugt in M, Greater. rewrite rliteral_axiom in M.
+@LOG@
+@FLOOR@
+assert (GL : log2_pow10 q = log2_10 q).
+{ rewrite log2_pow10__def_axiom. cbn zeta. temps. apply FD. lia. }
+rewrite GL in Shift, Cut.
+assert (G : q=grid_power u skew).
+{ rewrite Grid. destruct (cox_power__def_axiom u skew) as [T F]. destruct skew;
+  [rewrite T by reflexivity|rewrite F by discriminate]; cbn zeta; temps;
+  rewrite FD by lia; reflexivity. }
+@NUM@
+@CODE@
+rewrite C in LC, HC.
+@WORD@
+set (norm := lsl_bv m (of_int z)) in *. set (half := lsl_bv rliteral2 (of_int (z-1))) in *.
+assert (PowPos : 0 < 2^(z-2)) by (apply Z.pow_pos_nonneg; lia).
+assert (Zpow : 2^z=4*2^(z-2)).
+{ replace z with (2+(z-2)) at 1 by ring. rewrite Z.pow_add_r by lia. reflexivity. }
+assert (Half : t'int half=2*2^(z-2)).
+{ unfold half. rewrite SL, rliteral_axiom2 by lia. rewrite Z.mul_1_l, Z.mod_small.
+  - replace (z-1) with (1+(z-2)) by ring. rewrite Z.pow_add_r by lia. reflexivity.
+  - unfold B. split; [apply Z.pow_nonneg; lia|apply Z.pow_lt_mono_r; lia]. }
+assert (Norm : t'int norm=4*t'int m*2^(z-2)).
+{ apply (f_equal t'int) in Restore. rewrite SR in Restore by lia.
+  assert (J : 0 < 2^z) by (apply Z.pow_pos_nonneg; lia).
+  pose proof (div_bounds (t'int norm) (2^z) J) as E. rewrite Restore in E.
+  assert (No : t'int norm <= t'int m * 2^z).
+  { unfold norm. rewrite SL by lia. apply Z.mod_le; unfold B; nia. }
+  rewrite Zpow in *. nia. }
+assert (L : t'int left1=(4*t'int m-delta skew)*2^(z-2)).
+{ destruct Left as [[Sk L]|[Sk L]]; rewrite L,to_uint_sub_bounded;
+    try rewrite to_uint_udiv, rliteral_axiom3, Half, ediv by lia;
+    rewrite ?Norm, ?Half;
+    try replace (2*2^(z-2)/2) with (2^(z-2)) by (rewrite Z.mul_comm,Z.div_mul by lia; reflexivity);
+    destruct skew; unfold delta; intuition (try discriminate; nia). }
+assert (R : t'int right1=(4*t'int m+2)*2^(z-2)).
+{ assert (No : t'int norm+t'int half < 18446744073709551616).
+  { destruct (Z_lt_ge_dec (t'int norm+t'int half) 18446744073709551616); auto.
+    rewrite Right, to_uint_add_overflow in Greater by lia. pose proof (t'axiom half). lia. }
+  rewrite Right,to_uint_add_bounded,Norm,Half by lia. ring. }
+assert (Odd : t'int (urem m rliteral3) = t'int m mod 2).
+{ rewrite to_uint_urem,rliteral_axiom3,emod by lia. reflexivity. }
+pose proof (Z.mod_pos_bound (t'int m) 2 ltac:(lia)) as O.
+unfold ule in Lbound. rewrite rliteral_axiom4 in Lbound.
+assert (LB : t'int lo=lower (t'int l_code) (t'int m mod 2)).
+{ rewrite Lo,to_uint_udiv, rliteral_axiom6, ediv by lia.
+  assert (Plus : t'int (add l_code rliteral5)=t'int l_code+3).
+  { rewrite to_uint_add_bounded; rewrite rliteral_axiom5; lia. }
+  rewrite to_uint_add_bounded; rewrite Plus,Odd; [reflexivity|lia]. }
+assert (HB : t'int hi=(if t'int h_code <? t'int m mod 2 then 0 else upper (t'int h_code) (t'int m mod 2))).
+{ unfold ult in Hi. rewrite Odd in Hi. destruct Hi as [[LT H]|[GE H]]; rewrite H.
+  - rewrite rliteral_axiom. symmetry. rewrite (proj2 (Z.ltb_lt _ _) LT). reflexivity.
+  - rewrite to_uint_udiv,rliteral_axiom6,ediv,to_uint_sub_bounded by (try rewrite Odd; lia).
+    assert (Cmp : (t'int h_code <? t'int m mod 2)=false) by (apply Z.ltb_ge; lia). rewrite Odd,Cmp. reflexivity. }
+pose proof (formatter_projection (t'int m) u q skew z s (t'int left1) (t'int right1)
+  (t'int l_code) (t'int h_code) (t'int lo) (t'int hi) M U G Z2 (proj1 Sp) Cut Shift
+  L R LC HC LB HB) as [Range Cells].
+assert (I : forall c, t'int lo <= c <= t'int hi -> inside m u q skew c = true).
+{ intros c Bounds. specialize (Cells c Bounds). unfold inside_grid, grid_den in Cells.
+  apply (proj2 (inside__def_axiom _ _ _ _ _)). cbn zeta. temps.
+  rewrite (proj1 (N q)),(proj2 (N q)),Log. change int.Power.power with Z.pow.
+  rewrite Z.max_r by lia.
+  assert (W : width_digit skew=delta skew).
+  { destruct (width_digit__def_axiom skew) as [T F]. destruct skew;
+    [apply T; reflexivity|apply F; discriminate]. }
+  rewrite W. destruct (t'int m mod 2 =? 0) eqn:Parity.
+  - apply Z.eqb_eq in Parity. left. split.
+    + apply to_uint_extensionality. rewrite Odd,rliteral_axiom. exact Parity.
+    + nia.
+  - apply Z.eqb_neq in Parity. right. split.
+    + intro Eq. apply (f_equal t'int) in Eq. rewrite Odd,rliteral_axiom in Eq. contradiction.
+    + nia. }
+assert (LE : ule rliteral2 lo) by (unfold ule; rewrite rliteral_axiom2; lia).
+assert (LH : ule lo hi) by (unfold ule; lia).
+rewrite (proj1 (proj1 (window_errors__def_axiom _ _ _ _ _ _) LE) LH).
+rewrite !I by lia. cbn [negb andb]. rewrite (proj2 (to_int'def1 false)) by discriminate. lia.

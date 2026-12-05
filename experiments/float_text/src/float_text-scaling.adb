@@ -4,32 +4,46 @@ package body Float_Text.Scaling
   with SPARK_Mode
 is
    use Interfaces;
-   subtype Wide is Unsigned_128;
    type Table is array (Powers.Decimal_Power) of Power;
-   function Build_Table return Table is
-      T : Table;
-   begin
-      for Q in T'Range loop
-         declare
-            V        : constant Powers.Entry_Value := Powers.Lookup (Q);
-            Fraction : constant Bits :=
-              Shift_Left (Bits (V.M mod 8), 61) + Shift_Right (V.Tail, 3);
-            Low      : constant Bits :=
-              Fraction
-              + Boolean'Pos (V.Tail mod 8 /= 0 or else not V.Tail_Exact);
-            H        : constant Bits := Bits (V.M / 8);
-         begin
-            T (Q) :=
-              (H + Boolean'Pos (V.M mod 8 /= 0 or else not V.Integral),
-               0 - Low);
-         end;
-      end loop;
-      return T;
-   end Build_Table;
-   Cache : constant Table := Build_Table;
+   function Packed (V : Powers.Entry_Value) return Wide
+   is (V.M
+       * 2**61
+       + Wide (V.Tail / 8)
+       + Boolean'Pos (V.Tail mod 8 /= 0 or else not V.Tail_Exact));
+
+   function Split (V : Wide) return Power
+   is (declare
+         Low : constant Bits := Bits (V mod 2**64);
+       begin
+         (Bits (V / 2**64) + Boolean'Pos (Low /= 0), 0 - Low));
+
+   function Entry_At (Q : Powers.Decimal_Power) return Power
+   is (Split (Packed (Powers.Lookup (Q))))
+   with Post => (if Q = -1 then Entry_At'Result = Tenth);
+
+   Cache : constant Table := [for Q in Table'Range => Entry_At (Q)];
 
    function Cached (Q : Powers.Decimal_Power) return Power
    is (Cache (Q));
+
+   procedure Check_Compression
+     (Q : Powers.Decimal_Power; V : Powers.Entry_Value)
+   with
+     Ghost,
+     Pre  => Powers.Stored_Numerator (V) = Cache_Math.Rounded (Q),
+     Post => Numerator (Split (Packed (V))) = Cache_Math.Rounded (Q)
+   is
+   begin
+      null;
+   end Check_Compression;
+
+   procedure Check_Cache (Q : Powers.Decimal_Power) is
+      V : constant Powers.Entry_Value := Powers.Lookup (Q);
+   begin
+      Powers.Check_Entry (Q);
+      Check_Compression (Q, V);
+      pragma Assert (Cached (Q) = Split (Packed (V)));
+   end Check_Cache;
 
    function High (V : Wide) return Bits
    is (Bits (Shift_Right (V, 64)));
@@ -38,27 +52,10 @@ is
    function Mask (S : Shift_Count) return Bits
    is (Shift_Left (Bits'(1), S) - 1);
 
-   function Boundary_Code (K : Wide; S : Shift_Count) return Bits
-   is (declare
-         Boundary       : constant Natural := 65 + S;
-         Remainder_Mask : constant Wide := Shift_Left (Wide'(1), Boundary) - 1;
-       begin
-         2
-         * Bits (Shift_Right (K, Boundary))
-         + Boolean'Pos ((K and Remainder_Mask) > 1))
-   with Ghost;
-
    function Jam (V : Wide; S : Shift_Count) return Bits
    is (Shift_Right (High (V), S)
        or Boolean'Pos ((High (V) and Mask (S)) /= 0 or else Low (V) > 1))
    with Post => Jam'Result = Boundary_Code (V, S);
-
-   function Full_Scale (X : Bits; C : Power; S : Shift_Count) return Bits
-   is (Boundary_Code
-         (Wide (X)
-          * Wide (C.High)
-          - Wide (High (Wide (X) * Wide (C.Correction))),
-          S));
 
    procedure Lemma_Skip (First : Wide; Delta_Word : Bits; S : Shift_Count)
    with
@@ -80,6 +77,19 @@ is
       end if;
       pragma Assert ((Shift_Right (H, S) or 1) = Jam (K, S));
    end Lemma_Skip;
+
+   function Full_Scale (X : Bits; C : Power; S : Shift_Count) return Bits
+   is (Boundary_Code
+         (Wide (X)
+          * Wide (C.High)
+          - Wide (High (Wide (X) * Wide (C.Correction))),
+          S));
+
+   procedure Expand_Full_Scale (X : Bits; C : Power; S : Shift_Count) is
+      V : constant Wide := Wide (X) * Wide (C.Correction);
+   begin
+      pragma Assert (Wide (High (V)) = Shift_Right (V, 64));
+   end Expand_Full_Scale;
 
    function Scale (X : Bits; C : Power; S : Shift_Count) return Bits is
       First : constant Wide := Wide (X) * Wide (C.High);

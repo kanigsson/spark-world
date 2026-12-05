@@ -10,14 +10,14 @@ is
        Exact.Big.">=" (Value, 0) and Exact.Big."<" (Value, Exact.Ceiling),
      Post =>
        Decimal_Digits'Result'Length in 1 .. Exact.Capacity
-       and then Decimal_Digits'Result (Decimal_Digits'Result'First)
-                in '0' .. '9'
+       and then (for all C of Decimal_Digits'Result => C in '0' .. '9')
    is
       use Exact.Big;
       V : Valid_Big_Integer := Value;
       D : String (1 .. Exact.Capacity) := [others => '0'];
    begin
       for J in reverse D'Range loop
+         pragma Loop_Invariant (for all C of D => C in '0' .. '9');
          pragma Loop_Invariant (V >= 0 and V < Big_Integer'(10)**J);
          D (J) := Character'Val (Character'Pos ('0') + To_Integer (V mod 10));
          V := V / 10;
@@ -35,7 +35,7 @@ is
         (if Negative then Raw - Sign_Bit (P) else Raw);
    begin
       if Mag = 0 then
-         return (if Negative then "-0" else "0");
+         return Strings.Zero_Image (Negative);
       end if;
       declare
          D     : constant Exact.Decimal := Exact.Shortest (P, Mag);

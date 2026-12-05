@@ -25,7 +25,7 @@ def generate():
 
 package body Float_Text.Powers with SPARK_Mode is
    Table : constant array (Decimal_Power) of Entry_Value := [
-""" + ",\n".join(rows) + "];\n   function Lookup (Q : Decimal_Power) return Entry_Value is (Table (Q));\nend Float_Text.Powers;\n"
+""" + ",\n".join(rows) + "];\n   function Lookup (Q : Decimal_Power) return Entry_Value is (Table (Q));\n   procedure Check_Entry (Q : Decimal_Power) is null;\nend Float_Text.Powers;\n"
 
 
 if __name__ == "__main__":

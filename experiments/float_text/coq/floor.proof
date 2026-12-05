@@ -1,0 +1,5 @@
+assert (FD : forall i j, 0 < j -> floor_div i j = i/j).
+{ intros i j J. destruct (floor_div__def_axiom i j) as [P N].
+  destruct (Z_le_dec 0 i); [rewrite P by lia|rewrite N by lia]; rewrite Z.quot_div_nonneg by lia; auto.
+  pose proof (div_bounds i j J). pose proof (div_bounds (-(i+1)) j J).
+  apply eq_sym. apply div_at; nia. }

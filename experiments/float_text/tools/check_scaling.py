@@ -75,6 +75,11 @@ def main(exe):
     assert [row[0] for row in powers] == list(EXPONENTS)
     for row in powers:
         check_row(*row)
+    # The common scaling code represents floor(2*x) + ceil(2*x). Check
+    # the unit conversion used to compose formatter and parser rounding.
+    normalized = {q: Fraction(10)**q * Fraction(2)**(127-log)
+                  for q, _, _, log, _ in powers}
+    logs = {q: log for q, _, _, log, _ in powers}
     assert [e for e, _, _ in grids] == list(range(-1074, 972))
     for e, regular, skew in grids:
         for asymmetric, q in [(False, regular), (True, skew)]:
@@ -83,11 +88,13 @@ def main(exe):
             # Every open/closed IEEE cell contains a positive integer on
             # this grid. At width exactly one the regular center is an
             # integer, so both endpoints are half-integers.
+            # Formatter shift = z-e-log-3. After cancellation the factor
+            # 2**z / 2**(129+shift) no longer depends on normalization z.
+            assert normalized[q] * Fraction(2)**(e + logs[q] - 126) == 2 * ulp
             assert 1 <= width < 10, (e, q, asymmetric)
             assert width != 1 or (not asymmetric and ulp == 1)
             assert (2**53 - Fraction(1, 2)) * ulp < 10**18
     yy = (list(map(int, row.split()[1:])) for row in rows if row.startswith("yy "))
-    logs = {q: log for q, _, _, log, _ in powers}
     for e in range(-1074, 972):
         for irregular in (0, 1):
             ee, ii, k, shift = next(yy)
@@ -108,6 +115,7 @@ def main(exe):
                 unit = power * Fraction(2) ** e
                 # Exact extrema over every possible integer prefix with z
                 # leading zeros, including the upper adjacent prefix 10**18.
+                assert normalized[q] * Fraction(2)**(z - 129 - shift) == 2 * unit
                 lower = 2**(63-z) * unit
                 upper = min(10**18, 2**(64-z)-1) * unit
                 assert 0 < lower <= upper < 4 * 2**frac

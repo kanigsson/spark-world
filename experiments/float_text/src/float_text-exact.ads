@@ -79,6 +79,15 @@ is
      (P : Precision; Floor : Valid_Big_Integer; Sticky : Boolean) return Bits
    with Pre => Floor >= 0, Post => Rounded (P, Floor, Sticky, Round'Result);
 
+   --  Test the two cells beside a predicted midpoint before searching.
+   --  The result satisfies Rounded for every finite or infinite prediction.
+   function Round_Near
+     (P : Precision; Floor : Valid_Big_Integer; Sticky : Boolean; Hint : Bits)
+      return Bits
+   with
+     Pre  => Floor >= 0 and Hint <= Infinity (P),
+     Post => Rounded (P, Floor, Sticky, Round_Near'Result);
+
    subtype Grid_Exponent is Integer range -1075 .. 309;
    function Step (P : Precision; K : Grid_Exponent) return Valid_Big_Integer
    is (if K = -Places (P) then 1 else 10**(Places (P) + K))
