@@ -14,3 +14,7 @@ contracts and end-to-end validation boundary.
 The public round-trip contract is conditional on `Numerical_Recovery`.
 The universal cache-to-cell implication is open in SPARK. Keep
 `make roundtrip-model` as an independent check of the rational geometry.
+
+Run `make prove-tenth` for changes to the tenth row or its ghost client.
+Why3 generates the word theorem from SPARK. Edit `coq/word_theorem.proof`
+for its Coq proof and the two .v modules for the integer mathematics.

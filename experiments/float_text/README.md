@@ -136,8 +136,8 @@ evaluates the defining inequalities with exact fractions.
 
 ### Proof status by variant
 
-GNATprove FSF 16.1.0 discharged all 1,643 project checks at level 2
-(161 by flow analysis and 1,482 by provers), with zero justified or unproved
+GNATprove FSF 16.1.0 discharged all 1,649 project checks at level 2
+(161 by flow analysis and 1,488 by provers), with zero justified or unproved
 checks. The SPARK conversion routines have proofs of run-time safety and
 termination. Their functional contracts cover different parts of conversion.
 
@@ -205,13 +205,25 @@ across all possible relative binary fields. This covers subnormals,
 asymmetric powers of two and both midpoint parities. The Python checks also
 bound the adjusted exponent at the two format extremes.
 
+For the non-exact power `10^-1`, `make prove-tenth` connects the actual
+`Scale_Aligned (X, Cached (-1), S)` to exact rational arithmetic. Set
+`coqc` and `coqtop` on PATH from the same Coq installation (tested with
+8.11.2). For every operand meeting the alignment precondition and each
+shift from 0 through 63, the returned word equals
+`floor(2*X/(5*2^S)) + ceil(2*X/(5*2^S))`. The Coq arithmetic lemma covers
+every unsigned 64-bit operand. It computes two pairs of Euclidean floor
+sums per shift. The sums in each pair agree, and the summands are ordered
+pointwise, so they agree at every operand. GNATprove checks the source
+table, the word-level Coq proof and the ghost caller. Generalizing this
+result to the rest of the cache and composing it with the rounding-cell
+proof are still open.
+
 The unconditional SPARK theorem remains open. A direct attempt in
 `Select_Decimal` leaves three checks: the computed window is positive and
 nonempty, the adjusted order is in range, and the chosen word lies in the
-source magnitude's parser cell. GNATprove does not import the independently
-checked relationship between the emitted table values, the integer scaling
-code and the rational model. The native bit-cast adapter relies on the host
-ABI, and the exact model uses the GNAT runtime's word/big-integer conversions.
+source magnitude's parser cell. The independent all-row certificate is
+outside this proof. The native bit-cast adapter relies on the host ABI,
+and the exact model uses the GNAT runtime's word/big-integer conversions.
 
 In the earlier exhaustive execution check at `d4ab3cb`, Cox and Żmij matched libstdc++ for
 all 2,139,095,040 nonnegative finite binary32 encodings, and Cox parsed every
