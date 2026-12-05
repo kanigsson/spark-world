@@ -1,5 +1,6 @@
-Keep the numerical code and its model in SPARK. The only SPARK_Mode => Off
-body is Float_Text.Native, which reinterprets host floating-point bits.
+Keep the numerical code and its model in SPARK. Only the four bit casts in
+Float_Text.Native have SPARK_Mode => Off bodies. Their encoding contracts
+are trusted. Keep the native string wrappers in SPARK.
 The generated float_text-powers.adb comes from tools/powers.py. Regenerate,
 format and check all table inequalities after changing the cached representation.
 

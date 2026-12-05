@@ -28,7 +28,7 @@ procedure Host_Checks is
       Both_Signs (Infinity (P) - 1);
    end Check_Cells;
 begin
-   Start ("native bits and high string bounds");
+   Start ("native conversions and high string bounds");
    Check (To_Bits (Float'(1.0)) = 16#3F80_0000#);
    Check (To_Bits (Long_Float'(1.0)) = 16#3FF0_0000_0000_0000#);
    for P in Precision loop
@@ -43,18 +43,42 @@ begin
                   Raw : constant Bits :=
                     Mag + (if Negative then Sign_Bit (P) else 0);
                begin
-                  Check
-                    ((if P = Binary32
-                      then To_Bits (To_Float (Raw))
-                      else To_Bits (To_Long_Float (Raw)))
-                     = Raw);
+                  if P = Binary32 then
+                     declare
+                        Text : constant String := Format (To_Float (Raw));
+                        R    : constant Float_Result := Parse_Float (Text);
+                     begin
+                        Check (Text = Codec.Format (P, Raw));
+                        Check (R.Status = Ok and then To_Bits (R.Value) = Raw);
+                     end;
+                  else
+                     declare
+                        Text : constant String := Format (To_Long_Float (Raw));
+                        R    : constant Long_Float_Result :=
+                          Parse_Long_Float (Text);
+                     begin
+                        Check (Text = Codec.Format (P, Raw));
+                        Check (R.Status = Ok and then To_Bits (R.Value) = Raw);
+                     end;
+                  end if;
                end;
             end loop;
          end loop;
       end;
    end loop;
    Check (Codec.Parse (Binary32, S).Raw = To_Bits (Float'(0.1)));
+   Check (Parse_Float (S) = (Ok, Float'(0.1)));
+   Check (Parse_Long_Float (S) = (Ok, Long_Float'(0.1)));
+   Check (Format (Float'(1.25)) = "1.25");
+   Check (Format (Long_Float'(1.25)) = "1.25");
+   Check (Parse_Float ("1e39").Status = Overflow);
+   Check (Parse_Long_Float ("1e39") = (Ok, Long_Float'(1.0e39)));
+   Check (Parse_Long_Float ("1e309").Status = Overflow);
+   Check (To_Bits (Parse_Float ("-1e-999").Value) = Sign_Bit (Binary32));
+   Check (To_Bits (Parse_Long_Float ("-1e-999").Value) = Sign_Bit (Binary64));
    S := "1e+";
+   Check (Parse_Float (S).Status = Invalid);
+   Check (Parse_Long_Float (S).Status = Invalid);
    Check (Codec.Parse (Binary64, S).Status = Invalid);
    --  Exercise the exact correction with deliberately poor predictions too.
    for P in Precision loop

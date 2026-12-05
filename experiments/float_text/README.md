@@ -2,8 +2,8 @@
 
 Float_Text converts finite IEEE 754 binary32 and binary64 values to shortest
 decimal text and parses decimal text with round-to-nearest, ties-to-even. The
-SPARK interface takes unsigned encoding bits. This preserves negative zero
-and makes binary32 rounding independent of the host's Long_Float precision.
+bit-level SPARK interface takes unsigned encodings. This preserves negative
+zero and makes binary32 rounding independent of the host's Long_Float precision.
 
 ```ada
 with Float_Text;       use Float_Text;
@@ -28,8 +28,33 @@ An `Ok` result carries the finite bits. Underflow can produce signed zero.
 `Invalid` covers malformed text, including whitespace and special-value
 names. Slices with arbitrary legal String bounds are supported.
 
-`Float_Text.Native` converts between these encodings and IEEE hosts' Float
-and Long_Float. Its ordinary Ada body contains the four unchecked conversions.
+On hosts with IEEE binary32 `Float` and binary64 `Long_Float`,
+`Float_Text.Native` provides a SPARK interface for native values.
+
+```ada
+with Ada.Text_IO;
+with Float_Text;        use Float_Text;
+with Float_Text.Native; use Float_Text.Native;
+
+procedure Example is
+   R : constant Float_Result := Parse_Float ("-0.0");
+begin
+   if R.Status = Ok then
+      Ada.Text_IO.Put_Line (Format (R.Value));  --  prints -0
+   end if;
+end Example;
+```
+
+`Format` requires a valid, finite value and selects the precision from its
+argument type. For instance, `Parse_Float ("1e39")` overflows and
+`Parse_Long_Float ("1e39")` succeeds. Both parsers accept any string. Check
+the result's `Status` before reading `Value`, which exists only for `Ok`.
+Each parser returns the bit codec's status and, on success, a native value
+with exactly the encoding returned by the bit codec. A same-precision
+format/parse round trip preserves every bit, including the sign of zero.
+GNATprove checks the string wrappers using the contracts of the four ordinary
+Ada bit casts. Those casts trust the host's IEEE representation.
+
 `Float_Text.Reference` provides the same text API for comparison.
 `Float_Text.Exact` exposes its integer model and numerical contracts.
 
