@@ -65,6 +65,11 @@ instances. FSF 16.2.0 discharged all 37,552 checks on x86-64 Linux with
 zero unproved or justified checks. Set `JOBS` to control proof parallelism
 (default 8).
 
+## Maintenance
+
+This library is provided as is. There is no commitment to ongoing support,
+updates, or response times.
+
 ## License
 
 spark-sais is distributed under the [MIT License](LICENSE). The induced BWT
