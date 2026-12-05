@@ -1,3 +1,4 @@
+with Float_Text.Exact;
 --  Integer coordinates on a decimal grid. Twice is the floor of twice the
 --  ideal coefficient. Integral distinguishes an exact tie from a positive tail.
 
@@ -50,6 +51,27 @@ is
          and then not Nonempty (Coarser (Final))
          and then Nearest (Final, D.Coefficient))
    with Ghost;
+
+   use type Exact.Big.Big_Integer;
+
+   --  Restore the removed decimal places. The chosen numeral lies inside
+   --  the original rounding window, including when several places were removed.
+   procedure Lift_Choice (W : Window; D : Choice)
+   with
+     Ghost,
+     Pre  =>
+       W.Low in 1 .. W.High
+       and then W.High <= 10**18
+       and then Is_Choice (W, D),
+     Post =>
+       D.Coefficient in 1 .. 10**18 - 1
+       and then (declare
+                   X : constant Exact.Big.Valid_Big_Integer :=
+                     Exact.Words.To_Big_Integer (D.Coefficient)
+                     * Exact.Big.Big_Integer'(10)**D.Removed;
+                 begin
+                   X >= Exact.Words.To_Big_Integer (W.Low)
+                   and then X <= Exact.Words.To_Big_Integer (W.High));
 
    function Select_Coefficient (W : Window) return Choice
    with
