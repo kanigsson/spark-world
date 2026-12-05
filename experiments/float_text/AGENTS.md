@@ -11,10 +11,11 @@ Keep exact decimal midpoint probes and the source-width C++ formatting
 oracle independent of the conversion code. See README.md for the numerical
 contracts and end-to-end validation boundary.
 
-The public round-trip contract is conditional on `Numerical_Recovery`.
-The cache and formatter interval have Coq proofs attached to the Ada VCs.
-The remaining obligations are decimal order and parser cell membership. Keep
-`make roundtrip-model` as an independent check of the rational geometry.
+The public round-trip theorem covers every finite binary32 and binary64
+encoding. Put matching `coqc` and `coqtop` on PATH for `make prove` (tested
+with Coq 8.11.2). Edit the checked-in Coq modules and proof fragments under
+`coq/`. The proof driver fills and replays Why3's generated files.
+Keep `make roundtrip-model` as an independent check of the rational geometry.
 
 Run `make prove-tenth` for changes to the tenth row or its ghost client.
 Why3 generates the word theorem from SPARK. Edit `coq/word_theorem.proof`

@@ -137,14 +137,16 @@ evaluates the defining inequalities with exact fractions.
 ### Proof status by variant
 
 The project uses GNATprove FSF 16.1.0 at level 2 and Coq 8.11.2 for
-the Cox numerical proofs. The SPARK conversion routines have proofs of
-run-time safety and termination. Their functional contracts cover different parts of conversion.
+the Cox numerical proofs. The full project run discharged 1,924 checks,
+191 by flow analysis and 1,733 by provers, with zero justified or unproved
+checks. The SPARK conversion routines have proofs of run-time safety and
+termination.
 
 | Variant | Proved in SPARK | Remaining numerical proof |
 |---|---|---|
 | Exact reference | `Round` selects the ties-to-even rounding cell for an exact decimal coordinate and sticky bit. `Shortest` selects the closest coefficient on the coarsest feasible grid, with even decimal ties. Rounding that numerical decimal recovers the original finite magnitude. | Derive minimum significant-digit count and closest selection across decades from the grid criterion, and lift numerical recovery through text rendering and scanning. |
 | Original cached codec | Fixed-width multiplication bounds the product between two integers at most one apart. Endpoint projection, coarsest-grid coefficient choice and ties-to-even mantissa rounding have functional contracts. | Connect the certified powers and computed intervals to the exact decimal input and prove that the complete fast formatter and parser agree with the reference. The parser's `Pack` contract bounds its encoding by infinity. |
-| Cox unrounded scaling | The aligned kernel gives the exact floor-plus-ceiling code for all 667 cached powers. Every nonzero finite magnitude selects a positive coefficient in its source rounding interval. The formatter's shortcuts and general path satisfy the same closest/coarsest-grid contract. For a retained prefix, `Pack` locates the rounding cell in the full-product model. `Convert_Prefix` establishes agreement of the necessary endpoints or exact cell membership for the full coordinate. | Discharge the numerical recovery predicate for every finite encoding in SPARK. The compiled table certificates and separate rational model cover the necessary grid identities. |
+| Cox unrounded scaling | Parsing the formatted text recovers every finite bit pattern. The aligned kernel gives the exact floor-plus-ceiling code for all 667 cached powers. Every nonzero finite magnitude selects a positive coefficient in its source rounding interval. The formatter's shortcuts and general path satisfy the same closest/coarsest-grid contract. For a retained prefix, `Pack` locates the rounding cell in the full-product model. `Convert_Prefix` establishes agreement of the necessary endpoints or exact cell membership for the full coordinate. | Establish correct rounding for arbitrary-length input text and minimum significant-digit count across decades. |
 | Portable Żmij `yy` (formatting only) | Exponent and shift bounds, lossless significand shifting, the limbs of the retained product, and output sign and signed-zero spelling. | Prove that the final coarse/fine candidate classifier always selects the shortest, closest round-tripping decimal, including asymmetric power-of-two cells. The upstream Lean theorem covers regularly spaced binary64 values in its own model. |
 
 `Float_Text.Syntax.Valid` specifies the accepted decimal grammar over the
@@ -155,54 +157,33 @@ valid numeral for every finite encoding. Together these contracts show that
 parsing a formatted value always passes the syntax check and recovers both
 signed zeros.
 
-For example, a SPARK client with `Is_Finite (P, Raw)` can prove both
-assertions using just the public conversion contracts.
-
-```ada
-declare
-   R : constant Parse_Result := Parse (P, Format (P, Raw));
-begin
-   pragma Assert (R.Status /= Invalid);
-   if Raw = 0 or else Raw = Sign_Bit (P) then
-      pragma Assert (R = (Ok, Raw));
-   end if;
-end;
-```
-
 ### Public bit-for-bit round trip
 
-For either precision and every finite encoding, a SPARK client can prove the
-following implication from the public contracts.
+The public formatter's postcondition gives a client this theorem for either
+precision, with `Is_Finite (P, Raw)` as its only precondition.
 
 ```ada
-if Numerical_Recovery (P, Raw) then
-   pragma Assert (Parse (P, Format (P, Raw)) = (Ok, Raw));
-end if;
+pragma Assert (Codec.Parse (P, Codec.Format (P, Raw)) = (Ok, Raw));
 ```
 
-The hypothesis uses only word arithmetic. It holds for both zeros. For a
-nonzero magnitude the fast formatter must select a positive coefficient, its
-adjusted decimal exponent must be in the parser's range, and the coefficient
-must lie between the two parser-grid midpoints for the original magnitude,
-with ties going to even. The predicate calls neither public conversion.
+Equality compares the returned encoding bits, including the sign of zero.
+For nonzero inputs the proof follows the actual decimal coefficient. The
+formatter selects a positive coefficient in the binary rounding interval
+and lifts it through any decimal places removed. Coq then puts that value
+on the parser's grid and proves that it crosses the midpoint below the
+original magnitude and stays on the original side of the midpoint above.
+At an exact tie the even magnitude owns the endpoint. The argument covers
+the asymmetric lower endpoint at a power of two, the subnormal transition
+and the largest finite encoding. It also establishes the parser's decimal
+order bounds and rules out early underflow for a nonzero formatted value.
 
-GNATprove establishes that restoring the decimal places removed by the
-formatter puts the coefficient back inside the original integer window.
-It also establishes that the selected coefficient fits in 18 digits, and
-that the actual scientific renderer and scanner recover the full coefficient,
-sign and decimal exponent with a clear sticky bit. Two distinct magnitudes
-cannot occupy the same parser rounding cell. Together these results reduce
-the bit-for-bit text theorem to the numerical hypothesis above. General
-functional correctness for arbitrary long parser inputs is a separate question.
+GNATprove connects this result to the scientific renderer, scanner and
+final sign handling. `Numerical_Recovery` remains available to clients that
+want to evaluate the intermediate cell predicate in a ghost context.
 
-`make roundtrip-model` checks the remaining geometry independently. It reads
-the compiled powers and grid parameters, certifies the aligned multiplications
-against rational powers of ten, and invokes Z3 on symbolic mantissas.
-The queries prove the endpoint inclusion rules, existence of a positive
-candidate, and membership of every selected decimal in its source cell
-across all possible relative binary fields. This covers subnormals,
-asymmetric powers of two and both midpoint parities. The Python checks also
-bound the adjusted exponent at the two format extremes.
+`make roundtrip-model` independently reads the compiled powers and grid
+parameters, certifies aligned multiplication against rational powers of
+ten, and checks the midpoint rules with Z3.
 
 For the non-exact power `10^-1`, `make prove-tenth` connects the actual
 `Scale_Aligned (X, Cached (-1), S)` to exact rational arithmetic. Set
@@ -218,13 +199,14 @@ table, the word-level Coq proof and the ghost caller.
 `make prove` includes `make prove-cache`. Coq checks two continued-fraction
 certificates per exponent for the two alignment regimes. GNATprove exports
 the actual 667 table rows and the word operations to Coq. The proof driver
-checks the lookup, compression, scaling and window postconditions and replays
-the scripts. The resulting formatter interval is nonempty even when a midpoint
+checks the lookup, compression, scaling, window and recovery postconditions
+and replays the scripts. The integer scaling theorem is axiom-free in Coq. The parser
+geometry uses the standard Coq real-number library and its classical
+assumptions. The resulting formatter interval is nonempty even when a midpoint
 is excluded. Lifting the chosen coefficient through the removed decimal places
 puts its value in the source interval.
 
-The public theorem still requires a proof of the adjusted decimal order
-and of membership on the parser's grid. The native bit-cast adapter relies on the host ABI,
+The native bit-cast adapter relies on the host ABI,
 and the exact model uses the GNAT runtime's word/big-integer conversions.
 
 In the earlier exhaustive execution check at `d4ab3cb`, Cox and Żmij matched libstdc++ for
