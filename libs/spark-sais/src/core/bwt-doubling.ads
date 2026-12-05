@@ -43,6 +43,31 @@ is
        and then (for all I in Order'Range =>
                    Rows_Of'Result (I) = Factors (Order (I)));
 
+   --  An empty descriptor table represents rotations of the whole string.
+   function Expanded (S : String; Factors : Table) return Table
+   is (if Factors'Length = 0 and then S'Length > 0
+       then Rotations_Of (S)
+       else Factors)
+   with Ghost, Pre => Supported (S);
+
+   procedure Sort_Positions
+     (S : String; Factors : Table; Ties : Tie_Order; Order : out Ranks.Mapping)
+   with
+     Pre  =>
+       Supported (S)
+       and then Cycles (S, Expanded (S, Factors))
+       and then Order'First = 1
+       and then Order'Length = S'Length,
+     Post =>
+       Order'Length = S'Length
+       and then Ranks.Permutation (Order)
+       and then Well_Formed (S, Rows_Of (Expanded (S, Factors), Order))
+       and then Distinct (Rows_Of (Expanded (S, Factors), Order))
+       and then Same_Rows
+                  (Rows_Of (Expanded (S, Factors), Order),
+                   Expanded (S, Factors))
+       and then Sorted (S, Rows_Of (Expanded (S, Factors), Order), Ties);
+
    function Sorted_Positions
      (S : String; Factors : Table; Ties : Tie_Order) return Ranks.Mapping
    with

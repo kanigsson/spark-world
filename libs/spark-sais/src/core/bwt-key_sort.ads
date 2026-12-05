@@ -33,4 +33,13 @@ is
                    (for all J in K'Range =>
                       (Ordered (K, I, J)
                        = (Place'Result (I) <= Place'Result (J)))));
+
+   --  Write the input positions in stable key order.
+   procedure Scatter (K : Keys; Buckets : Positive; Result : out Mapping)
+   with
+     Pre  =>
+       Bounded (K, Buckets)
+       and then Result'First = 1
+       and then Result'Length = K'Length,
+     Post => (for all I in K'Range => Result (Place (K, Buckets) (I)) = I);
 end BWT.Key_Sort;

@@ -38,8 +38,16 @@ The GPR project is `spark_sais.gpr`. Select Ada 2022 in the client manifest.
 Inputs are one-based Ada strings and all
 256 byte values are supported. Suffix arrays require fewer than 2²⁴ input
 bytes (at most 2²⁴ − 257 with explicit boundaries). The transforms accept
-up to 2²⁴ bytes. Working arrays use stack storage, so multi-megabyte inputs
-can require a larger stack than the system default.
+up to 2²⁴ bytes.
+
+On x86-64 Linux with GNAT 16.1 and runtime contracts disabled, sorting an
+alternating-byte input at the ordinary suffix-array limit used 274 MiB peak
+process memory. At the 16 MiB transform limit the same pattern used 354 MiB
+for classical encoding and 363 MiB for bijective encoding. These measurements
+include the input and output. Peak memory varies with the data and caller.
+The sorters use the primary stack, and GNAT can also allocate returned arrays
+on its heap-backed secondary stack. Multi-megabyte inputs can need a larger
+primary stack than the usual 8 MiB Linux default.
 
 ## Build, test and prove
 
@@ -53,7 +61,7 @@ alr test
 
 The proof script obtains GNATprove FSF 16.2.0 from Alire through a separate
 verification manifest and checks the library bodies, contracts, and generic
-instances. FSF 16.2.0 discharged all 37,306 checks on x86-64 Linux with
+instances. FSF 16.2.0 discharged all 37,552 checks on x86-64 Linux with
 zero unproved or justified checks. Set `JOBS` to control proof parallelism
 (default 8).
 

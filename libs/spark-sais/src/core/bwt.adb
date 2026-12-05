@@ -126,13 +126,22 @@ is
    end Walk_Once;
 
    function Classical_Sorted (S : String) return Table is
-      Rotations : constant Rotation_Table := Initial_Rows (S);
+      Rotations : constant Rotation_Table := Rotations_Of (S)
+      with Ghost;
+      Order     : Indices (1 .. S'Length);
       pragma Assert (Doubling.Cycles (S, Rotations));
-      Rows      : constant Rotation_Table :=
-        Doubling.Sorted_Rows (S, Rotations, Earlier_First);
    begin
-      Classical_Rows_Unique (S, Rows);
-      return Rows;
+      Doubling.Sort_Positions (S, [], Earlier_First, Order);
+      return Rows : Rotation_Table (1 .. S'Length) do
+         for I in Rows'Range loop
+            Rows (I) := (1, S'Length, Order (I) - 1);
+            pragma
+              Loop_Invariant
+                (for all J in 1 .. I => Rows (J) = Rotations (Order (J)));
+         end loop;
+         pragma Assert (Rows = Doubling.Rows_Of (Rotations, Order));
+         Classical_Rows_Unique (S, Rows);
+      end return;
    end Classical_Sorted;
 
    function Bijective_Sorted (S : String) return Table is
@@ -149,45 +158,49 @@ is
           (GNATprove, Hide_Info, "Expression_Function_Body", Matrices.Closed);
       pragma
         Annotate (GNATprove, Hide_Info, "Expression_Function_Body", Sorted);
-      Rotations : constant Rotation_Table := Initial_Rows (S);
-      pragma Assert (Doubling.Cycles (S, Rotations));
-      Order     : constant Indices :=
-        Doubling.Sorted_Positions (S, Rotations, Earlier_First);
-      Rows      : constant Rotation_Table :=
-        Doubling.Rows_Of (Rotations, Order)
+      Rotations : constant Rotation_Table := Rotations_Of (S)
       with Ghost;
+      pragma Assert (Doubling.Cycles (S, Rotations));
+      Order     : Indices (1 .. S'Length);
       Result    : Classical_Result (S'Length) :=
         (Length  => S'Length,
          Last    => (others => Character'First),
          Primary => 0);
    begin
-      Classical_Rows_Unique (S, Rows);
       if S'Length = 0 then
          return Result;
       end if;
-      Classical_Shape (Rows, Rotations, S'Length);
-      Matrices.Classical_Closed (S, Rows);
-      for I in Order'Range loop
-         Result.Last (I) :=
-           BWT.Rotations.Last_Letter (S, (1, S'Length, Order (I) - 1));
-         if Order (I) = 1 then
-            Result.Primary := I;
-         end if;
-         pragma Loop_Invariant (Result.Primary <= I);
-         pragma
-           Loop_Invariant
-             (if Result.Primary > 0 then Rows (Result.Primary).Offset = 0);
-         pragma
-           Loop_Invariant
-             (for all J in 1 .. I =>
-                Result.Last (J) = Letter (S, Rows (J), S'Length - 1));
-         pragma
-           Loop_Invariant
-             ((Result.Primary > 0)
-                = (for some J in 1 .. I => Rows (J).Offset = 0));
-      end loop;
-      Matrices.Classical_Thread (S, Rows, Result.Last, Result.Primary);
-      return Result;
+      Doubling.Sort_Positions (S, [], Earlier_First, Order);
+      declare
+         Rows : constant Rotation_Table :=
+           Doubling.Rows_Of (Doubling.Expanded (S, []), Order)
+         with Ghost;
+      begin
+         Classical_Rows_Unique (S, Rows);
+         Classical_Shape (Rows, Rotations, S'Length);
+         Matrices.Classical_Closed (S, Rows);
+         for I in Order'Range loop
+            Result.Last (I) :=
+              BWT.Rotations.Last_Letter (S, (1, S'Length, Order (I) - 1));
+            if Order (I) = 1 then
+               Result.Primary := I;
+            end if;
+            pragma Loop_Invariant (Result.Primary <= I);
+            pragma
+              Loop_Invariant
+                (if Result.Primary > 0 then Rows (Result.Primary).Offset = 0);
+            pragma
+              Loop_Invariant
+                (for all J in 1 .. I =>
+                   Result.Last (J) = Letter (S, Rows (J), S'Length - 1));
+            pragma
+              Loop_Invariant
+                ((Result.Primary > 0)
+                   = (for some J in 1 .. I => Rows (J).Offset = 0));
+         end loop;
+         Matrices.Classical_Thread (S, Rows, Result.Last, Result.Primary);
+         return Result;
+      end;
    end Classical_Encode;
 
    --  A row's LF link and its letter in one word: with Max_Length = 2**24,

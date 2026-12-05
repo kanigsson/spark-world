@@ -1,5 +1,5 @@
 with BWT.Counting;
-with BWT.Doubling;
+with BWT_Induced;
 with BWT.Rotations;
 with BWT.Sorting;
 with BWT.Words;
@@ -155,38 +155,34 @@ is
    end Table_Of;
 
    function Encode (S : String) return String is
-      Factors   : constant Table := Factor_Rotations (S);
-      Order     : constant Mapping :=
-        Doubling.Sorted_Positions (S, Factors, Later_First);
-      Rows      : constant Table := Doubling.Rows_Of (Factors, Order)
-      with Ghost;
-      Canonical : constant Table := Table_Of (S)
-      with Ghost;
-      --  Gather bytes in sorted order, rather than factor descriptors.
-      Previous  : String (1 .. S'Length)
-      with Relaxed_Initialization;
-      Result    : String (1 .. S'Length) := (others => Character'First);
    begin
-      Sorting.Same_Rows_Trans (Canonical, Factor_Rotations (S), Rows);
-      Sorting.Sorted_Unique (S, Canonical, Rows, Later_First);
-      for P in Previous'Range loop
-         Previous (P) := Rotations.Last_Letter (S, Factors (P));
-         pragma
-           Loop_Invariant
-             (for all J in 1 .. P =>
-                Previous (J)'Initialized
-                and then Previous (J)
-                         = Letter (S, Factors (J), Factors (J).Length - 1));
-      end loop;
-      pragma Assert (Previous'Initialized);
-      for I in Order'Range loop
-         Result (I) := Previous (Order (I));
-         pragma
-           Loop_Invariant
-             (for all J in 1 .. I =>
-                Result (J) = Letter (S, Rows (J), Rows (J).Length - 1));
-      end loop;
-      return Result;
+      if S'Length = 0 then
+         return "";
+      end if;
+      Factorizations.Spec_Form_Converse (S, Lyndon_Factors (S));
+      Factorizations.Unique (S, Factor_Rotations (S), Lyndon_Factors (S));
+      pragma Assert (Factor_Rotations (S) = Lyndon_Factors (S));
+      pragma Assert (Same_Rows (Factor_Rotations (S), Lyndon_Factors (S)));
+      Sorting.Same_Rows_Trans
+        (Table_Of (S), Factor_Rotations (S), Lyndon_Factors (S));
+      Bijective_Rows_Unique (S, Table_Of (S));
+      --  On small blocks, doubling avoids setting up the induced queues.
+      if S'Length <= 256 then
+         declare
+            Rows   : constant Table := Bijective_Sorted (S);
+            Result : String (S'Range) := [others => Character'First];
+         begin
+            for I in S'Range loop
+               Result (I) := Rotations.Last_Letter (S, Rows (I));
+               pragma
+                 Loop_Invariant
+                   (for all J in 1 .. I =>
+                      Result (J) = Letter (S, Rows (J), Rows (J).Length - 1));
+            end loop;
+            return Result;
+         end;
+      end if;
+      return BWT_Induced.Encode (S);
    end Encode;
 
    function Decode_Order (Last : String) return Mapping is

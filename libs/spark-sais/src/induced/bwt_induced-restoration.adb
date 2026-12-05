@@ -37,10 +37,10 @@ is
    end Unique_Names;
 
    procedure Lift
-     (Text                          : Symbols;
-      Ends, D, E, Pos, Order, Names : Numbers;
-      SA                            : in out Numbers)
+     (Text : Symbols; Ends, D, E, Pos, Names : Numbers; SA : in out Numbers)
    is
+      Order         : constant Numbers := SA (1 .. D'Length)
+      with Ghost;
       Reduced_Rows  : constant BWT.Table := Factors.Rows_Of (E)
       with Ghost;
       Original_Rows : constant BWT.Table := Factors.Rows_Of (Ends)
@@ -128,7 +128,8 @@ is
       end Complete;
    begin
       for I in 1 .. M loop
-         SA (I) := Pos (Order (I));
+         SA (I) := Pos (SA (I));
+         pragma Loop_Invariant (for all J in I + 1 .. M => SA (J) = Order (J));
          pragma
            Loop_Invariant (for all J in 1 .. I => SA (J) = Pos (Order (J)));
       end loop;

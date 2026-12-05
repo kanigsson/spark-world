@@ -60,9 +60,7 @@ package BWT_Induced.Restoration with SPARK_Mode is
      Post => In_Order (Text, Rows, SA, M);
 
    procedure Lift
-     (Text                          : Symbols;
-      Ends, D, E, Pos, Order, Names : Numbers;
-      SA                            : in out Numbers)
+     (Text : Symbols; Ends, D, E, Pos, Names : Numbers; SA : in out Numbers)
    with
      Pre  =>
        Model.Supported (Text)
@@ -86,7 +84,8 @@ package BWT_Induced.Restoration with SPARK_Mode is
                     then
                       Packing.Count (Names, P) in Pos'Range
                       and then Pos (Packing.Count (Names, P)) = P))
-       and then Number_Cycles.Ordered (D, Factors.Rows_Of (E), Order)
+       and then Number_Cycles.Ordered
+                  (D, Factors.Rows_Of (E), SA (1 .. D'Length))
        and then (for all I in D'Range =>
                    (for all J in D'Range =>
                       Number_Cycles.Key_LE

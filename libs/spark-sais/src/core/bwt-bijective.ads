@@ -22,7 +22,7 @@ is
 
    --  Every factor rotation, in periodic order; rows with equal periodic
    --  words put the later start first. This is the specified table, by
-   --  selection sort; Encode builds the same one by prefix doubling.
+   --  selection sort; Encode obtains the same column by induced sorting.
    function Table_Of (S : String) return Table
    with
      Ghost,

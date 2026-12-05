@@ -114,37 +114,6 @@ is
        and then A in K1'Range
        and then B in K1'Range;
 
-   --  Result (Map (K)) := Items (K), for all K.
-   procedure Scatter (Map, Items : Mapping; Result : in out Mapping)
-   with
-     Pre  =>
-       Permutation (Map)
-       and then Items'First = 1
-       and then Items'Length = Map'Length
-       and then Result'First = 1
-       and then Result'Length = Map'Length
-       and then (for all X of Items => X in 1 .. Map'Length)
-       and then (for all I in Items'Range =>
-                   (for all J in Items'Range =>
-                      (if I /= J then Items (I) /= Items (J)))),
-     Post =>
-       Permutation (Result)
-       and then (for all K in Map'Range => Result (Map (K)) = Items (K));
-
-   procedure Scatter (Map, Items : Mapping; Result : in out Mapping) is
-      Inv : constant Mapping := Permutations.Inverse (Map)
-      with Ghost;
-   begin
-      for K in Map'Range loop
-         Result (Map (K)) := Items (K);
-         pragma
-           Loop_Invariant
-             (for all J in 1 .. K => Result (Map (J)) = Items (J));
-      end loop;
-      pragma
-        Assert (for all I in Result'Range => Result (I) = Items (Inv (I)));
-   end Scatter;
-
    --  R (SA (P)) := V (P), for all P: ranks in the order of SA, spread back
    --  to positions.
    procedure Spread (SA : Mapping; V : Keys; R : in out Keys)
@@ -338,52 +307,57 @@ is
       end;
    end Next_Free;
 
-   --  Where each element of T goes when T is sorted stably by class: the
-   --  next free place in its class's run. The run of class C starts at
-   --  C + 1, so no counting pass is needed.
-   procedure Slots
-     (SA : Mapping; V : Keys; T : Mapping; First : Keys; Dest : out Mapping)
+   --  Each shifted position moves to the next free slot of its class.
+   --  Write the position into SA and replace it in Dest with that slot.
+   --  The first keys have already been gathered, so the old rank array
+   --  can hold the class cursors until the new ranks are spread.
+   procedure Distribute
+     (SA, Dest : in out Mapping; V, First : Keys; Cur : out Keys)
    with
-     Relaxed_Initialization => Dest,
+     Relaxed_Initialization => Cur,
      Pre                    =>
        Permutation (SA)
        and then SA'Length >= 1
        and then V'First = 1
        and then V'Length = SA'Length
        and then Runs (V)
-       and then T'First = 1
-       and then T'Length = SA'Length
-       and then (for all X of T => X in SA'Range)
-       and then (for all I in T'Range =>
-                   (for all J in T'Range => (if I /= J then T (I) /= T (J))))
+       and then Dest'First = 1
+       and then Dest'Length = SA'Length
+       and then (for all X of Dest => X in SA'Range)
+       and then (for all I in Dest'Range =>
+                   (for all J in Dest'Range =>
+                      (if I /= J then Dest (I) /= Dest (J))))
        and then First'First = 1
        and then First'Length = SA'Length
-       and then (for all J in T'Range =>
+       and then (for all J in Dest'Range =>
                    (for all P in SA'Range =>
-                      (if SA (P) = T (J) then V (P) = First (J))))
-       and then Dest'First = 1
-       and then Dest'Length = SA'Length,
+                      (if SA (P) = Dest (J) then V (P) = First (J))))
+       and then Cur'First = 1
+       and then Cur'Length = SA'Length,
      Post                   =>
-       Dest'Initialized
+       Cur'Initialized
        and then Permutation (Dest)
+       and then Permutation (SA)
+       and then (for all K in Dest'Range => SA (Dest (K)) = Dest'Old (K))
        and then (for all K in Dest'Range => V (Dest (K)) = First (K))
        and then (for all J in Dest'Range =>
                    (for all K in Dest'Range =>
                       (if J < K and then First (J) = First (K)
                        then Dest (J) < Dest (K))));
 
-   procedure Slots
-     (SA : Mapping; V : Keys; T : Mapping; First : Keys; Dest : out Mapping)
+   procedure Distribute
+     (SA, Dest : in out Mapping; V, First : Keys; Cur : out Keys)
    is
-      N     : constant Positive := SA'Length;
-      --  The next free place of each class, at the class plus one.
-      Cur   : Keys (1 .. N)
-      with Relaxed_Initialization;
-      Place : Positive;
-      --  Which element took each place, or 0.
-      Owner : Keys (1 .. N) := (others => 0)
+      N      : constant Positive := SA'Length;
+      Before : constant Mapping := SA
       with Ghost;
-      Inv   : constant Mapping := Permutations.Inverse (SA)
+      T      : constant Mapping := Dest
+      with Ghost;
+      Place  : Positive;
+      --  Which element took each place, or 0.
+      Owner  : Keys (1 .. N) := (others => 0)
+      with Ghost;
+      Inv    : constant Mapping := Permutations.Inverse (Before)
       with Ghost;
    begin
       for P in 1 .. N loop
@@ -394,17 +368,19 @@ is
       end loop;
       pragma Assert (for all J in 1 .. N => First (J) = V (Inv (T (J))));
       for K in 1 .. N loop
-         Next_Free (SA, Inv, V, T, First, Cur, Owner, K);
+         Next_Free (Before, Inv, V, T, First, Cur, Owner, K);
          Place := Cur (First (K) + 1);
+         SA (Place) := Dest (K);
          Dest (K) := Place;
          Cur (First (K) + 1) := Place + 1;
          Owner (Place) := K;
          pragma Loop_Invariant (Cur'Initialized);
+         pragma Loop_Invariant (for all J in K + 1 .. N => Dest (J) = T (J));
          pragma
            Loop_Invariant
              (for all J in 1 .. K =>
-                Dest (J)'Initialized
-                and then Dest (J) in 1 .. N
+                Dest (J) in 1 .. N
+                and then SA (Dest (J)) = T (J)
                 and then V (Dest (J)) = First (J)
                 and then Owner (Dest (J)) = J
                 and then Dest (J) < Cur (First (J) + 1));
@@ -434,7 +410,13 @@ is
                    (if I < J and then First (I) = First (J)
                     then Dest (I) < Dest (J))));
       end loop;
-   end Slots;
+      declare
+         Inv_Dest : constant Mapping := Permutations.Inverse (Dest)
+         with Ghost;
+      begin
+         pragma Assert (for all P in SA'Range => SA (P) = T (Inv_Dest (P)));
+      end;
+   end Distribute;
 
    --  Numbers the classes of equal pairs along an order sorted by pairs, as
    --  runs, in place. Split tells whether some class of first keys has more
@@ -567,16 +549,16 @@ is
    end Initial_Pair;
 
    procedure Initial
-     (S       : String;
-      F       : Table;
-      R       : out Keys;
-      SA      : out Mapping;
-      V       : out Keys;
-      Classes : out Positive)
+     (S           : String;
+      Descriptors : Table;
+      R           : out Keys;
+      SA          : out Mapping;
+      V           : out Keys;
+      Classes     : out Positive)
    with
      Pre  =>
        Supported (S)
-       and then Cycles (S, F)
+       and then Cycles (S, Expanded (S, Descriptors))
        and then S'Length > 0
        and then R'First = 1
        and then R'Length = S'Length
@@ -585,7 +567,7 @@ is
        and then V'First = 1
        and then V'Length = S'Length,
      Post =>
-       Ranked (S, F, R, 1)
+       Ranked (S, Expanded (S, Descriptors), R, 1)
        and then Permutation (SA)
        and then (for all P in SA'Range => V (P) = R (SA (P)))
        and then Runs (V)
@@ -595,13 +577,15 @@ is
                  then (for all P in SA'Range => V (P) = P - 1));
 
    procedure Initial
-     (S       : String;
-      F       : Table;
-      R       : out Keys;
-      SA      : out Mapping;
-      V       : out Keys;
-      Classes : out Positive)
+     (S           : String;
+      Descriptors : Table;
+      R           : out Keys;
+      SA          : out Mapping;
+      V           : out Keys;
+      Classes     : out Positive)
    is
+      F     : constant Table := Expanded (S, Descriptors)
+      with Ghost;
       N     : constant Positive := S'Length;
       Code  : Keys (1 .. N) := (others => 0)
       with Ghost;
@@ -610,7 +594,6 @@ is
       --  R stays zero until the ranks are spread, so it serves as the
       --  constant second key of the first round.
       R := (others => 0);
-      SA := (others => 1);
       V := (others => 0);
       for I in 1 .. N loop
          Code (I) := Character'Pos (S (I));
@@ -620,14 +603,13 @@ is
       end loop;
       declare
          --  The stable order of the letters, as the decoders use it.
-         Map : constant Mapping := LF (S);
+         Map : constant Mapping := LF (S)
+         with Ghost;
          Inv : constant Mapping := Permutations.Inverse (Map)
          with Ghost;
       begin
-         for I in 1 .. N loop
-            SA (Map (I)) := I;
-            pragma Loop_Invariant (for all J in 1 .. I => SA (Map (J)) = J);
-         end loop;
+         Stable_Positions (S, SA);
+         pragma Assert (for all I in 1 .. N => SA (Map (I)) = I);
          pragma Assert (for all P in 1 .. N => SA (P) = Inv (P));
          pragma Assert (Permutation (SA));
          pragma
@@ -829,172 +811,6 @@ is
       end if;
    end Jump_Single;
 
-   --  A common shift for every position of one factor. The executable
-   --  caller reduces H once, then copies the two contiguous rank ranges.
-   procedure Jump_Factor (S : String; F : Table; P : Positive; H, D : Natural)
-   with
-     Ghost,
-     Pre  =>
-       Supported (S)
-       and then Cycles (S, F)
-       and then P in F'Range
-       and then H <= 4 * Max_Length
-       and then D = H mod F (P).Length,
-     Post =>
-       Jump (S, F, P, H)
-       = (if P + D < F (P).First + F (P).Length
-          then P + D
-          else P + D - F (P).Length);
-
-   procedure Jump_Factor (S : String; F : Table; P : Positive; H, D : Natural)
-   is
-      L : constant Positive := F (P).Length;
-      A : constant Positive := F (P).First;
-      Q : constant Natural := H / L;
-   begin
-      pragma Assert (F (P).Offset = P - A);
-      pragma Assert (H = Q * L + D);
-      if P + D < A + L then
-         pragma Assert (P - A + H = (P - A + D) + Q * L);
-         pragma Assert ((P - A + H) mod L = P - A + D);
-      else
-         pragma Assert (P - A + H = (P - A + D - L) + (Q + 1) * L);
-         pragma Assert ((P - A + H) mod L = P - A + D - L);
-      end if;
-   end Jump_Factor;
-
-   procedure Next_Factor (S : String; F : Table; Last : Positive)
-   with
-     Ghost,
-     Pre  =>
-       Supported (S)
-       and then Cycles (S, F)
-       and then Last in 1 .. S'Length - 1
-       and then F (Last).First + F (Last).Length - 1 = Last,
-     Post => F (Last + 1).First = Last + 1;
-
-   procedure Next_Factor (S : String; F : Table; Last : Positive) is
-   begin
-      if F (Last + 1).First <= Last then
-         pragma
-           Assert
-             (F (Last)
-                = (F (Last + 1).First,
-                   F (Last + 1).Length,
-                   Last - F (Last + 1).First));
-         pragma Assert (False);
-      end if;
-   end Next_Factor;
-
-   --  Second (K) := R (Jump (K, H)), for all K. A single factor needs no
-   --  table: the ranks H letters on are the ranks rotated, two block copies.
-   procedure Second_Keys
-     (S      : String;
-      F      : Table;
-      Single : Boolean;
-      R      : Keys;
-      H      : Positive;
-      Second : out Keys)
-   with
-     Relaxed_Initialization => Second,
-     Pre                    =>
-       Supported (S)
-       and then Cycles (S, F)
-       and then S'Length > 0
-       and then H <= 2 * Max_Length
-       and then (if Single
-                 then
-                   (for all P in 1 .. S'Length =>
-                      F (P).First = 1 and then F (P).Length = S'Length))
-       and then R'First = 1
-       and then R'Length = S'Length
-       and then Second'First = 1
-       and then Second'Length = S'Length,
-     Post                   =>
-       Second'Initialized
-       and then (for all K in 1 .. S'Length =>
-                   Second (K) = R (Jump (S, F, K, H)));
-
-   procedure Second_Keys
-     (S      : String;
-      F      : Table;
-      Single : Boolean;
-      R      : Keys;
-      H      : Positive;
-      Second : out Keys)
-   is
-      N : constant Positive := S'Length;
-   begin
-      if Single then
-         declare
-            D : constant Natural := Reduce (H, N);
-         begin
-            for K in 1 .. N - D loop
-               Jump_Single (S, F, K, H);
-               Second (K) := R (K + D);
-               pragma
-                 Loop_Invariant
-                   (for all J in 1 .. K =>
-                      Second (J)'Initialized
-                      and then Second (J) = R (Jump (S, F, J, H)));
-            end loop;
-            for K in N - D + 1 .. N loop
-               Jump_Single (S, F, K, H);
-               Second (K) := R (K + D - N);
-               pragma
-                 Loop_Invariant
-                   (for all J in 1 .. K =>
-                      Second (J)'Initialized
-                      and then Second (J) = R (Jump (S, F, J, H)));
-            end loop;
-         end;
-      else
-         declare
-            First : Positive := 1;
-         begin
-            while First <= N loop
-               pragma Loop_Invariant (First <= N + 1);
-               pragma
-                 Loop_Invariant (if First <= N then F (First).First = First);
-               pragma
-                 Loop_Invariant
-                   (for all J in 1 .. First - 1 =>
-                      Second (J)'Initialized
-                      and then Second (J) = R (Jump (S, F, J, H)));
-               pragma Loop_Variant (Increases => First);
-               declare
-                  L    : constant Positive := F (First).Length;
-                  Last : constant Positive := First + L - 1;
-                  D    : constant Natural := Reduce (H, L);
-               begin
-                  for K in First .. Last - D loop
-                     Jump_Factor (S, F, K, H, D);
-                     Second (K) := R (K + D);
-                     pragma
-                       Loop_Invariant
-                         (for all J in First .. K =>
-                            Second (J)'Initialized
-                            and then Second (J) = R (Jump (S, F, J, H)));
-                  end loop;
-                  for K in Last - D + 1 .. Last loop
-                     Jump_Factor (S, F, K, H, D);
-                     Second (K) := R (K + D - L);
-                     pragma
-                       Loop_Invariant
-                         (for all J in First .. K =>
-                            Second (J)'Initialized
-                            and then Second (J) = R (Jump (S, F, J, H)));
-                  end loop;
-                  if Last < N then
-                     Next_Factor (S, F, Last);
-                  end if;
-                  First := Last + 1;
-               end;
-            end loop;
-         end;
-      end if;
-   end Second_Keys;
-
    --  Ranks spread from SA compare as the ranks along SA do.
    procedure Spread_Order (R, V, Mid, Along : Keys; Inv : Mapping)
    with
@@ -1027,30 +843,29 @@ is
    --  elements go, so the round needs no counting pass. Each loop does one
    --  kind of random access, so that the processor can overlap its misses.
    procedure Double
-     (S       : String;
-      F       : Table;
-      Start   : Mapping;
-      Single  : Boolean;
-      R       : in out Keys;
-      SA      : in out Mapping;
-      V       : in out Keys;
-      H       : Positive;
-      Classes : out Positive;
-      Split   : out Boolean)
+     (S           : String;
+      Descriptors : Table;
+      Single      : Boolean;
+      R           : in out Keys;
+      SA          : in out Mapping;
+      V           : in out Keys;
+      H           : Positive;
+      Classes     : out Positive;
+      Split       : out Boolean)
    with
      Pre  =>
        Supported (S)
-       and then Cycles (S, F)
+       and then Cycles (S, Expanded (S, Descriptors))
        and then S'Length > 0
        and then H <= 2 * Max_Length
-       and then Start'First = 1
-       and then Start'Length = S'Length
-       and then (for all P in 1 .. S'Length => Start (P) = F (P).First)
+       and then (Single or else Descriptors'Length > 0)
        and then (if Single
                  then
                    (for all P in 1 .. S'Length =>
-                      F (P).First = 1 and then F (P).Length = S'Length))
-       and then Ranked (S, F, R, H)
+                      Expanded (S, Descriptors) (P).First = 1
+                      and then Expanded (S, Descriptors) (P).Length
+                               = S'Length))
+       and then Ranked (S, Expanded (S, Descriptors), R, H)
        and then SA'First = 1
        and then SA'Length = S'Length
        and then Permutation (SA)
@@ -1059,7 +874,7 @@ is
        and then (for all P in 1 .. S'Length => V (P) = R (SA (P)))
        and then Runs (V),
      Post =>
-       Ranked (S, F, R, 2 * H)
+       Ranked (S, Expanded (S, Descriptors), R, 2 * H)
        and then Permutation (SA)
        and then (for all P in 1 .. S'Length => V (P) = R (SA (P)))
        and then Runs (V)
@@ -1067,37 +882,33 @@ is
        and then (if Classes = S'Length then Distinct_Keys (R))
        and then (if Classes = S'Length
                  then (for all P in 1 .. S'Length => V (P) = P - 1))
-       and then (if not Split then Closed (S, F, H));
+       and then (if not Split then Closed (S, Expanded (S, Descriptors), H));
 
    procedure Double
-     (S       : String;
-      F       : Table;
-      Start   : Mapping;
-      Single  : Boolean;
-      R       : in out Keys;
-      SA      : in out Mapping;
-      V       : in out Keys;
-      H       : Positive;
-      Classes : out Positive;
-      Split   : out Boolean)
+     (S           : String;
+      Descriptors : Table;
+      Single      : Boolean;
+      R           : in out Keys;
+      SA          : in out Mapping;
+      V           : in out Keys;
+      H           : Positive;
+      Classes     : out Positive;
+      Split       : out Boolean)
    is
+      F      : constant Table := Expanded (S, Descriptors)
+      with Ghost;
       N      : constant Positive := S'Length;
       --  The previous order, each position moved H letters back: sorted by
       --  the rank H letters on, which is the second key of a pair.
-      T      : Mapping (1 .. N)
+      Shift  : Mapping (1 .. N)
       with Relaxed_Initialization;
-      --  The first key, in the order of T.
-      First  : Keys (1 .. N)
+      --  First keys in shifted order, then second keys in the new order.
+      Work   : Keys (1 .. N)
       with Relaxed_Initialization;
       --  The second key, by position.
-      Second : Keys (1 .. N)
-      with Relaxed_Initialization;
-      --  The second key, in the new order.
-      Along  : Keys (1 .. N)
-      with Relaxed_Initialization;
-      --  Where each element of T goes.
-      Dest   : Mapping (1 .. N)
-      with Relaxed_Initialization;
+      Second : constant Keys (1 .. N) :=
+        [for P in 1 .. N => R (Jump (S, F, P, H))]
+      with Ghost;
       Old_R  : constant Keys := R
       with Ghost;
    begin
@@ -1108,90 +919,112 @@ is
          begin
             for K in 1 .. N loop
                Back_Single (S, F, SA (K), H);
-               T (K) := (if SA (K) > D then SA (K) - D else SA (K) - D + N);
+               Shift (K) :=
+                 (if SA (K) > D then SA (K) - D else SA (K) - D + N);
                pragma
                  Loop_Invariant
                    (for all J in 1 .. K =>
-                      T (J)'Initialized
-                      and then T (J) = Back (S, F, SA (J), H));
+                      Shift (J)'Initialized
+                      and then Shift (J) = Back (S, F, SA (J), H));
             end loop;
          end;
       else
          for K in 1 .. N loop
-            if SA (K) - Start (SA (K)) >= H then
+            if SA (K) - Descriptors (SA (K)).First >= H then
                Back_Inside (S, F, SA (K), H);
-               T (K) := SA (K) - H;
+               Shift (K) := SA (K) - H;
             else
-               T (K) := Back (S, F, SA (K), H);
+               Shift (K) := Back (S, Descriptors, SA (K), H);
             end if;
             pragma
               Loop_Invariant
                 (for all J in 1 .. K =>
-                   T (J)'Initialized and then T (J) = Back (S, F, SA (J), H));
+                   Shift (J)'Initialized
+                   and then Shift (J) = Back (S, F, SA (J), H));
          end loop;
       end if;
-      pragma Assert (T'Initialized);
-      pragma Assert (for all K in 1 .. N => Jump (S, F, T (K), H) = SA (K));
+      pragma Assert (Shift'Initialized);
+      pragma
+        Assert (for all K in 1 .. N => Jump (S, F, Shift (K), H) = SA (K));
       pragma
         Assert
           (for all I in 1 .. N =>
-             (for all J in 1 .. N => (if I /= J then T (I) /= T (J))));
-      Gather (R, T, First);
-      Second_Keys (S, F, Single, R, H, Second);
-      pragma Assert (Second'Initialized);
-      pragma Assert (for all K in 1 .. N => Second (T (K)) = V (K));
-      Slots (SA, V, T, First, Dest);
-      Scatter (Dest, T, SA);
+             (for all J in 1 .. N => (if I /= J then Shift (I) /= Shift (J))));
+      Gather (R, Shift, Work);
+      pragma Assert (for all K in 1 .. N => Second (Shift (K)) = V (K));
       declare
-         Inv_Dest : constant Mapping := Permutations.Inverse (Dest)
+         Shifted : constant Mapping := Shift
          with Ghost;
       begin
-         pragma Assert (for all P in 1 .. N => SA (P) = T (Inv_Dest (P)));
-         pragma Assert (for all P in 1 .. N => V (P) = R (SA (P)));
-         pragma
-           Assert (for all P in 1 .. N => Second (SA (P)) = V (Inv_Dest (P)));
-         pragma
-           Assert
-             (for all P in 1 .. N =>
-                (for all Q in P .. N =>
-                   (if V (P) = V (Q) then Inv_Dest (P) <= Inv_Dest (Q))));
-         pragma
-           Assert
-             (for all P in 1 .. N =>
-                (for all Q in P .. N =>
-                   V (P) <= V (Q)
-                   and then (if V (P) = V (Q)
-                             then V (Inv_Dest (P)) <= V (Inv_Dest (Q)))));
-         pragma
-           Assert
-             (for all P in 1 .. N =>
-                (for all Q in P .. N => Pair_LE (R, Second, SA (P), SA (Q))));
+         Distribute (SA, Shift, V, Work, R);
+         declare
+            Inv_Dest : constant Mapping := Permutations.Inverse (Shift)
+            with Ghost;
+         begin
+            pragma
+              Assert (for all P in 1 .. N => SA (P) = Shifted (Inv_Dest (P)));
+            pragma Assert (for all P in 1 .. N => V (P) = Old_R (SA (P)));
+            pragma
+              Assert
+                (for all P in 1 .. N => Second (SA (P)) = V (Inv_Dest (P)));
+            pragma
+              Assert
+                (for all P in 1 .. N =>
+                   (for all Q in P .. N =>
+                      (if V (P) = V (Q) then Inv_Dest (P) <= Inv_Dest (Q))));
+            pragma
+              Assert
+                (for all P in 1 .. N =>
+                   (for all Q in P .. N =>
+                      V (P) <= V (Q)
+                      and then (if V (P) = V (Q)
+                                then V (Inv_Dest (P)) <= V (Inv_Dest (Q)))));
+            pragma
+              Assert
+                (for all P in 1 .. N =>
+                   (for all Q in P .. N =>
+                      Pair_LE (Old_R, Second, SA (P), SA (Q))));
+         end;
       end;
-      Gather (Second, SA, Along);
+      for K in Shift'Range loop
+         Work (Shift (K)) := V (K);
+         pragma
+           Loop_Invariant
+             (for all J in 1 .. K =>
+                Work (Shift (J))'Initialized
+                and then Work (Shift (J)) = V (J));
+      end loop;
+      declare
+         Inv : constant Mapping := Permutations.Inverse (Shift)
+         with Ghost;
+      begin
+         pragma Assert (for all P in SA'Range => Shift (Inv (P)) = P);
+         pragma Assert (for all P in SA'Range => Work (P) = Second (SA (P)));
+      end;
       pragma
         Assert
           (for all P in 1 .. N =>
-             (for all Q in P .. N => Pair_LE (V, Along, P, Q)));
+             (for all Q in P .. N => Pair_LE (V, Work, P, Q)));
       declare
          Mid : constant Keys := V
          with Ghost;
          Inv : constant Mapping := Permutations.Inverse (SA)
          with Ghost;
       begin
-         Dense_Runs (V, Along, Classes, Split);
+         Dense_Runs (V, Work, Classes, Split);
          Spread (SA, V, R);
          pragma
            Assert
              (for all A in 1 .. N =>
                 R (A) = V (Inv (A))
                 and then Mid (Inv (A)) = Old_R (A)
-                and then Along (Inv (A)) = Second (A));
-         Spread_Order (R, V, Mid, Along, Inv);
+                and then Work (Inv (A)) = Second (A));
+         Spread_Order (R, V, Mid, Work, Inv);
          pragma
            Assert
              (for all A in 1 .. N =>
                 (for all B in 1 .. N =>
-                   Pair_LE (Mid, Along, Inv (A), Inv (B))
+                   Pair_LE (Mid, Work, Inv (A), Inv (B))
                    = Pair_LE (Old_R, Second, A, B)));
          pragma
            Assert
@@ -3072,46 +2905,73 @@ is
      Post => Tie_Position'Result <= N;
 
    --  The table read off final ranks, equal ranks in tie order.
-   procedure Lay_Out
-     (S : String; F : Table; R : Keys; Ties : Tie_Order; Order : out Mapping)
+   procedure Lay_Out_Keys
+     (S           : String;
+      Descriptors : Table;
+      R, Key      : Keys;
+      Ties        : Tie_Order;
+      Order       : out Mapping)
    with
      Pre  =>
        Supported (S)
-       and then Cycles (S, F)
+       and then Cycles (S, Expanded (S, Descriptors))
        and then S'Length > 0
-       and then Ranked (S, F, R, 2 * S'Length)
+       and then Ranked (S, Expanded (S, Descriptors), R, 2 * S'Length)
+       and then Key'First = 1
+       and then Key'Length = S'Length
+       and then (for all I in Key'Range =>
+                   Key (I) = R (Tie_Position (S'Length, I, Ties)))
        and then Order'First = 1
        and then Order'Length = S'Length,
      Post =>
        Permutation (Order)
-       and then Well_Formed (S, Rows_Of (F, Order))
-       and then Distinct (Rows_Of (F, Order))
-       and then Same_Rows (Rows_Of (F, Order), F)
-       and then Sorted (S, Rows_Of (F, Order), Ties);
+       and then Well_Formed (S, Rows_Of (Expanded (S, Descriptors), Order))
+       and then Distinct (Rows_Of (Expanded (S, Descriptors), Order))
+       and then Same_Rows
+                  (Rows_Of (Expanded (S, Descriptors), Order),
+                   Expanded (S, Descriptors))
+       and then Sorted (S, Rows_Of (Expanded (S, Descriptors), Order), Ties);
 
-   procedure Lay_Out
-     (S : String; F : Table; R : Keys; Ties : Tie_Order; Order : out Mapping)
+   procedure Lay_Out_Keys
+     (S           : String;
+      Descriptors : Table;
+      R, Key      : Keys;
+      Ties        : Tie_Order;
+      Order       : out Mapping)
    is
+      F    : constant Table := Expanded (S, Descriptors)
+      with Ghost;
       Rows : Table (Order'Range)
       with Ghost;
       N    : constant Positive := S'Length;
-      Key  : Keys (1 .. N) := (others => 0);
+      Map  : constant Mapping := Place (Key, N)
+      with Ghost;
+      Inv  : constant Mapping := Permutations.Inverse (Map)
+      with Ghost;
    begin
-      for K in 1 .. N loop
-         Key (K) := R (Tie_Position (N, K, Ties));
-         pragma
-           Loop_Invariant
-             (for all J in 1 .. K => Key (J) = R (Tie_Position (N, J, Ties)));
-      end loop;
+      BWT.Key_Sort.Scatter (Key, N, Order);
       declare
-         Map : constant Mapping := Place (Key, N);
-         Inv : constant Mapping := Permutations.Inverse (Map)
-         with Ghost;
+         procedure Inverse_Order with Ghost is
+         begin
+            for I in Order'Range loop
+               pragma Assert (Map (Inv (I)) = I);
+               pragma Assert (Order (Map (Inv (I))) = Inv (I));
+               pragma
+                 Loop_Invariant (for all J in 1 .. I => Order (J) = Inv (J));
+            end loop;
+         end Inverse_Order;
       begin
+         Inverse_Order;
          Rows := (others => (1, 1, 0));
-         Order := (others => 1);
+         for I in Order'Range loop
+            pragma Loop_Invariant (for all J in I .. N => Order (J) = Inv (J));
+            pragma
+              Loop_Invariant
+                (for all J in 1 .. I - 1 =>
+                   Order (J) = Tie_Position (N, Inv (J), Ties));
+            Order (I) := Tie_Position (N, Order (I), Ties);
+         end loop;
          for K in 1 .. N loop
-            Order (Map (K)) := Tie_Position (N, K, Ties);
             Rows (Map (K)) := F (Tie_Position (N, K, Ties));
             pragma
               Loop_Invariant
@@ -3159,6 +3019,49 @@ is
          pragma Assert (Permutation (Order));
          pragma Assert (Rows_Of (F, Order) = Rows);
       end;
+   end Lay_Out_Keys;
+
+   procedure Lay_Out
+     (S           : String;
+      Descriptors : Table;
+      R           : Keys;
+      Ties        : Tie_Order;
+      Order       : out Mapping)
+   with
+     Pre  =>
+       Supported (S)
+       and then Cycles (S, Expanded (S, Descriptors))
+       and then S'Length > 0
+       and then Ranked (S, Expanded (S, Descriptors), R, 2 * S'Length)
+       and then Order'First = 1
+       and then Order'Length = S'Length,
+     Post =>
+       Permutation (Order)
+       and then Well_Formed (S, Rows_Of (Expanded (S, Descriptors), Order))
+       and then Distinct (Rows_Of (Expanded (S, Descriptors), Order))
+       and then Same_Rows
+                  (Rows_Of (Expanded (S, Descriptors), Order),
+                   Expanded (S, Descriptors))
+       and then Sorted (S, Rows_Of (Expanded (S, Descriptors), Order), Ties);
+
+   procedure Lay_Out
+     (S           : String;
+      Descriptors : Table;
+      R           : Keys;
+      Ties        : Tie_Order;
+      Order       : out Mapping)
+   is
+      N : constant Positive := S'Length;
+   begin
+      if Ties = Earlier_First then
+         Lay_Out_Keys (S, Descriptors, R, R, Ties, Order);
+      else
+         declare
+            Reversed : constant Keys := [for K in 1 .. N => R (N - K + 1)];
+         begin
+            Lay_Out_Keys (S, Descriptors, R, Reversed, Ties, Order);
+         end;
+      end if;
    end Lay_Out;
 
    --  When no two ranks are equal, SA lists the rows in order, whatever the
@@ -3253,69 +3156,71 @@ is
    --  switch to sorting only the classes with several rows once at most a
    --  quarter of the rows are unsettled.
    procedure Rank_All
-     (S       : String;
-      Factors : Table;
-      Start   : Mapping;
-      Single  : Boolean;
-      Longest : Positive;
-      R       : out Keys;
-      SA      : out Mapping;
-      Settled : out Boolean)
+     (S           : String;
+      Descriptors : Table;
+      Single      : Boolean;
+      Longest     : Positive;
+      R           : out Keys;
+      SA          : out Mapping;
+      Settled     : out Boolean)
    with
      Pre  =>
        Supported (S)
-       and then Cycles (S, Factors)
+       and then Cycles (S, Expanded (S, Descriptors))
        and then S'Length > 0
        and then Longest <= S'Length
-       and then (for all P in 1 .. S'Length => Factors (P).Length <= Longest)
-       and then Start'First = 1
-       and then Start'Length = S'Length
-       and then (for all P in 1 .. S'Length => Start (P) = Factors (P).First)
+       and then (for all P in 1 .. S'Length =>
+                   Expanded (S, Descriptors) (P).Length <= Longest)
+       and then (Single or else Descriptors'Length > 0)
        and then (if Single
                  then
                    (for all P in 1 .. S'Length =>
-                      Factors (P).First = 1
-                      and then Factors (P).Length = S'Length))
+                      Expanded (S, Descriptors) (P).First = 1
+                      and then Expanded (S, Descriptors) (P).Length
+                               = S'Length))
        and then R'First = 1
        and then R'Length = S'Length
        and then SA'First = 1
        and then SA'Length = S'Length,
      Post =>
-       Ranked (S, Factors, R, 2 * S'Length)
+       Ranked (S, Expanded (S, Descriptors), R, 2 * S'Length)
        and then Permutation (SA)
        and then (if Settled
                  then (for all P in 1 .. S'Length => R (SA (P)) = P - 1));
 
    procedure Rank_All
-     (S       : String;
-      Factors : Table;
-      Start   : Mapping;
-      Single  : Boolean;
-      Longest : Positive;
-      R       : out Keys;
-      SA      : out Mapping;
-      Settled : out Boolean)
+     (S           : String;
+      Descriptors : Table;
+      Single      : Boolean;
+      Longest     : Positive;
+      R           : out Keys;
+      SA          : out Mapping;
+      Settled     : out Boolean)
    is
-      N       : constant Positive := S'Length;
+      Factors       : constant Table := Expanded (S, Descriptors)
+      with Ghost;
+      N             : constant Positive := S'Length;
       --  The ranks in the order of SA.
-      V       : Keys (1 .. N);
-      Classes : Positive;
-      --  The second keys of the groups, in sparse rounds.
-      Along   : Keys (1 .. N) := (others => 0);
+      V             : Keys (1 .. N);
+      Classes       : Positive;
+      --  The implicit classical table uses dense rounds throughout.
+      Sparse_Length : constant Natural :=
+        (if Descriptors'Length = 0 then 0 else N);
+      Along         : Keys (1 .. Sparse_Length) := (others => 0);
       --  Stretches of rows alone in their class, in sparse rounds.
-      Skip    : Mapping (1 .. N) := (others => 1);
+      Skip          : Mapping (1 .. Sparse_Length) := (others => 1);
       --  Few enough rows are unsettled to sort only their classes.
-      Sparse  : Boolean;
-      H       : Positive := 1;
-      Split   : Boolean := True;
+      Sparse        : Boolean;
+      H             : Positive := 1;
+      Split         : Boolean := True;
       --  The horizon of the last round, at which Closed holds once a round
       --  splits nothing.
-      Last_H  : Positive := 1
+      Last_H        : Positive := 1
       with Ghost;
    begin
-      Initial (S, Factors, R, SA, V, Classes);
+      Initial (S, Descriptors, R, SA, V, Classes);
       Settled := Classes = N;
-      Sparse := N - Classes <= N / 4;
+      Sparse := Descriptors'Length > 0 and then N - Classes <= N / 4;
       if Sparse then
          for P in 1 .. N loop
             Skip (P) := P;
@@ -3334,17 +3239,28 @@ is
            Loop_Invariant
              (if Settled then (for all P in 1 .. N => V (P) = P - 1));
          pragma Loop_Invariant (if Settled then Distinct_Keys (R));
+         pragma Loop_Invariant (if Sparse then Descriptors'Length > 0);
          pragma Loop_Invariant (if Sparse then Skips (V, Skip));
          pragma Loop_Variant (Increases => H);
          --  Fewer than N - Classes classes hold several rows, and those
          --  hold fewer than twice as many rows, so at most half of them.
          if Sparse then
             Sparse_Double
-              (S, Factors, Single, R, SA, V, Skip, Along, H, Settled, Split);
+              (S,
+               Descriptors,
+               Single,
+               R,
+               SA,
+               V,
+               Skip,
+               Along,
+               H,
+               Settled,
+               Split);
          else
-            Double (S, Factors, Start, Single, R, SA, V, H, Classes, Split);
+            Double (S, Descriptors, Single, R, SA, V, H, Classes, Split);
             Settled := Classes = N;
-            Sparse := N - Classes <= N / 4;
+            Sparse := Descriptors'Length > 0 and then N - Classes <= N / 4;
             if Sparse then
                for P in 1 .. N loop
                   Skip (P) := P;
@@ -3382,27 +3298,52 @@ is
       return Rows;
    end Rows_Of;
 
-   function Sorted_Positions
-     (S : String; Factors : Table; Ties : Tie_Order) return Mapping
+   procedure Empty_Order
+     (S : String; F : Table; Ties : Tie_Order; Order : Mapping)
+   with
+     Ghost,
+     Pre  =>
+       Supported (S)
+       and then S'Length = 0
+       and then F'First = 1
+       and then F'Length = 0
+       and then Order'First = 1
+       and then Order'Length = 0,
+     Post =>
+       Permutation (Order)
+       and then Well_Formed (S, Rows_Of (F, Order))
+       and then Distinct (Rows_Of (F, Order))
+       and then Same_Rows (Rows_Of (F, Order), F)
+       and then Sorted (S, Rows_Of (F, Order), Ties);
+   procedure Empty_Order
+     (S : String; F : Table; Ties : Tie_Order; Order : Mapping)
    is
+      Rows : constant Table := Rows_Of (F, Order);
+   begin
+      pragma Assert (Rows'First = 1 and then Rows'Last = F'Last);
+      pragma Assert (Well_Formed (S, Rows));
+      pragma Assert (Distinct (Rows) and then Same_Rows (Rows, F));
+      pragma Assert (Sorted (S, Rows, Ties));
+   end Empty_Order;
+
+   procedure Sort_Positions
+     (S : String; Factors : Table; Ties : Tie_Order; Order : out Mapping)
+   is
+      Model : constant Table := Expanded (S, Factors)
+      with Ghost;
       N     : constant Natural := S'Length;
-      Order : Mapping (1 .. N);
    begin
       if N = 0 then
-         declare
-            Empty : constant Mapping (1 .. 0) := (others => 1);
-         begin
-            pragma Assert (Rows_Of (Factors, Empty) = Factors);
-            return Empty;
-         end;
+         Order := [others => 1];
+         Empty_Order (S, Model, Ties, Order);
+         return;
       end if;
       declare
          R       : Keys (1 .. N);
-         --  Where the factor of each position starts.
-         Start   : Mapping (1 .. N) := (others => 1);
          --  One factor, as in the classical table: positions move back
          --  without reading the factor table.
-         Single  : constant Boolean := Factors (1).Length = N;
+         Single  : constant Boolean :=
+           Factors'Length = 0 or else Factors (1).Length = N;
          --  All ranks differ.
          Settled : Boolean;
          Longest : Positive := 1;
@@ -3411,31 +3352,37 @@ is
             pragma
               Assert
                 (for all P in 1 .. N =>
-                   Factors (P).First = 1 and then Factors (P).Length = N);
+                   Model (P).First = 1 and then Model (P).Length = N);
             Longest := N;
          else
             for P in 1 .. N loop
                Longest := Positive'Max (Longest, Factors (P).Length);
-               Start (P) := Factors (P).First;
                pragma Loop_Invariant (Longest <= N);
                pragma
                  Loop_Invariant
-                   (for all Q in 1 .. P =>
-                      Factors (Q).Length <= Longest
-                      and then Start (Q) = Factors (Q).First);
+                   (for all Q in 1 .. P => Factors (Q).Length <= Longest);
             end loop;
          end if;
-         pragma Assert (for all P in 1 .. N => Factors (P).Length <= Longest);
-         pragma Assert (for all P in 1 .. N => Start (P) = Factors (P).First);
-         Rank_All (S, Factors, Start, Single, Longest, R, Order, Settled);
+         pragma Assert (for all P in 1 .. N => Model (P).Length <= Longest);
+         Rank_All (S, Factors, Single, Longest, R, Order, Settled);
          if Settled then
-            Read_Off (S, Factors, Single, R, Order, Ties);
+            Read_Off (S, Model, Single, R, Order, Ties);
+            pragma Assert (Well_Formed (S, Rows_Of (Model, Order)));
          else
             Lay_Out (S, Factors, R, Ties, Order);
+            pragma Assert (Well_Formed (S, Rows_Of (Model, Order)));
          end if;
       end;
-      return Order;
+   end Sort_Positions;
+
+   function Sorted_Positions
+     (S : String; Factors : Table; Ties : Tie_Order) return Mapping is
+   begin
+      return Order : Mapping (1 .. S'Length) do
+         Sort_Positions (S, Factors, Ties, Order);
+      end return;
    end Sorted_Positions;
+
    function Sorted_Rows
      (S : String; Factors : Table; Ties : Tie_Order) return Table
    is

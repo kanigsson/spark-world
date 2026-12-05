@@ -1,3 +1,4 @@
+with BWT_Induced.Suffixes.Fast.Collections;
 with BWT_Induced.Suffixes.Fast.Names.Indexing;
 with BWT_Induced.Suffixes.Fast.Finite;
 with BWT_Induced.Suffixes.Fast.Naming;
@@ -270,17 +271,19 @@ is
             Left_Total, Right_Total, Group : Natural := 0;
             Right_Base                     : Natural;
 
-            procedure Rank_Landmarks (Ordered : in out Slots; Temp : out Slots)
+            --  Once the landmark prefix has been copied out, the suffix
+            --  array can hold the half-position index and recursive order.
+            subtype Half_Index is Slots (1 .. N / 2);
+            procedure Rank_Landmarks
+              (Ordered : in out Slots; Index : out Half_Index)
             with
               Always_Terminates,
-              Relaxed_Initialization => Temp,
+              Relaxed_Initialization => Index,
               Pre                    =>
                 Admissible (T, K)
                 and then Landmarks (Keys (T), Pos)
                 and then Pos'Length > 0
                 and then Pos'Length <= N / 2
-                and then Temp'First = 1
-                and then Temp'Last = Pos'Last
                 and then Naming.Signed_List
                            (Keys (T), Pos, W.Seeds.Rows, Ordered),
               Post                   =>
@@ -317,8 +320,6 @@ is
                with Ghost;
                Rows    : constant Positions := W.Seeds.Rows
                with Ghost;
-               Index   : Slots (1 .. N / 2)
-               with Relaxed_Initialization;
                Classes : Natural;
             begin
                Names.Landmark_Spacing (Text, Pos);
@@ -357,7 +358,12 @@ is
                         Ordered,
                         False);
                      Sort_And_Map
-                       (Reduced, Classes, Pos, N / 2, Temp, Ordered);
+                       (Reduced,
+                        Classes,
+                        Pos,
+                        N / 2,
+                        Index (Pos'Range),
+                        Ordered);
                      Landmark_Order.From_Names
                        (Text, Number_Data.Keys (Reduced), Pos, Ordered);
                   end;
@@ -730,24 +736,22 @@ is
             Group := 0;
             Init.Start_Reverse (Keys (T), First, K, W, SA);
             Init.Initial_Tables (Keys (T), First, W, End_At, Stamp, False, K);
+            for R in reverse 0 .. Right_Total loop
+               pragma Loop_Invariant (QM.Ready (W, SA, False, R));
+               pragma
+                 Loop_Invariant
+                   (QM.Tables (Keys (T), First, W, End_At, Stamp, False, R));
+               pragma
+                 Loop_Invariant
+                   (Group = QM.Clock (Keys (T), First, W, False, R + 1));
+               exit when R = 0;
+               Scan_Row (False, R, Right_Base, End_At);
+            end loop;
+            Init.Named (Keys (T), Pos, W, SA);
             declare
-               Ordered : Slots (Pos'Range);
+               Ordered : Slots (Pos'Range) := SA (1 .. M);
             begin
-               for R in reverse 0 .. Right_Total loop
-                  pragma Loop_Invariant (QM.Ready (W, SA, False, R));
-                  pragma
-                    Loop_Invariant
-                      (QM.Tables
-                         (Keys (T), First, W, End_At, Stamp, False, R));
-                  pragma
-                    Loop_Invariant
-                      (Group = QM.Clock (Keys (T), First, W, False, R + 1));
-                  exit when R = 0;
-                  Scan_Row (False, R, Right_Base, End_At);
-               end loop;
-               Init.Named (Keys (T), Pos, W, SA);
-               Ordered := SA (1 .. M);
-               Rank_Landmarks (Ordered, SA (1 .. M));
+               Rank_Landmarks (Ordered, SA (1 .. N / 2));
                Reseed (T, Pos, Ordered, Hist, Tail, SA);
             end;
          end Order_LMS;
@@ -883,42 +887,50 @@ is
    end Sort_Names;
 
    function Construct (S : String; Stops : Boundaries) return Positions is
-      SA   : Slots (S'Range);
       Docs : Natural := 0;
-      Text : Numbers (S'Range)
-      with Ghost;
    begin
-      if Stops'Length = 0 then
-         Bytes.Sort (S, 256, SA);
-         Text := Byte_Data.Keys (S);
-      else
-         for I in Stops'Range loop
-            Docs := Docs + Boolean'Pos (Stops (I));
-            pragma Loop_Invariant (Docs = Ends_Through (Stops, I));
-         end loop;
-         if Docs <= 65536 - 256 then
-            declare
-               T : Short_Text (S'Range);
-            begin
-               Shorts.Documents (S, Stops, Docs, T);
-               Shorts.Sort (T, Docs + 256, SA);
-               Text := Short_Data.Keys (T);
-            end;
-         else
-            declare
-               T : Slots (S'Range);
-            begin
-               Integers.Documents (S, Stops, Docs, T);
-               Integers.Sort (T, Docs + 256, SA);
-               Text := Number_Data.Keys (T);
-            end;
-         end if;
+      for I in Stops'Range loop
+         Docs := Docs + Boolean'Pos (Stops (I));
+         pragma Loop_Invariant (Docs = Ends_Through (Stops, I));
+      end loop;
+      --  Each document end adds a symbol to the alphabet. Once these
+      --  occupy a fifth of the input, the queue tables dominate SA-IS.
+      if Docs > 0 and then 5 * Docs >= S'Length then
+         return Collections.Construct (S, Stops, Docs);
       end if;
       declare
-         Result : constant Positions := [for I in SA'Range => SA (I)];
+         SA   : Slots (S'Range);
+         Text : Numbers (S'Range)
+         with Ghost;
       begin
-         Decode (S, Stops, Docs, Text, SA, Result);
-         return Result;
+         if Stops'Length = 0 then
+            Bytes.Sort (S, 256, SA);
+            Text := Byte_Data.Keys (S);
+         else
+            if Docs <= 65536 - 256 then
+               declare
+                  T : Short_Text (S'Range);
+               begin
+                  Shorts.Documents (S, Stops, Docs, T);
+                  Shorts.Sort (T, Docs + 256, SA);
+                  Text := Short_Data.Keys (T);
+               end;
+            else
+               declare
+                  T : Slots (S'Range);
+               begin
+                  Integers.Documents (S, Stops, Docs, T);
+                  Integers.Sort (T, Docs + 256, SA);
+                  Text := Number_Data.Keys (T);
+               end;
+            end if;
+         end if;
+         declare
+            Result : constant Positions := [for I in SA'Range => SA (I)];
+         begin
+            Decode (S, Stops, Docs, Text, SA, Result);
+            return Result;
+         end;
       end;
    end Construct;
 end BWT_Induced.Suffixes.Fast;

@@ -132,12 +132,29 @@ is
    --  A counting sort: one pass counts each letter, prefix sums give where
    --  each letter's rows start, and a second pass numbers equal letters in
    --  order of position.
-   function LF (Last : String) return Mapping is
+   procedure Byte_Ranks (Last : String; Inverse : Boolean; Map : out Mapping)
+   with
+     Pre  =>
+       Supported (Last)
+       and then Map'First = 1
+       and then Map'Length = Last'Length,
+     Post =>
+       (if Inverse
+        then (for all I in Last'Range => Map (Rank (Last, I, Last'Length)) = I)
+        else
+          (for all I in Last'Range => Map (I) = Rank (Last, I, Last'Length)));
+
+   procedure Byte_Ranks (Last : String; Inverse : Boolean; Map : out Mapping)
+   is
       type Counts is array (Character) of Natural;
-      Map   : Mapping (1 .. Last'Length) := (others => 1);
-      Count : Counts := (others => 0);
-      Start : Counts := (others => 0);
+      Places : constant Mapping :=
+        [for I in Last'Range => Rank (Last, I, Last'Length)]
+      with Ghost;
+      Count  : Counts := (others => 0);
+      Start  : Counts := (others => 0);
    begin
+      Rank_Order (Last, Places);
+      Map := [others => 1];
       for I in Last'Range loop
          Count (Last (I)) := Count (Last (I)) + 1;
          pragma
@@ -158,14 +175,37 @@ is
       for I in Last'Range loop
          Rank_Split (Last, I);
          Count (Last (I)) := Count (Last (I)) + 1;
-         Map (I) := Start (Last (I)) + Count (Last (I));
+         declare
+            Slot : constant Positive := Start (Last (I)) + Count (Last (I));
+         begin
+            pragma Assert (Slot = Places (I));
+            if Inverse then
+               Map (Slot) := I;
+            else
+               Map (I) := Slot;
+            end if;
+         end;
          pragma
            Loop_Invariant
              (for all C in Character => Count (C) = Occ (Last, C, I));
          pragma
            Loop_Invariant
-             (for all P in 1 .. I => Map (P) = Rank (Last, P, Last'Length));
+             (for all P in 1 .. I =>
+                (if Inverse
+                 then Map (Places (P)) = P
+                 else Map (P) = Places (P)));
       end loop;
+   end Byte_Ranks;
+
+   procedure Stable_Positions (Last : String; SA : out Mapping) is
+   begin
+      Byte_Ranks (Last, True, SA);
+   end Stable_Positions;
+
+   function LF (Last : String) return Mapping is
+      Map : Mapping (1 .. Last'Length);
+   begin
+      Byte_Ranks (Last, False, Map);
       Rank_Order (Last, Map);
       return Map;
    end LF;

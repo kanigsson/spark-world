@@ -3747,7 +3747,6 @@ is
                Reduced        : Numbers (1 .. Reduced_Length);
                Reduced_Ends   : Numbers (1 .. Reduced_Length);
                Positions      : Numbers (1 .. Reduced_Length);
-               Order          : Numbers (1 .. Reduced_Length);
             begin
                Packing.Original_Heads (Names, Ends, Rows);
                Packing.Count_Seeds (Names, SA, M);
@@ -3761,16 +3760,11 @@ is
                Transfer_Ranks (Reduced, Positions);
                Reduction_Lemma (Reduced, Reduced_Ends, Positions);
                Reduction_Order (Reduced, Reduced_Ends, Positions);
-               Sort_Integers (Reduced, Reduced_Ends, Labels, Order);
+               --  The recursive order replaces the consumed seeds. Lift
+               --  translates each row back to its original position in place.
+               Sort_Integers (Reduced, Reduced_Ends, Labels, SA (1 .. M));
                Restore.Lift
-                 (Text,
-                  Ends,
-                  Reduced,
-                  Reduced_Ends,
-                  Positions,
-                  Order,
-                  Names,
-                  SA);
+                 (Text, Ends, Reduced, Reduced_Ends, Positions, Names, SA);
                pragma Assert (Restore.In_Order (Text, Rows, SA, M));
             end;
          else

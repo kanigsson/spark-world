@@ -60,6 +60,13 @@ is
                       (Ordered (Last, I, J)
                        = (LF'Result (I) <= LF'Result (J)))));
 
+   --  Write the positions in stable byte order directly into the sorter.
+   procedure Stable_Positions (Last : String; SA : out Mapping)
+   with
+     Pre  =>
+       Supported (Last) and then SA'First = 1 and then SA'Length = Last'Length,
+     Post => (for all I in Last'Range => SA (Rank (Last, I, Last'Length)) = I);
+
    --  The LF orbit from Primary. It is stated here, beside LF, so that every
    --  unit reasoning about decoding shares one definition.
    function Walk

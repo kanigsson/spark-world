@@ -1,8 +1,6 @@
 with BWT;
 
---  Experimental circular induced sorter. The complete encoding contract is proved.
---  The public BWT API
---  does not use this prototype.
+--  Circular induced sorter used by the public bijective BWT encoder.
 
 package BWT_Induced
   with SPARK_Mode

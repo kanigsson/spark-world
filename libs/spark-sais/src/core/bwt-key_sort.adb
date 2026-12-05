@@ -166,13 +166,21 @@ is
    --  One pass counts each key. Prefix sums, in place, turn the counts into
    --  where each key's elements start, and a second pass numbers equal keys
    --  in order of position.
-   function Place (K : Keys; Buckets : Positive) return Mapping is
-      type Counts is array (Natural range <>) of Natural;
-      Map   : Mapping (1 .. K'Length) := (others => 1);
-      Count : Counts (0 .. Buckets - 1) := (others => 0);
-      Sum   : Natural := 0;
-      Size  : Natural;
+   type Counts is array (Natural range <>) of Natural;
+
+   procedure Start_Buckets (K : Keys; Count : out Counts)
+   with
+     Pre  =>
+       Count'First = 0
+       and then Count'Length in 1 .. Max_Length
+       and then Bounded (K, Count'Length),
+     Post => (for all C in Count'Range => Count (C) = Below (K, C, K'Length));
+
+   procedure Start_Buckets (K : Keys; Count : out Counts) is
+      Sum  : Natural := 0;
+      Size : Natural;
    begin
+      Count := [others => 0];
       for I in K'Range loop
          Count (K (I)) := Count (K (I)) + 1;
          pragma
@@ -194,6 +202,25 @@ is
          Count (C) := Sum;
          Sum := Sum + Size;
       end loop;
+   end Start_Buckets;
+
+   function Place (K : Keys; Buckets : Positive) return Mapping
+   with
+     Refined_Post =>
+       Place'Result'First = 1
+       and then Place'Result'Length = K'Length
+       and then Permutation (Place'Result)
+       and then (for all I in K'Range =>
+                   Place'Result (I) = Rank (K, I, K'Length))
+       and then (for all I in K'Range =>
+                   (for all J in K'Range =>
+                      Ordered (K, I, J)
+                      = (Place'Result (I) <= Place'Result (J))))
+   is
+      Map   : Mapping (1 .. K'Length) := [others => 1];
+      Count : Counts (0 .. Buckets - 1);
+   begin
+      Start_Buckets (K, Count);
       for I in K'Range loop
          Rank_Split (K, I);
          Count (K (I)) := Count (K (I)) + 1;
@@ -209,4 +236,23 @@ is
       Rank_Order (K, Map);
       return Map;
    end Place;
+   procedure Scatter (K : Keys; Buckets : Positive; Result : out Mapping) is
+      Map   : constant Mapping := Place (K, Buckets)
+      with Ghost;
+      Count : Counts (0 .. Buckets - 1);
+   begin
+      Start_Buckets (K, Count);
+      Result := [others => 1];
+      for I in K'Range loop
+         Rank_Split (K, I);
+         Count (K (I)) := Count (K (I)) + 1;
+         pragma Assert (Count (K (I)) = Map (I));
+         Result (Count (K (I))) := I;
+         pragma
+           Loop_Invariant
+             (for all C in Count'Range =>
+                Count (C) = Below (K, C, K'Length) + Occ (K, C, I));
+         pragma Loop_Invariant (for all J in 1 .. I => Result (Map (J)) = J);
+      end loop;
+   end Scatter;
 end BWT.Key_Sort;
