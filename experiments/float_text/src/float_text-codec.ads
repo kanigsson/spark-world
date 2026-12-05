@@ -1,30 +1,15 @@
+with Float_Text.Unrounded;
+
+--  The public codec uses the Cox parser and formatter at both precisions.
+--  These renamings share their contracts, including decimal syntax, signs
+--  and exact recovery of every valid all-zero mantissa.
+
 package Float_Text.Codec
   with SPARK_Mode, Always_Terminates
 is
-   --  Shortest round-tripping coefficient, nearest, with even decimal ties.
-   --  Scientific notation, with the exponent omitted when zero.
    function Format (P : Precision; Raw : Bits) return String
-   with
-     Pre  => Is_Finite (P, Raw),
-     Post =>
-       Format'Result'Length > 0
-       and then (if Raw = 0
-                 then Format'Result = "0"
-                 elsif Raw = Sign_Bit (P)
-                 then Format'Result = "-0"
-                 else
-                   (Format'Result (Format'Result'First) = '-')
-                   = (Raw >= Sign_Bit (P)));
+   renames Unrounded.Format;
 
-   --  Optional sign, decimal digits with an optional point, optional signed
-   --  e/E exponent. At least one mantissa digit is required. Nearest/even.
-   --  Overflow includes the midpoint above the maximum finite value.
    function Parse (P : Precision; Text : String) return Parse_Result
-   with
-     Post =>
-       (if Parse'Result.Status = Ok
-        then
-          Is_Finite (P, Parse'Result.Raw)
-          and (Parse'Result.Raw >= Sign_Bit (P))
-              = (Text'Length > 0 and then Text (Text'First) = '-'));
+   renames Unrounded.Parse;
 end Float_Text.Codec;

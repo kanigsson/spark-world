@@ -1,5 +1,6 @@
 with Float_Text;        use Float_Text;
 with Float_Text.Codec;
+with Float_Text.Exact;
 with Float_Text.Native; use Float_Text.Native;
 with Test_Checks;       use Test_Checks;
 
@@ -33,5 +34,21 @@ begin
    Check (Codec.Parse (Binary32, S).Raw = To_Bits (Float'(0.1)));
    S := "1e+";
    Check (Codec.Parse (Binary64, S).Status = Invalid);
+   --  Exercise the exact correction with deliberately poor predictions too.
+   for P in Precision loop
+      declare
+         use Exact.Big;
+         Tie   : constant Valid_Big_Integer := Exact.Upper (P, 2);
+         Hints : constant array (1 .. 5) of Bits := [0, 1, 2, 3, Infinity (P)];
+         Z     : constant String (Positive'Last - 8 .. Positive'Last) :=
+           "-.000E+99";
+      begin
+         Check (Codec.Parse (P, Z) = (Ok, Sign_Bit (P)));
+         for Hint of Hints loop
+            Check (Exact.Round_Near (P, Tie, False, Hint) = 2);
+            Check (Exact.Round_Near (P, Tie, True, Hint) = 3);
+         end loop;
+      end;
+   end loop;
    Report;
 end Host_Checks;

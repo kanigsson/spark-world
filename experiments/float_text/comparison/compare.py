@@ -120,7 +120,7 @@ def compare(n, f, bias):
             print(errors[:4])
         # Parse the actual emitted spelling, including any extra signs,
         # exponent conventions, or deviations from the known-shortest decimal.
-        back = lines([EXE, "spark", width], ["P" + s for s in output])
+        back = lines([EXE, "cox", width], ["P" + s for s in output])
         lost = [
             i for i, (got, raw) in enumerate(zip(back, bits)) if got.strip() != str(raw)
         ]

@@ -1,3 +1,4 @@
+with Float_Text.Syntax;
 --  Conversion using the Cox unrounded-scaling algorithm.
 
 package Float_Text.Unrounded
@@ -9,7 +10,8 @@ is
    with
      Pre  => Is_Finite (P, Raw),
      Post =>
-       Format'Result'Length > 0
+       Syntax.Valid (Format'Result)
+       and then Format'Result'Length > 0
        and then (if Raw = 0
                  then Format'Result = "0"
                  elsif Raw = Sign_Bit (P)
@@ -24,9 +26,14 @@ is
    function Parse (P : Precision; S : String) return Parse_Result
    with
      Post =>
-       (if Parse'Result.Status = Ok
-        then
-          Is_Finite (P, Parse'Result.Raw)
-          and ((Parse'Result.Raw >= Sign_Bit (P))
-               = (S'Length > 0 and then S (S'First) = '-')));
+       ((Parse'Result.Status /= Invalid) = Syntax.Valid (S))
+       and then (if Syntax.Valid (S) and then Syntax.Zero_Mantissa (S)
+                 then
+                   Parse'Result
+                   = (Ok, (if S (S'First) = '-' then Sign_Bit (P) else 0)))
+       and then (if Parse'Result.Status = Ok
+                 then
+                   Is_Finite (P, Parse'Result.Raw)
+                   and ((Parse'Result.Raw >= Sign_Bit (P))
+                        = (S'Length > 0 and then S (S'First) = '-')));
 end Float_Text.Unrounded;
