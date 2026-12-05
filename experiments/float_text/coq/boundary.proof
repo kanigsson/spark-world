@@ -1,0 +1,42 @@
+assert (BE : forall x y, bv_equal x y=true <-> t'int x=t'int y).
+{ clear. intros v w. destruct (Z.eq_dec (t'int v) (t'int w)) as [E|E].
+  - assert (v=w) by (apply to_uint_extensionality; assumption).
+    rewrite (proj1 (bool_eq'def _ _) H). tauto.
+  - assert (v<>w) by (intro J; subst; contradiction). rewrite (proj2 (bool_eq'def _ _) H).
+    split; intro; [discriminate|contradiction]. }
+assert (BG : forall v w, bool_gt v w=true <-> t'int w<t'int v).
+{ clear. intros v w. destruct (Z_lt_ge_dec (t'int w) (t'int v)).
+  - rewrite (proj1 (bool_gt'def v w) l). tauto.
+  - rewrite (proj2 (bool_gt'def v w) ltac:(unfold ugt; lia)). split; [discriminate|lia]. }
+assert (Mid : forall v step idx, 0<t'int step ->
+  (past_midpoint v step idx=true <-> past_mid (t'int v) (t'int step) (t'int idx))).
+{ clear - BE BG ediv emod. intros v unit idx Unit. unfold past_midpoint,past_mid.
+  repeat first [rewrite Coq.Bool.Bool.orb_true_iff | rewrite Coq.Bool.Bool.andb_true_iff | rewrite BE | rewrite BG].
+  rewrite !to_uint_udiv,!to_uint_urem,rliteral_axiom3,rliteral_axiom2,!ediv,!emod by lia. intuition lia. }
+assert (Boundary : forall raw, past_boundary p pf word raw=true <->
+  past (t'int word) h (t'int raw-(pf-1)*h)).
+{ intro raw. destruct (past_boundary__def_axiom p pf word raw) as [Only If].
+  cbn zeta in Only,If. revert Only If. temps. unfold ult.
+  set (baseword := mul (of_int (pf-1)) (hidden p)).
+  assert (Base : t'int baseword=(pf-1)*h) by (unfold baseword; apply MulH; lia).
+  assert (Pivot : t'int (add baseword (mul rliteral3 (hidden p)))=(pf-1)*h+2*h).
+  { rewrite to_uint_add_bounded; rewrite Base,Tw; nia. }
+  rewrite Base,Pivot,Eight. intro Only. intro If.
+  unfold past. destruct (t'int raw-(pf-1)*h <? 0) eqn:Lower.
+  - apply Z.ltb_lt in Lower. split; auto. intro. apply If. lia.
+  - apply Z.ltb_ge in Lower. destruct (t'int raw-(pf-1)*h <? 2*h) eqn:Upper.
+    + apply Z.ltb_lt in Upper. assert (J : past_midpoint word rliteral8 (sub raw baseword)=true <->
+        past_mid (t'int word) 4 (t'int raw-(pf-1)*h)).
+      { rewrite Mid by (rewrite rliteral_axiom8; lia). rewrite rliteral_axiom8,to_uint_sub_bounded,Base by (rewrite Base; lia). reflexivity. }
+      split; intro T; [apply J; apply (proj1 (Only T ltac:(lia))); lia|apply If; intro; left; split; [lia|apply J; assumption]].
+    + apply Z.ltb_ge in Upper. destruct (Z_lt_ge_dec (t'int word) (8*h)) as [Tiny|Large].
+      * split; intro T; [destruct (proj2 (Only T ltac:(lia)) ltac:(lia)); lia|lia].
+      * assert (J : past_midpoint (sub word (mul rliteral9 (hidden p))) rliteral9
+         (sub raw (add baseword (mul rliteral3 (hidden p))))=true <->
+          past_mid (t'int word-8*h) 8 (t'int raw-(pf-1)*h-2*h)).
+        { rewrite Mid by (rewrite rliteral_axiom9; lia).
+          rewrite !to_uint_sub_bounded by (try rewrite Pivot; try rewrite Eight; lia).
+          rewrite Eight,Pivot,rliteral_axiom9. replace (t'int raw-((pf-1)*h+2*h)) with (t'int raw-(pf-1)*h-2*h) by ring. reflexivity. }
+        split; intro T.
+        -- split; [lia|apply J; apply (proj2 (proj2 (Only T ltac:(lia)) ltac:(lia)))].
+        -- apply If. intro. right. repeat split; try lia. apply J. tauto. }

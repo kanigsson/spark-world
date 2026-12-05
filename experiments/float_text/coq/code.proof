@@ -1,0 +1,7 @@
+assert (C : forall v i, code v i s = encoded (t'int v*num i) (base s*den i)).
+{ clear - Sp N. intros v i. rewrite code__def_axiom. cbn zeta. temps. rewrite (proj1 (N i)), (proj2 (N i)).
+  change int.Power.power with Z.pow. assert (Pow : 2^(129+s)=base s).
+  { unfold base,B. rewrite <- Z.pow_add_r by lia. f_equal. lia. }
+  rewrite Pow. unfold encoded,ceiling. pose proof (positive_num i).
+  assert (Bp : 0 < base s) by (unfold base,B; apply Z.mul_pos_pos; apply Z.pow_pos_nonneg; lia).
+  pose proof (t'axiom v). rewrite !Z.quot_div_nonneg by nia. reflexivity. }

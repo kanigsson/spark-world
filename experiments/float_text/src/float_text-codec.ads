@@ -1,8 +1,8 @@
 with Float_Text.Unrounded;
 
 --  The public codec uses the Cox parser and formatter at both precisions.
---  These renamings share their contracts, including decimal syntax, signs
---  and the sufficient rounding-cell condition for exact bit recovery.
+--  These renamings share the contracts for decimal syntax, signs and
+--  bit-for-bit recovery of every finite encoding.
 
 package Float_Text.Codec
   with SPARK_Mode, Always_Terminates

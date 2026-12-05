@@ -27,9 +27,9 @@ for name in ["FloorSum", "TenthRow"]:
     )
 
 
-def prove(*options, units=("float_text-tenth.adb",)):
+def prove(*options):
     subprocess.run(
-        [args.gnatprove, "-P", "coq_row.gpr", "-u", *units,
+        [args.gnatprove, "-P", "coq_row.gpr", "-u", "float_text-tenth.adb",
          f"-j{args.jobs}", "--counterexamples=off", "--report=provers", *options],
         cwd=root, env=env, check=True,
     )
@@ -53,10 +53,10 @@ if proof != old_proof:
     vc.write_text(header + delimiter + proof)
 
 prove(*focus)
-# Include the bodies providing Lookup, Cached and Scale in this receipt.
-units = ("float_text-powers.adb", "float_text-scaling.adb", body)
-prove("--level=2", f"--timeout={args.timeout}", "--prover=cvc5,z3,altergo", units=units)
-prove("--replay", units=units)
+# The Make prerequisite checks Lookup, Cached and Scale with their Coq
+# scripts in the production project's proof directory.
+prove("--level=2", f"--timeout={args.timeout}", "--prover=cvc5,z3,altergo")
+prove("--replay")
 
 # Empty line selections can succeed. Require Coq credit on the actual post.
 results = json.loads((obj / "gnatprove/float_text-tenth.spark").read_text())

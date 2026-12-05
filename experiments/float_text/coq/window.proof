@@ -3,11 +3,7 @@ intros [[[[[[[[[[[[[M Z2] [Grid Guard]] Shift] Cut] Restore] Left] Right] Greate
 unfold in_range4 in U. unfold in_range5 in Zp, Sp.
 unfold ugt in M, Greater. rewrite rliteral_axiom in M.
 @LOG@
-assert (FD : forall i j, 0 < j -> floor_div i j = i/j).
-{ intros i j J. destruct (floor_div__def_axiom i j) as [P N].
-  destruct (Z_le_dec 0 i); [rewrite P by lia|rewrite N by lia]; rewrite Z.quot_div_nonneg by lia; auto.
-  pose proof (div_bounds i j J). pose proof (div_bounds (-(i+1)) j J).
-  apply eq_sym. apply div_at; nia. }
+@FLOOR@
 assert (GL : log2_pow10 q = log2_10 q).
 { rewrite log2_pow10__def_axiom. cbn zeta. temps. apply FD. lia. }
 rewrite GL in Shift, Cut.
@@ -15,28 +11,10 @@ assert (G : q=grid_power u skew).
 { rewrite Grid. destruct (cox_power__def_axiom u skew) as [T F]. destruct skew;
   [rewrite T by reflexivity|rewrite F by discriminate]; cbn zeta; temps;
   rewrite FD by lia; reflexivity. }
-assert (N : forall i, numerator i=num i /\ denominator i=den i).
-{ intro i. rewrite numerator__def_axiom, denominator__def_axiom. temps.
-  rewrite binary_factor__def_axiom. temps. rewrite Log. split; reflexivity. }
-assert (C : forall v, code v q s = encoded (t'int v*num q) (base s*den q)).
-{ intro v. rewrite code__def_axiom. cbn zeta. temps. rewrite (proj1 (N q)), (proj2 (N q)).
-  change int.Power.power with Z.pow. assert (Pow : 2^(129+s)=base s).
-  { unfold base,B. rewrite <- Z.pow_add_r by lia. f_equal. lia. }
-  rewrite Pow. unfold encoded,ceiling. pose proof (positive_num q).
-  assert (Bp : 0 < base s) by (unfold base,B; apply Z.mul_pos_pos; apply Z.pow_pos_nonneg; lia).
-  pose proof (t'axiom v). rewrite !Z.quot_div_nonneg by nia. reflexivity. }
+@NUM@
+@CODE@
 rewrite C in LC, HC.
-assert (ediv : forall v d, 0 < d -> int.EuclideanDivision.div v d = v/d).
-{ intros v d D. apply int.EuclideanDivision.Div_unique; auto.
-  pose proof (div_bounds v d D). nia. }
-assert (emod : forall v d, 0 < d -> int.EuclideanDivision.mod1 v d = v mod d).
-{ intros v d D. unfold int.EuclideanDivision.mod1. rewrite ediv, Z.mod_eq by lia. ring. }
-assert (SL : forall v k, 0 <= k <= 63 -> t'int (lsl_bv v (of_int k)) = (t'int v * 2^k) mod B).
-{ intros v k K. rewrite to_uint_lsl, to_uint_of_int by lia. unfold bv.Pow2int.pow2.
-  rewrite two_p_equiv, emod by (unfold B; lia). reflexivity. }
-assert (SR : forall v k, 0 <= k <= 63 -> t'int (lsr_bv v (of_int k)) = t'int v / 2^k).
-{ intros v k K. rewrite to_uint_lsr, to_uint_of_int by lia. unfold bv.Pow2int.pow2.
-  rewrite two_p_equiv, ediv; [reflexivity|apply Z.pow_pos_nonneg; lia]. }
+@WORD@
 set (norm := lsl_bv m (of_int z)) in *. set (half := lsl_bv rliteral2 (of_int (z-1))) in *.
 assert (PowPos : 0 < 2^(z-2)) by (apply Z.pow_pos_nonneg; lia).
 assert (Zpow : 2^z=4*2^(z-2)).

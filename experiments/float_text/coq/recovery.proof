@@ -1,0 +1,80 @@
+intros Pr SF PF U Q Kr R Zp Sp Len. cbn zeta. temps.
+@INTRO@
+unfold in_range7 in SF,PF. unfold in_range8 in U. unfold in_range9 in R.
+unfold in_range6 in Zp. unfold in_range3 in Len. unfold in_range4 in Kr.
+unfold in_range2 in Sp. unfold ule,uge in *. rewrite rliteral_axiom2 in MB,Mag,Coeff.
+rewrite rliteral_axiom11 in Normalized. change int.Power.power with Z.pow in Inside,Digits.
+@LOG@
+@FLOOR@
+assert (GL : forall j, log2_pow10 j=log2_10 j).
+{ intro j. rewrite log2_pow10__def_axiom. cbn zeta. temps. apply FD. lia. }
+rewrite GL in S.
+@NUM@
+@WORD@
+assert (F : fraction_bits p=23 \/ fraction_bits p=52).
+{ destruct (fraction_bits__def_axiom p) as [A B0]. destruct (Z.eq_dec p 0); auto. }
+set (h := t'int (hidden p)).
+assert (H : h=2^(fraction_bits p) /\ 2<=h<=2^52 /\ h mod 2=0).
+{ unfold h. destruct (fraction_bits__def_axiom p) as [F1 F2].
+  destruct (hidden__def_axiom p) as [H1 H2]. destruct (Z.eq_dec p 0);
+    [rewrite F1,H1,rliteral_axiom6 by auto|rewrite F2,H2,rliteral_axiom7 by auto];
+    repeat split; try reflexivity; lia. }
+destruct H as [HF [HB HE]].
+assert (MulH : forall n, 0<=n<=3000 -> t'int (mul (of_int n) (hidden p))=n*h).
+{ intros n Bnd. rewrite to_uint_mul_bounded; rewrite to_uint_of_int by lia; fold h; nia. }
+assert (Tw : t'int (mul rliteral3 (hidden p))=2*h).
+{ rewrite to_uint_mul_bounded; rewrite rliteral_axiom3; fold h; nia. }
+assert (Eight : t'int (mul rliteral9 (hidden p))=8*h).
+{ rewrite to_uint_mul_bounded; rewrite rliteral_axiom9; fold h; nia. }
+rewrite to_uint_sub_bounded,Tw,rliteral_axiom2 in MB by (rewrite Tw,rliteral_axiom2; lia).
+assert (Magnitude : t'int mag=(sf-1)*h+t'int mant).
+{ rewrite Raw,to_uint_add_bounded; rewrite MulH by lia; nia. }
+assert (Guard : hidden__function_guard (hidden p) p).
+{ @HIDDEN@ }
+assert (Sk : skew=andb (1 <? sf) (t'int mant =? h)).
+{ destruct (1 <? sf) eqn:Sa,(t'int mant =? h) eqn:Ma; cbn [andb];
+  first [apply Z.ltb_lt in Sa|apply Z.ltb_ge in Sa];
+  first [apply Z.eqb_eq in Ma|apply Z.eqb_neq in Ma].
+  - apply Skew. split; auto. split; [apply to_uint_extensionality; exact Ma|].
+    assert (mant=hidden p) by (apply to_uint_extensionality; exact Ma). now rewrite H.
+  - destruct skew; auto. destruct (proj1 Skew eq_refl) as [_ [E _]]. rewrite E in Ma. contradiction.
+  - destruct skew; auto. destruct (proj1 Skew eq_refl); lia.
+  - destruct skew; auto. destruct (proj1 Skew eq_refl); lia. }
+assert (Cut : 0<=126-u-log2_10 q).
+{ destruct Grid as [G GuardQ]. pose proof (cox_power__post_axiom u skew U) as Bnd.
+  cbn zeta in Bnd. rewrite <- G in Bnd. specialize (Bnd GuardQ).
+  revert Bnd. temps. rewrite GL. lia. }
+assert (Y : inside_grid (t'int mant) u q skew (t'int c*10^r)).
+{ apply (proj1 (inside__def_axiom _ _ _ _ _)) in Inside. cbn zeta in Inside.
+  revert Inside. temps. rewrite (proj1 (N q)),(proj2 (N q)), Log. change int.Power.power with Z.pow.
+  rewrite Z.max_r by lia. assert (W : width_digit skew=delta skew).
+  { destruct (width_digit__def_axiom skew) as [T F0]. destruct skew;
+    [apply T; reflexivity|apply F0; discriminate]. }
+  rewrite W. unfold inside_grid,grid_den. intro I. destruct (t'int mant mod 2 =? 0) eqn:Even.
+  - apply Z.eqb_eq in Even. specialize (proj1 I ltac:(apply to_uint_extensionality;
+    rewrite to_uint_urem,rliteral_axiom3,emod,rliteral_axiom by lia; exact Even)). nia.
+  - apply Z.eqb_neq in Even. assert (NE : urem mant rliteral3 <> rliteral).
+    { intro E. apply (f_equal t'int) in E. rewrite to_uint_urem,rliteral_axiom3,emod,rliteral_axiom in E by lia. contradiction. }
+    pose proof (proj2 I NE). nia. }
+assert (Norm : t'int norm=t'int c*2^z).
+{ apply (f_equal t'int) in Restore. rewrite SR in Restore by lia.
+  assert (J : 0 < 2^z) by (apply Z.pow_pos_nonneg; lia).
+  pose proof (div_bounds (t'int norm) (2^z) J) as E. rewrite Restore in E.
+  assert (No : t'int norm<=t'int c*2^z).
+  { rewrite Shift,SL by lia. apply Z.mod_le; unfold B; nia. } lia. }
+set (ep := fraction_bits p+bias p-pf).
+pose proof (parser_recovers h (t'int mant) sf pf (fraction_bits p) (t'int c) k z s ep u q skew r
+   (proj1 HB) HE HF F ltac:(lia) (proj1 SF) (proj1 PF) More Sk ltac:(unfold ep; lia)
+   Cut (proj1 R) Exponent Y Kr (proj1 Zp) ltac:(rewrite <- Norm; pose proof (t'axiom norm); lia)
+   S Min WhenNormal) as [Short [Before After]]. cbn zeta in Before,After.
+assert (Order : -324<=k+len-1<=308).
+{ apply (adjusted_order (t'int mant) u q skew (t'int c) r k len); try assumption; lia. }
+specialize (Exact Short).
+@CODE@
+rewrite C,Norm in Exact. rewrite <- Exact in Before,After.
+@BOUNDARY@
+apply (proj2 Result). repeat split; try lia.
+- apply (proj2 (Boundary (sub mag rliteral2))). rewrite to_uint_sub_bounded,rliteral_axiom2 by (rewrite rliteral_axiom2; lia).
+  replace (t'int mag - 1 - (pf-1)*h) with (t'int mant+(sf-pf)*h-1) by (rewrite Magnitude; ring). exact Before.
+- intro Passed. apply (proj1 (Boundary mag)) in Passed. apply After.
+  replace (t'int mant+(sf-pf)*h) with (t'int mag-(pf-1)*h) by (rewrite Magnitude; ring). exact Passed.

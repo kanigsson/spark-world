@@ -1,0 +1,3 @@
+assert (N : forall i, numerator i=num i /\ denominator i=den i).
+{ intro i. rewrite numerator__def_axiom, denominator__def_axiom. temps.
+  rewrite binary_factor__def_axiom. temps. rewrite Log. split; reflexivity. }

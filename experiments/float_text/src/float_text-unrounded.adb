@@ -1,5 +1,6 @@
 --  Adapted from Zig PR 37793 (MIT, see comparison/LICENSE-Zig).
 with Float_Text.Exact;
+with Float_Text.Cache_Math;
 with Float_Text.Format_Proof;
 with Float_Text.Scale_Proof;
 with Float_Text.Exponents; use Float_Text.Exponents;
@@ -577,6 +578,233 @@ is
        and then In_Rounding_Cell (P, D.Coefficient, D.Exponent, Mag))
    with Ghost;
 
+   procedure Length_Bound (C : Bits; Limit, Length : Positive)
+   with
+     Ghost,
+     Pre                =>
+       C > 0
+       and then Limit <= 20
+       and then Length = Strings.Word_Length (C, Limit),
+     Post               =>
+       Exact.Big.Big_Integer'(10)**(Length - 1)
+       <= Exact.Words.To_Big_Integer (C),
+     Subprogram_Variant => (Decreases => Limit)
+   is
+   begin
+      if C >= 10 and then Limit > 1 then
+         declare
+            L : constant Positive := Strings.Word_Length (C / 10, Limit - 1);
+         begin
+            Length_Bound (C / 10, Limit - 1, L);
+            pragma
+              Assert
+                (Exact.Big.Big_Integer'(10)**(L - 1)
+                   <= Exact.Words.To_Big_Integer (C / 10));
+            pragma Assert (Length = L + 1 and then Length - 1 = L);
+            pragma
+              Assert
+                (Exact.Big.Big_Integer'(10)**L
+                   = 10 * Exact.Big.Big_Integer'(10)**(L - 1));
+            pragma
+              Assert
+                (10 * Exact.Words.To_Big_Integer (C / 10)
+                   <= Exact.Words.To_Big_Integer (C));
+            pragma
+              Assert
+                (Exact.Big.Big_Integer'(10)**L
+                   <= Exact.Words.To_Big_Integer (C));
+            pragma
+              Assert_And_Cut
+                (Exact.Big.Big_Integer'(10)**(Length - 1)
+                   <= Exact.Words.To_Big_Integer (C));
+         end;
+      else
+         pragma Assert (Length = 1);
+         pragma Assert (Exact.Words.To_Big_Integer (C) >= 1);
+         pragma
+           Assert_And_Cut
+             (Exact.Big.Big_Integer'(10)**(Length - 1)
+                <= Exact.Words.To_Big_Integer (C));
+      end if;
+   end Length_Bound;
+
+   --  Coq compares the selected decimal with the two parser midpoints,
+   --  using the actual significand, exponent, endpoint ownership and word.
+   procedure Grid_Recovery
+     (P                        : Precision;
+      Mag, Mant, C, Norm, Word : Bits;
+      SF, PF                   : Field_Index;
+      U                        : Binary_Exponent;
+      Q, K                     : Powers.Decimal_Power;
+      R                        : Grids.Places_Removed;
+      Z                        : Shift_Count;
+      S                        : Natural;
+      Len                      : Positive;
+      Skew, Recovered          : Boolean)
+   with
+     Ghost,
+     Pre  =>
+       Mag in 1 .. Infinity (P) - 1
+       and then Mant in 1 .. 2 * Exact.Hidden (P) - 1
+       and then (if SF > 1 then Mant >= Exact.Hidden (P))
+       and then Mag = Bits (SF - 1) * Exact.Hidden (P) + Mant
+       and then Skew = (SF > 1 and then Mant = Exact.Hidden (P))
+       and then U = SF - Bias (P) - Exact.Fraction_Bits (P)
+       and then Q = Cox_Power (U, Skew)
+       and then K = R - Q
+       and then K >= -324
+       and then C in 1 .. 10**18 - 1
+       and then Len <= 20
+       and then Exact.Big.Big_Integer'(10)**(Len - 1)
+                <= Exact.Words.To_Big_Integer (C)
+       and then Format_Proof.Inside
+                  (Mant,
+                   U,
+                   Q,
+                   Skew,
+                   Exact.Words.To_Big_Integer (C)
+                   * Exact.Big.Big_Integer'(10)**R)
+       and then Norm >= 2**63
+       and then Norm = Shift_Left (C, Z)
+       and then Shift_Right (Norm, Z) = C
+       and then S
+                = Z
+                  - (Exact.Fraction_Bits (P) + Bias (P) - PF)
+                  - Log2_Pow10 (K)
+                  - 3
+       and then S >= 60 - Exact.Fraction_Bits (P)
+       and then (if PF > 1 then S = 60 - Exact.Fraction_Bits (P))
+       and then (if S < 64
+                 then
+                   Exact.Words.To_Big_Integer (Word)
+                   = Cache_Math.Code (Norm, K, S))
+       and then Recovered
+                = (K + (Len - 1) in -324 .. 308
+                   and then S < 64
+                   and then Past_Boundary (P, PF, Word, Mag - 1)
+                   and then not Past_Boundary (P, PF, Word, Mag)),
+     Post => Recovered
+   is
+   begin
+      null;
+   end Grid_Recovery;
+
+   procedure Source_Fields
+     (P : Precision; Mag : Bits; F : Field_Index; M : Bits)
+   with
+     Ghost,
+     Pre  =>
+       Mag in 1 .. Infinity (P) - 1
+       and then F = Integer'Max (1, Exact.Field_Of (P, Mag))
+       and then M = Exact.Mantissa (P, Mag),
+     Post =>
+       (if F > 1 then M >= Exact.Hidden (P))
+       and then Mag = Bits (F - 1) * Exact.Hidden (P) + M
+   is
+      H : constant Bits := Exact.Hidden (P);
+   begin
+      pragma Assert (Bits (Exact.Field_Of (P, Mag)) = Mag / H);
+      if Mag >= H then
+         pragma Assert (M = Mag mod H + H);
+         pragma Assert (Bits (F - 1) = Mag / H - 1);
+         pragma Assert (Mag = (Mag / H) * H + Mag mod H);
+         pragma Assert ((Bits (F - 1) * H + M) = (Mag / H) * H + Mag mod H);
+      else
+         pragma Assert (F = 1);
+         pragma Assert (M = Mag);
+      end if;
+   end Source_Fields;
+
+   procedure Aligned_Prefix (C : Bits; Z : Shift_Count)
+   with Ghost, Pre => Z >= 4, Post => Shift_Left (C, Z) mod 16 = 0
+   is
+   begin
+      null;
+   end Aligned_Prefix;
+
+   --  Instantiate the numerical theorem on the same normalized prefix and
+   --  field that Pack uses when parsing the rendered coefficient.
+   procedure Check_Selected (P : Precision; Mag : Bits; D : Decimal_Word)
+   with
+     Ghost,
+     Pre  => Mag in 1 .. Infinity (P) - 1 and then On_Source_Grid (P, Mag, D),
+     Post => Selected_Cell (P, D, Mag)
+   is
+      pragma
+        Annotate
+          (GNATprove,
+           Hide_Info,
+           "Expression_Function_Body",
+           Format_Proof.Inside);
+      pragma
+        Annotate
+          (GNATprove, Hide_Info, "Expression_Function_Body", Past_Boundary);
+      SF   : constant Field_Index := Integer'Max (1, Exact.Field_Of (P, Mag));
+      Mant : constant Bits := Exact.Mantissa (P, Mag);
+      C    : constant Bits := D.Coefficient;
+      Z    : constant Shift_Count := Leading_Zeros (C);
+      X    : constant Bits := Shift_Left (C, Z);
+      K    : constant Powers.Decimal_Power := D.Exponent;
+      G    : constant Prefix_Grid := Parser_Grid (P, K, Z);
+      U    : constant Binary_Exponent := Source_Ulp (P, Mag);
+      Skew : constant Boolean := Source_Skew (P, Mag);
+      Q    : constant Powers.Decimal_Power := Cox_Power (U, Skew);
+      Len  : constant Positive := Strings.Word_Length (C);
+      Word : constant Bits :=
+        (if G.Shift < 64 then Full_Scale (X, Cached (K), G.Shift) else 0);
+   begin
+      Source_Fields (P, Mag, SF, Mant);
+      Length_Bound (C, 20, Len);
+      if G.Shift < 64 then
+         pragma Assert (Z >= 4);
+         Aligned_Prefix (C, Z);
+         Scale_Proof.Exact_Scale (X, K, G.Shift);
+         pragma
+           Assert
+             (Exact.Words.To_Big_Integer (Word)
+                = Cache_Math.Code (X, K, G.Shift));
+      end if;
+      pragma Assert (Mant in 1 .. 2 * Exact.Hidden (P) - 1);
+      pragma Assert (if SF > 1 then Mant >= Exact.Hidden (P));
+      pragma Assert (Mag = Bits (SF - 1) * Exact.Hidden (P) + Mant);
+      pragma Assert (Skew = (SF > 1 and then Mant = Exact.Hidden (P)));
+      pragma Assert (U = SF - Bias (P) - Exact.Fraction_Bits (P));
+      pragma
+        Assert
+          (G.Shift
+             = Z
+               - (Exact.Fraction_Bits (P) + Bias (P) - G.Field)
+               - Log2_Pow10 (K)
+               - 3);
+      pragma Assert (G.Shift >= 60 - Exact.Fraction_Bits (P));
+      pragma
+        Assert (if G.Field > 1 then G.Shift = 60 - Exact.Fraction_Bits (P));
+      Grid_Recovery
+        (P,
+         Mag,
+         Mant,
+         C,
+         X,
+         Word,
+         SF,
+         G.Field,
+         U,
+         Q,
+         K,
+         K + Q,
+         Z,
+         G.Shift,
+         Len,
+         Skew,
+         K + (Len - 1) in -324 .. 308
+         and then G.Shift < 64
+         and then Past_Boundary (P, G.Field, Word, Mag - 1)
+         and then not Past_Boundary (P, G.Field, Word, Mag));
+      pragma Assert (G.Shift < 64);
+      pragma Assert (In_Cell (P, G.Field, Word, Mag));
+      pragma Assert (In_Rounding_Cell (P, C, K, Mag));
+   end Check_Selected;
+
    function Numerical_Recovery (P : Precision; Raw : Bits) return Boolean
    is (Magnitude (P, Raw) = 0
        or else Selected_Cell
@@ -592,19 +820,16 @@ is
        and then Magnitude (P, Raw) > 0
        and then D = Select_Decimal (P, Magnitude (P, Raw))
        and then D.Coefficient > 0,
-     Post =>
-       (if Numerical_Recovery (P, Raw)
-        then Word_Result (P, D.Coefficient, D.Exponent) = Magnitude (P, Raw))
+     Post => Word_Result (P, D.Coefficient, D.Exponent) = Magnitude (P, Raw)
    is
    begin
-      if Numerical_Recovery (P, Raw) then
-         Unique_Cell
-           (P,
-            D.Coefficient,
-            D.Exponent,
-            Magnitude (P, Raw),
-            Pack (P, D.Coefficient, D.Exponent));
-      end if;
+      Check_Selected (P, Magnitude (P, Raw), D);
+      Unique_Cell
+        (P,
+         D.Coefficient,
+         D.Exponent,
+         Magnitude (P, Raw),
+         Pack (P, D.Coefficient, D.Exponent));
    end Prove_Recovery;
 
    function Format (P : Precision; Raw : Bits) return String is
@@ -634,13 +859,7 @@ is
          begin
             Parse_Image (P, Negative, D.Coefficient, D.Exponent, S);
             Prove_Recovery (P, Raw, D);
-            pragma
-              Assert
-                (if Numerical_Recovery (P, Raw)
-                   then Word_Result (P, D.Coefficient, D.Exponent) = Mag);
-            pragma
-              Assert
-                (if Numerical_Recovery (P, Raw) then Parse (P, S) = (Ok, Raw));
+            pragma Assert (Parse (P, S) = (Ok, Raw));
             return
               Strings.Scientific
                 (Negative, Strings.Decimal_Digits (D.Coefficient), D.Exponent);

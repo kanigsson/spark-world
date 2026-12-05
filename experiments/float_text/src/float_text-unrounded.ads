@@ -41,6 +41,5 @@ is
                  else
                    (Format'Result (Format'Result'First) = '-')
                    = (Raw >= Sign_Bit (P)))
-       and then (if Numerical_Recovery (P, Raw)
-                 then Parse (P, Format'Result) = (Ok, Raw));
+       and then Parse (P, Format'Result) = (Ok, Raw);
 end Float_Text.Unrounded;

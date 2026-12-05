@@ -1,0 +1,11 @@
+assert (ediv : forall v d, 0 < d -> int.EuclideanDivision.div v d = v/d).
+{ intros v d D. apply int.EuclideanDivision.Div_unique; auto.
+  pose proof (div_bounds v d D). nia. }
+assert (emod : forall v d, 0 < d -> int.EuclideanDivision.mod1 v d = v mod d).
+{ intros v d D. unfold int.EuclideanDivision.mod1. rewrite ediv, Z.mod_eq by lia. ring. }
+assert (SL : forall v k, 0 <= k <= 63 -> t'int (lsl_bv v (of_int k)) = (t'int v * 2^k) mod B).
+{ intros v k K. rewrite to_uint_lsl, to_uint_of_int by lia. unfold bv.Pow2int.pow2.
+  rewrite two_p_equiv, emod by (unfold B; lia). reflexivity. }
+assert (SR : forall v k, 0 <= k <= 63 -> t'int (lsr_bv v (of_int k)) = t'int v / 2^k).
+{ intros v k K. rewrite to_uint_lsr, to_uint_of_int by lia. unfold bv.Pow2int.pow2.
+  rewrite two_p_equiv, ediv; [reflexivity|apply Z.pow_pos_nonneg; lia]. }

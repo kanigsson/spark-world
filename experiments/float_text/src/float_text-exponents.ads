@@ -9,7 +9,8 @@ is
    is (if A >= 0 then A / B else -1 - (-(A + 1)) / B);
 
    function Log2_Pow10 (P : Powers.Decimal_Power) return Integer
-   is (Floor_Div (P * 108_853, 32_768));
+   is (Floor_Div (P * 108_853, 32_768))
+   with Post => Log2_Pow10'Result in -1_200 .. 1_200;
 
    function Cox_Power
      (E : Binary_Exponent; Skew : Boolean) return Powers.Decimal_Power
@@ -36,7 +37,17 @@ is
            Integer'Min (Bias (P) - 1 + Frac, Frac + 1 - (64 - Z) - L);
        begin
          (Frac + Bias (P) - E, Z - E - L - 3))
-   with Pre => Z in 4 .. 63, Inline;
+   with
+     Pre  => Z in 4 .. 63,
+     Post =>
+       (declare
+          Frac : constant Integer := Exact.Fraction_Bits (P);
+          G    : constant Prefix_Grid := Parser_Grid'Result;
+        begin
+          G.Shift = Z - (Frac + Bias (P) - G.Field) - Log2_Pow10 (Q) - 3
+          and then G.Shift >= 60 - Frac
+          and then (if G.Field > 1 then G.Shift = 60 - Frac)),
+     Inline;
 
    function YY_Shift (E : Binary_Exponent; K : Integer) return Integer
    is (E + Floor_Div ((-K) * 217_707, 2**16))

@@ -55,13 +55,13 @@ bench: build
 # Manual arithmetic lemma for the first non-exact cache row. The Why3 Coq
 # driver uses coqtop and the certificate modules are built with matching coqc.
 .PHONY: prove-tenth
-prove-tenth:
+prove-tenth: prove-cache
 	python3 tools/prove_tenth.py --gnatprove "$(GNATPROVE)" --jobs $(JOBS) --timeout $(PROOF_TIMEOUT)
 
 # Coq checks the two alignment regimes for all powers. Build the integer
 # modules once and replay the generated word and lookup obligations.
 COQ_DIR = obj/coq
-COQ_OBJECTS = $(addprefix $(COQ_DIR)/,FloorSum.vo CacheRow.vo CacheBounds.vo CachePacking.vo CacheScaling.vo CacheCertificate.vo AllScales.vo RoundingWindow.vo FormatterGrid.vo FormatterProjection.vo)
+COQ_OBJECTS = $(addprefix $(COQ_DIR)/,FloorSum.vo CacheRow.vo CacheBounds.vo CachePacking.vo CacheScaling.vo CacheCertificate.vo AllScales.vo RoundingWindow.vo FormatterGrid.vo FormatterProjection.vo ParserCell.vo DecimalUnits.vo ParserGrid.vo)
 $(COQ_DIR)/%.vo: coq/%.v
 	mkdir -p $(COQ_DIR)
 	cd $(COQ_DIR) && coqc -Q . '' -o $*.vo $(abspath $<)
@@ -71,6 +71,9 @@ $(COQ_DIR)/AllScales.vo: $(COQ_DIR)/CacheCertificate.vo $(COQ_DIR)/CacheScaling.
 $(COQ_DIR)/RoundingWindow.vo: $(COQ_DIR)/CacheRow.vo
 $(COQ_DIR)/FormatterGrid.vo: $(COQ_DIR)/RoundingWindow.vo
 $(COQ_DIR)/FormatterProjection.vo: $(COQ_DIR)/FormatterGrid.vo
+$(COQ_DIR)/ParserCell.vo: $(COQ_DIR)/RoundingWindow.vo
+$(COQ_DIR)/DecimalUnits.vo: $(COQ_DIR)/ParserCell.vo $(COQ_DIR)/FormatterProjection.vo
+$(COQ_DIR)/ParserGrid.vo: $(COQ_DIR)/DecimalUnits.vo
 .PHONY: prove-cache
 prove-cache: $(COQ_OBJECTS)
 	PYTHONDONTWRITEBYTECODE=1 python3 tools/prove_cache.py "$(GNATPROVE)" "$(JOBS)" "$(PROOF_TIMEOUT)"

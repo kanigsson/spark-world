@@ -47,8 +47,21 @@ def proof_body(context, name):
     modules = "ZArith Lia Bool CacheRow CacheBounds CachePacking FloorSum"
     if name == "all_words":
         modules += " AllScales"
-    if name == "window":
+    if name in ("window", "recovery"):
         modules += " FormatterProjection FormatterGrid RoundingWindow"
         template = template.replace("@LOG@", normalized.split("assert (Round", 1)[0])
-    return (f"Require Import {modules}.\nOpen Scope Z_scope.\n"
+        for fragment in ("floor", "num", "word", "code", "boundary"):
+            part = (directory / f"{fragment}.proof").read_text()
+            template = template.replace(f"@{fragment.upper()}@", part)
+    if name == "recovery":
+        modules += " ParserGrid ParserCell DecimalUnits"
+        names = "MB More Raw Skew Ulp Grid Exponent Kmin Coeff Lmax Digits Inside Normalized Shift Restore S Min WhenNormal Exact Result".split()
+        pattern = "Mag"
+        for part in names:
+            pattern = f"[{pattern} {part}]"
+        template = template.replace("@INTRO@", f"intros {pattern}.")
+        hidden = re.search(r"Axiom (temp___result_\d+'def) :\s*\(temp___result_\d+ = \(hidden p\)\)", context)[1]
+        template = template.replace("@HIDDEN@", f"destruct {hidden} as [E H]. now rewrite E in H.")
+    aliases = "Local Notation bv_equal := bool_eq.\n" if name == "recovery" else ""
+    return (aliases + f"Require Import {modules}.\nOpen Scope Z_scope.\n"
             + temporary_rewrites(context) + template.replace("@ROUND@", normalized))

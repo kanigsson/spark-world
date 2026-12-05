@@ -8,8 +8,8 @@ procedure Host_Checks is
    use type Bits;
    S     : String (Integer'Last - 2 .. Integer'Last) := "0.1";
    Short : constant String (Positive'Last - 7 .. Positive'Last) := "-1.25e-2";
-   --  Exercise the hypothesis independently of the conditional postcondition.
-   --  A broken selector which always chose the exact fallback would fail here.
+   --  Exercise the numerical cell predicate on both sides of every binary
+   --  exponent transition, with both signs.
    procedure Check_Cells (P : Precision) with Ghost is
       H : constant Bits := Exact.Hidden (P);
       procedure Both_Signs (Mag : Bits) is
