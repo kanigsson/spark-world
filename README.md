@@ -18,6 +18,8 @@ at various stages of completion. A more or less complete list:
 
 ## Libraries
 
+- [reed_solomon](libs/reed_solomon/README.md) recovers two known erasures or
+  locates and corrects one unknown corrupt shard, with end-to-end SPARK proofs.
 - [spark-sais](libs/spark-sais/README.md) builds suffix arrays and LCP arrays
   and implements the classical and bijective Burrows–Wheeler transforms.
 - git_changes: A library to access git information
