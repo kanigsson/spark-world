@@ -10,3 +10,7 @@ runtime even when a much looser mathematical bound would prove.
 Keep exact decimal midpoint probes and the source-width C++ formatting
 oracle independent of the conversion code. See README.md for the numerical
 contracts and end-to-end validation boundary.
+
+The public round-trip contract is conditional on `Numerical_Recovery`.
+The universal cache-to-cell implication is open in SPARK. Keep
+`make roundtrip-model` as an independent check of the rational geometry.

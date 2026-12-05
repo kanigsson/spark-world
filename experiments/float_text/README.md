@@ -121,6 +121,7 @@ make test-contracts
 make differential
 make flow
 make prove
+make roundtrip-model
 make bench
 make format-check
 ```
@@ -135,8 +136,8 @@ evaluates the defining inequalities with exact fractions.
 
 ### Proof status by variant
 
-GNATprove FSF 16.1.0 discharged all 1,172 project checks at level 2
-(131 by flow analysis and 1,041 by provers), with zero justified or unproved
+GNATprove FSF 16.1.0 discharged all 1,643 project checks at level 2
+(161 by flow analysis and 1,482 by provers), with zero justified or unproved
 checks. The SPARK conversion routines have proofs of run-time safety and
 termination. Their functional contracts cover different parts of conversion.
 
@@ -144,7 +145,7 @@ termination. Their functional contracts cover different parts of conversion.
 |---|---|---|
 | Exact reference | `Round` selects the ties-to-even rounding cell for an exact decimal coordinate and sticky bit. `Shortest` selects the closest coefficient on the coarsest feasible grid, with even decimal ties. Rounding that numerical decimal recovers the original finite magnitude. | Derive minimum significant-digit count and closest selection across decades from the grid criterion, and lift numerical recovery through text rendering and scanning. |
 | Original cached codec | Fixed-width multiplication bounds the product between two integers at most one apart. Endpoint projection, coarsest-grid coefficient choice and ties-to-even mantissa rounding have functional contracts. | Connect the certified powers and computed intervals to the exact decimal input and prove that the complete fast formatter and parser agree with the reference. The parser's `Pack` contract bounds its encoding by infinity. |
-| Cox unrounded scaling | Every caller satisfies the scaling domain, and the optimized kernel equals the full corrected product. The formatter's shortcuts and general path satisfy the same closest/coarsest-grid contract. For a retained prefix, `Pack` locates the rounding cell in the full-product model. `Convert_Prefix` establishes agreement of the necessary endpoints or exact cell membership for the full coordinate. | Exact rational certificates in Python connect the model to powers of ten and the actual binary and decimal grids. Connect nonzero scanner fields to the full text value and compose the two numerical directions. |
+| Cox unrounded scaling | Every caller satisfies the scaling domain, and the optimized kernel equals the full corrected product. The formatter's shortcuts and general path satisfy the same closest/coarsest-grid contract. For a retained prefix, `Pack` locates the rounding cell in the full-product model. `Convert_Prefix` establishes agreement of the necessary endpoints or exact cell membership for the full coordinate. | Discharge the numerical recovery predicate for every finite encoding in SPARK. The compiled table certificates and separate rational model cover the necessary grid identities. |
 | Portable Żmij `yy` (formatting only) | Exponent and shift bounds, lossless significand shifting, the limbs of the retained product, and output sign and signed-zero spelling. | Prove that the final coarse/fine candidate classifier always selects the shortest, closest round-tripping decimal, including asymmetric power-of-two cells. The upstream Lean theorem covers regularly spaced binary64 values in its own model. |
 
 `Float_Text.Syntax.Valid` specifies the accepted decimal grammar over the
@@ -169,15 +170,48 @@ begin
 end;
 ```
 
-The word-to-decimal routine specifies each digit by repeated division by ten.
-The scientific renderer preserves the coefficient digits, places the decimal
-point and spells the adjusted exponent. The outstanding text-level numerical
-obligation is to relate the scanner's nonzero prefix, decimal order and sticky
-tail to the value denoted by all input digits. Composing that result with the
-certified scaling geometry and the rounding-cell proofs would permit a public
-bit-for-bit round-trip theorem for every finite value. The native bit-cast
-adapter relies on the host ABI, and the exact model uses the GNAT runtime's
-word/big-integer conversions.
+### Public bit-for-bit round trip
+
+For either precision and every finite encoding, a SPARK client can prove the
+following implication from the public contracts.
+
+```ada
+if Numerical_Recovery (P, Raw) then
+   pragma Assert (Parse (P, Format (P, Raw)) = (Ok, Raw));
+end if;
+```
+
+The hypothesis uses only word arithmetic. It holds for both zeros. For a
+nonzero magnitude the fast formatter must select a positive coefficient, its
+adjusted decimal exponent must be in the parser's range, and the coefficient
+must lie between the two parser-grid midpoints for the original magnitude,
+with ties going to even. The predicate calls neither public conversion.
+
+GNATprove establishes that restoring the decimal places removed by the
+formatter puts the coefficient back inside the original integer window.
+It also establishes that the selected coefficient fits in 18 digits, and
+that the actual scientific renderer and scanner recover the full coefficient,
+sign and decimal exponent with a clear sticky bit. Two distinct magnitudes
+cannot occupy the same parser rounding cell. Together these results reduce
+the bit-for-bit text theorem to the numerical hypothesis above. General
+functional correctness for arbitrary long parser inputs is a separate question.
+
+`make roundtrip-model` checks the remaining geometry independently. It reads
+the compiled powers and grid parameters, certifies the aligned multiplications
+against rational powers of ten, and invokes Z3 on symbolic mantissas.
+The queries prove the endpoint inclusion rules, existence of a positive
+candidate, and membership of every selected decimal in its source cell
+across all possible relative binary fields. This covers subnormals,
+asymmetric powers of two and both midpoint parities. The Python checks also
+bound the adjusted exponent at the two format extremes.
+
+The unconditional SPARK theorem remains open. A direct attempt in
+`Select_Decimal` leaves three checks: the computed window is positive and
+nonempty, the adjusted order is in range, and the chosen word lies in the
+source magnitude's parser cell. GNATprove does not import the independently
+checked relationship between the emitted table values, the integer scaling
+code and the rational model. The native bit-cast adapter relies on the host
+ABI, and the exact model uses the GNAT runtime's word/big-integer conversions.
 
 In the earlier exhaustive execution check at `d4ab3cb`, Cox and Żmij matched libstdc++ for
 all 2,139,095,040 nonnegative finite binary32 encodings, and Cox parsed every
