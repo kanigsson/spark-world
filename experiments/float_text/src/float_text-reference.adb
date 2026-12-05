@@ -35,7 +35,7 @@ is
         (if Negative then Raw - Sign_Bit (P) else Raw);
    begin
       if Mag = 0 then
-         return (if Negative then "-0" else "0");
+         return Strings.Zero_Image (Negative);
       end if;
       declare
          D     : constant Exact.Decimal := Exact.Shortest (P, Mag);

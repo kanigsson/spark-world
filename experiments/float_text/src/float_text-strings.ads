@@ -73,48 +73,31 @@ is
                    S (J) = Last_Digit (Drop_Digits (V, S'Last - J))))
    with Ghost;
 
+   function Zero_Image (Negative : Boolean) return String
+   with
+     Post =>
+       Zero_Image'Result = (if Negative then "-0" else "0")
+       and then Syntax.Valid (Zero_Image'Result);
+
    function Decimal_Digits (Value : Bits) return String
    with
      Post =>
        Spells (Decimal_Digits'Result, Value)
        and then Decimal_Digits'Result'Length in 1 .. 20
        and then (for all C of Decimal_Digits'Result => C in '0' .. '9');
-   --  Meaning of the rendered fields, including the exponent adjustment for
-   --  placing the point immediately after the first coefficient digit.
-   function Scientific_Image
-     (Text : String; Negative : Boolean; Digits_Text : String; K : Integer)
-      return Boolean
-   is (declare
-         Head      : constant Positive := 1 + Boolean'Pos (Negative);
-         Last      : constant Positive :=
-           Head
-           + Digits_Text'Length
-           - 1
-           + Boolean'Pos (Digits_Text'Length > 1);
-         E         : constant Long_Long_Integer :=
-           Long_Long_Integer (K) + Long_Long_Integer (Digits_Text'Length) - 1;
-         Exp_Start : constant Positive := Last + 2 + Boolean'Pos (E < 0);
-       begin
-         Text'First = 1
-         and then Last <= Text'Last
-         and then (not Negative or else Text (1) = '-')
-         and then Text (Head) = Digits_Text (Digits_Text'First)
-         and then (Digits_Text'Length = 1
-                   or else (Text (Head + 1) = '.'
-                            and then Text (Head + 2 .. Last)
-                                     = Digits_Text
-                                         (Digits_Text'First
-                                          + 1
-                                          .. Digits_Text'Last)))
-         and then (if E = 0
-                   then Text'Last = Last
-                   else
-                     Exp_Start <= Text'Last
-                     and then Text (Last + 1) = 'e'
-                     and then (E > 0 or else Text (Last + 2) = '-')
-                     and then Spells
-                                (Text (Exp_Start .. Text'Last), Bits (abs E))))
-   with Ghost, Pre => Digits_Text'Length in 1 .. Exact.Capacity;
+   function Join_Fields
+     (Negative : Boolean; D, Exp : String; Exp_Negative : Boolean)
+      return String
+   is ((if Negative then "-" else "")
+       & D (D'First)
+       & (if D'Length > 1 then "." & D (D'First + 1 .. D'Last) else "")
+       & (if Exp'Length = 0 then "" elsif Exp_Negative then "e-" else "e")
+       & Exp)
+   with Pre => D'Length in 1 .. Exact.Capacity and Exp'Length <= 20, Inline;
+
+   function Adjusted_Exponent
+     (K : Integer; Length : Positive) return Long_Long_Integer
+   is (Long_Long_Integer (K) + Long_Long_Integer (Length) - 1);
 
    function Scientific
      (Negative : Boolean; Digits_Text : String; K : Integer) return String
@@ -123,7 +106,16 @@ is
        Digits_Text'Length in 1 .. Exact.Capacity
        and then (for all C of Digits_Text => C in '0' .. '9'),
      Post =>
-       Scientific_Image (Scientific'Result, Negative, Digits_Text, K)
+       (declare
+          E : constant Long_Long_Integer :=
+            Adjusted_Exponent (K, Digits_Text'Length);
+        begin
+          Scientific'Result
+          = Join_Fields
+              (Negative,
+               Digits_Text,
+               (if E = 0 then "" else Decimal_Digits (Bits (abs E))),
+               E < 0))
        and then Syntax.Valid (Scientific'Result)
        and then Scientific'Result'Length > 0
        and then (Scientific'Result (Scientific'Result'First) = '-') = Negative;

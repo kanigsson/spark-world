@@ -20,28 +20,31 @@ is
       Exp          : Wide range 0 .. Limit := 0;
       Exp_Negative : Boolean := False;
 
-      function Consistent_Prefix
-        (Value : Numeral; Consumed : Natural) return Boolean
-      is (Value.Lead < Bound (Value.Count)
-          and Value.Lead < 10**18
-          and (Value.Count = 0
-               or else (Value.Lead > 0
-                        and then Value.First in S'Range
-                        and then Value.Last in Value.First .. S'Last
-                        and then Value.Last - S'First < Consumed)))
-      with Ghost;
-
       procedure Mantissa_Digits
       with
         --  Each valid fraction calls this loop twice. Inlining keeps the
         --  digit count and prefix in registers across both runs.
         Inline_Always,
         Pre  =>
-          Pos <= S'Length and Leading <= Pos and Consistent_Prefix (N, Pos),
+          Pos <= S'Length
+          and Leading <= Pos
+          and N.Lead < Bound (N.Count)
+          and N.Lead < 10**18
+          and (N.Count = 0 or N.Lead > 0)
+          and (N.Count = 0
+               or else (N.First in S'Range
+                        and then N.Last in N.First .. S'Last
+                        and then N.Last - S'First < Pos)),
         Post =>
           Pos = Syntax.After_Digits (S, Pos'Old)
           and Leading <= Pos
-          and Consistent_Prefix (N, Pos)
+          and N.Lead < Bound (N.Count)
+          and N.Lead < 10**18
+          and (N.Count = 0 or N.Lead > 0)
+          and (N.Count = 0
+               or else (N.First in S'Range
+                        and then N.Last in N.First .. S'Last
+                        and then N.Last - S'First < Pos))
           and N.Negative = N.Negative'Old
           and ((N.Count = 0)
                = (N.Count'Old = 0 and then Syntax.All_Zero (S, Pos'Old, Pos)))
@@ -57,7 +60,17 @@ is
             pragma
               Loop_Invariant
                 (Pos in Pos'Loop_Entry .. Stop and Leading <= Pos);
-            pragma Loop_Invariant (Consistent_Prefix (N, Pos));
+            pragma
+              Loop_Invariant
+                (N.Lead < Bound (N.Count)
+                   and N.Lead < 10**18
+                   and (N.Count = 0 or N.Lead > 0));
+            pragma
+              Loop_Invariant
+                (N.Count = 0
+                   or else (N.First in S'Range
+                            and then N.Last in N.First .. S'Last
+                            and then N.Last - S'First < Pos));
             pragma
               Loop_Invariant
                 ((N.Count = 0)
@@ -226,73 +239,63 @@ is
       end if;
    end Digit_Run;
 
-   --  Assigning a digit string to a slice changes its lower bound.
-   procedure Copy_Spelling (Source, Copy : String; V : Bits)
-   with
-     Ghost,
-     Pre  => Spells (Source, V) and then Source = Copy,
-     Post => Spells (Copy, V)
-   is
+   function Zero_Image (Negative : Boolean) return String is
    begin
-      for J in Copy'Range loop
-         declare
-            K : constant Positive := Source'First + (J - Copy'First);
-         begin
-            pragma Assert (Copy (J) = Source (K));
-            pragma Assert (Source'Last - K = Copy'Last - J);
-            pragma
-              Assert (Copy (J) = Last_Digit (Drop_Digits (V, Copy'Last - J)));
-         end;
-         pragma
-           Loop_Invariant
-             (for all K in Copy'First .. J =>
-                Copy (K) = Last_Digit (Drop_Digits (V, Copy'Last - K)));
-      end loop;
-   end Copy_Spelling;
+      if Negative then
+         Digit_Run ("-0", 1, 2);
+         return "-0";
+      else
+         Digit_Run ("0", 0, 1);
+         return "0";
+      end if;
+   end Zero_Image;
+
+   --  Establish the grammar from the three maximal digit runs. The caller
+   --  supplies the numeric meaning of the coefficient and exponent digits.
+   function Assemble
+     (Negative : Boolean; D, Exp : String; Exp_Negative : Boolean)
+      return String
+   with
+     Pre  =>
+       D'Length in 1 .. Exact.Capacity
+       and then Exp'Length <= 20
+       and then (for all C of D => C in '0' .. '9')
+       and then (for all C of Exp => C in '0' .. '9'),
+     Post =>
+       Assemble'Result = Join_Fields (Negative, D, Exp, Exp_Negative)
+       and then Syntax.Valid (Assemble'Result)
+       and then Assemble'Result'Length > 0
+       and then ((Assemble'Result (Assemble'Result'First) = '-') = Negative)
+   is
+      Sign      : constant Natural := Boolean'Pos (Negative);
+      Last      : constant Positive :=
+        Sign + D'Length + Boolean'Pos (D'Length > 1);
+      Has_Exp   : constant Boolean := Exp'Length > 0;
+      Exp_Start : constant Natural :=
+        Last + Boolean'Pos (Has_Exp) + Boolean'Pos (Has_Exp and Exp_Negative);
+      R         : constant String (1 .. Exp_Start + Exp'Length) :=
+        Join_Fields (Negative, D, Exp, Exp_Negative);
+   begin
+      Digit_Run (R, Sign, Sign + 1);
+      if D'Length > 1 then
+         Digit_Run (R, Sign + 2, Last);
+      end if;
+      pragma Assert (Syntax.After_Sign (R, 0) = Sign);
+      pragma Assert (Syntax.Mantissa (R).Last = Last);
+      if Has_Exp then
+         Digit_Run (R, Exp_Start, R'Length);
+         pragma Assert (Syntax.After_Sign (R, Last + 1) = Exp_Start);
+      end if;
+      return R;
+   end Assemble;
 
    function Scientific
      (Negative : Boolean; Digits_Text : String; K : Integer) return String
    is
-      D            : constant String (1 .. Digits_Text'Length) := Digits_Text;
-      E            : constant Wide := Wide (K) + Wide (D'Length) - 1;
-      Exp          : constant String :=
+      E   : constant Wide := Adjusted_Exponent (K, Digits_Text'Length);
+      Exp : constant String :=
         (if E = 0 then "" else Decimal_Digits (Bits (abs E)));
-      Sign         : constant Natural := Boolean'Pos (Negative);
-      Point        : constant Natural := Boolean'Pos (D'Length > 1);
-      Mantissa_End : constant Positive := Sign + D'Length + Point;
-      Exp_Start    : constant Natural :=
-        Mantissa_End + Boolean'Pos (E /= 0) + Boolean'Pos (E < 0);
-      R            : String (1 .. Exp_Start + Exp'Length)
-      with Relaxed_Initialization;
    begin
-      if Negative then
-         R (1) := '-';
-      end if;
-      R (Sign + 1) := D (1);
-      if D'Length > 1 then
-         R (Sign + 2) := '.';
-         R (Sign + 3 .. Mantissa_End) := D (2 .. D'Last);
-      end if;
-      if E /= 0 then
-         R (Mantissa_End + 1) := 'e';
-         if E < 0 then
-            R (Mantissa_End + 2) := '-';
-         end if;
-         R (Exp_Start + 1 .. R'Last) := Exp;
-      end if;
-      pragma Assert (for all J in R'Range => R (J)'Initialized);
-      if E /= 0 then
-         Copy_Spelling (Exp, R (Exp_Start + 1 .. R'Last), Bits (abs E));
-         Digit_Run (R, Exp_Start, R'Length);
-         pragma Assert (Syntax.After_Sign (R, Mantissa_End + 1) = Exp_Start);
-      end if;
-      Digit_Run (R, Sign, Sign + 1);
-      if D'Length > 1 then
-         Digit_Run (R, Sign + 2, Mantissa_End);
-      end if;
-      pragma Assert (Syntax.After_Sign (R, 0) = Sign);
-      pragma Assert (Syntax.Mantissa (R).Whole = Sign + 1);
-      pragma Assert (Syntax.Mantissa (R).Last = Mantissa_End);
-      return R;
+      return Assemble (Negative, Digits_Text, Exp, E < 0);
    end Scientific;
 end Float_Text.Strings;
