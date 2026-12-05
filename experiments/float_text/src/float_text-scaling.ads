@@ -1,4 +1,5 @@
 with Float_Text.Powers;
+with Float_Text.Cache_Math;
 
 private package Float_Text.Scaling
   with SPARK_Mode, Always_Terminates
@@ -11,6 +12,15 @@ is
    --  With B = 2**64 the cached numerator is B * High - Correction.
    function Cached (Q : Powers.Decimal_Power) return Power
    with Inline, Post => (if Q = -1 then Cached'Result = Tenth);
+
+   use type Cache_Math.Big.Big_Integer;
+   function Numerator (C : Power) return Cache_Math.Big.Valid_Big_Integer
+   is (Cache_Math.Words.To_Big_Integer (C.High)
+       * 2**64
+       - Cache_Math.Words.To_Big_Integer (C.Correction))
+   with Ghost;
+   procedure Check_Cache (Q : Powers.Decimal_Power)
+   with Ghost, Post => Numerator (Cached (Q)) = Cache_Math.Rounded (Q);
 
    subtype Shift_Count is Natural range 0 .. 63;
 

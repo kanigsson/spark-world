@@ -1,0 +1,41 @@
+intro Q. cbn zeta. temps.
+@ROUND@
+rewrite Round, lookup__def_axiom.
+set (P := fun i => stored_numerator (get table i) = cached_num i).
+assert (join : forall l mid h : Z,
+  (forall i, l <= i <= mid -> P i) ->
+  (forall i, mid+1 <= i <= h -> P i) ->
+  forall i, l <= i <= h -> P i).
+{ intros l mid h L R i I. destruct (Z_le_dec i mid); [apply L|apply R]; lia. }
+assert (single : forall (i:Z) m t sh ig eg mm tt,
+  get table i = us_rep'mk (us_split_fields'mk (of_rep m) (of_rep1 t) sh ig eg) ->
+  t'int1 m = mm -> t'int t = tt ->
+  (73786976294838206464 <= mm <= 147573952589676412927) ->
+  Z.quot (mm*2^64+tt+(if eg then 7 else 8)) 8 = cached_num i ->
+  forall n, i <= n <= i -> P n).
+{ intros i m t sh ig eg mm tt V M T Range Val n I.
+  replace n with i by lia. unfold P. rewrite V.
+  assert (R : in_range m) by (unfold in_range, ule1; rewrite rliteral_axiom6, rliteral_axiom7, M; exact Range).
+  destruct eg; [rewrite (proj1 (stored_numerator__def_axiom _)) by reflexivity
+               |rewrite (proj2 (stored_numerator__def_axiom _)) by discriminate];
+    cbn [us_split_fields1 rec__ada___float_text__powers__entry_value__m
+          rec__ada___float_text__powers__entry_value__tail];
+    rewrite coerce_axiom by exact R; rewrite coerce_axiom1, M,T; exact Val. }
+(* Instantiate Why3's aggregate axiom with the records in its definition
+   of the Ada table. The resulting conjuncts identify all 667 entries. *)
+@ROWS@
+pose proof table__def_axiom as Table. cbv zeta in Table.
+rewrite <- Table in Rows. cbv zeta in Rows. clear Table.
+@LITERALS@
+let rows := fresh in pose proof (proj1 Rows) as rows; clear Rows;
+let rec last_idx T := lazymatch T with | _ /\ ?b => last_idx b | get table ?i = _ => constr:(i) end in
+let rec build H :=
+  lazymatch type of H with
+  | ?L /\ ?R => let mid := last_idx L in
+    let hl := fresh in let hr := fresh in destruct H as [hl hr];
+    apply (join _ mid _); [clear hr; build hl | clear hl; build hr]
+  | get table ?i = _ =>
+    eapply (single i _ _ _ _ _ _ _ H);
+    [literal | literal | split; discriminate || reflexivity | vm_compute; reflexivity]
+  end in
+assert (C : forall n, -341 <= n <= 325 -> P n) by build rows; exact (C q Q).

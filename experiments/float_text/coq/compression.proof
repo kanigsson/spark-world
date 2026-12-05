@@ -1,0 +1,62 @@
+Open Scope bool_scope.
+intros Q. cbn zeta. temps. intro Entry.
+@ROUND@
+rewrite Round in Entry |- *. pose proof (cached_range q Q) as Range.
+assert (ediv : forall a m, 0 < m -> int.EuclideanDivision.div a m = a/m).
+{ intros a m M. apply int.EuclideanDivision.Div_unique; auto. pose proof (div_bounds a m M). nia. }
+assert (emod : forall a m, 0 < m -> int.EuclideanDivision.mod1 a m = a mod m).
+{ intros a m M. unfold int.EuclideanDivision.mod1. rewrite ediv by lia.
+  rewrite Z.mod_eq by lia. ring. }
+assert (nz : forall w, bool_ne1 w rliteral3 = negb (t'int1 w =? 0)).
+{ intro w. destruct (t'int1 w =? 0) eqn:E; cbn [negb].
+  - apply Z.eqb_eq in E. apply (proj2 (bool_ne'def1 _ _)). apply to_uint_extensionality1. now rewrite rliteral_axiom3.
+  - apply Z.eqb_neq in E. apply (proj1 (bool_ne'def1 _ _)). intro Eq. rewrite Eq, rliteral_axiom3 in E. lia. }
+assert (flag : forall b, to_int3 b = if b then 1 else 0).
+{ intros []; [apply (proj1 (to_int'def2 true)); reflexivity|apply (proj2 (to_int'def2 false)); discriminate]. }
+set (m := to_rep1 (rec__ada___float_text__powers__entry_value__m (us_split_fields3 v))).
+set (tw := to_rep (rec__ada___float_text__powers__entry_value__tail (us_split_fields3 v))).
+set (ex := rec__ada___float_text__powers__entry_value__tail_exact (us_split_fields3 v)).
+pose proof (t'axiom m) as M. pose proof (t'axiom1 tw) as T.
+assert (V : Z.quot (t'int m*B+t'int1 tw+(if ex then 7 else 8)) 8 = cached_num q).
+{ destruct (stored_numerator__def_axiom v) as [L R]. fold ex in L,R.
+  destruct ex; [rewrite L in Entry by reflexivity|rewrite R in Entry by discriminate]; exact Entry. }
+rewrite pack_limbs in V by lia.
+set (f := negb (t'int1 tw mod 8 =? 0) || negb ex) in *.
+assert (F : 0 <= (if f then 1 else 0) <= 1) by (destruct f; lia).
+assert (TV : t'int (toBig (udiv1 tw rliteral11)) = t'int1 tw/8).
+{ rewrite <- toBig_to_uint, to_uint_udiv1, rliteral_axiom11, ediv by lia. reflexivity. }
+assert (BV : t'int (of_int (to_int3 (bool_ne1 (urem1 tw rliteral11) rliteral3 || negb ex))) =
+              if f then 1 else 0).
+{ rewrite nz, to_uint_urem1, rliteral_axiom11, emod, flag by lia.
+  fold f. rewrite to_uint_of_int by lia. reflexivity. }
+assert (Nonneg : 0 <= t'int1 tw/8) by (apply Z.div_pos; lia).
+unfold B in Range; change (2^64) with 18446744073709551616 in Range.
+assert (MV : t'int (mul m rliteral10) = t'int m * 2305843009213693952).
+{ rewrite to_uint_mul_bounded; rewrite rliteral_axiom10; lia. }
+assert (PV : t'int (packed v) = cached_num q).
+{ unfold packed. fold m tw ex. rewrite to_uint_add_bounded; rewrite BV;
+  rewrite to_uint_add_bounded; rewrite MV, TV; lia. }
+set (n := cached_num q) in *.
+assert (NR : 0 <= n <= B*(B-1)) by (unfold B; lia).
+destruct (split_limbs n NR) as [Fit Eq].
+assert (small : forall w, 0 <= t'int w < B -> t'int1 (toSmall w) = t'int w).
+{ intros w W. symmetry. apply toSmall_to_uint. unfold ule. rewrite rliteral_axiom6. unfold B in W; lia. }
+assert (U : t'int (udiv (packed v) rliteral7) = n/B).
+{ rewrite to_uint_udiv, PV, rliteral_axiom7, ediv by lia. reflexivity. }
+assert (R : t'int (urem (packed v) rliteral7) = n mod B).
+{ rewrite to_uint_urem, PV, rliteral_axiom7, emod by lia. reflexivity. }
+assert (Bp : 0 < B) by reflexivity. pose proof (Z.mod_pos_bound n B Bp) as Rem.
+assert (Quot : 0 <= n/B < B) by (pose proof (div_bounds n B Bp); unfold B in *; lia).
+assert (RL : t'int1 (toSmall (urem (packed v) rliteral7)) = n mod B).
+{ rewrite small, R; auto. rewrite R; auto. }
+assert (UL : t'int1 (toSmall (udiv (packed v) rliteral7)) = n/B).
+{ rewrite small, U; auto. rewrite U; auto. }
+rewrite numerator__def_axiom. unfold split.
+cbn [us_split_fields1 rec__ada___float_text__scaling__power__high rec__ada___float_text__scaling__power__correction].
+rewrite !coerce_axiom, nz, RL, flag.
+assert (bit : 0 <= (if negb (n mod B =? 0) then 1 else 0) <= 1) by (destruct (n mod B =? 0); simpl; lia).
+rewrite to_uint_add_bounded1; rewrite to_uint_of_int1 by lia; rewrite UL.
+- rewrite to_uint_sub1, rliteral_axiom3, RL, emod by lia.
+  change (int.Power.power 2 64) with B. change 18446744073709551616 with B. rewrite Z.sub_0_l.
+  destruct (n mod B =? 0); exact Eq.
+- destruct (n mod B =? 0); exact (proj2 Fit).

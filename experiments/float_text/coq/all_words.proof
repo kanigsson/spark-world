@@ -1,0 +1,79 @@
+intros E S. cbn zeta. temps. intros [[[[[Aligned P] K] Q] R] Code].
+unfold in_range1 in E. unfold in_range2 in S.
+@ROUND@
+rewrite Round in P. change (int.Power.power 2 64) with B in P.
+pose proof (t'axiom x) as X. pose proof (t'axiom h) as H.
+pose proof (t'axiom delta_limb) as DL. pose proof (t'axiom1 k) as KB.
+assert (ediv : forall v m, 0 < m -> int.EuclideanDivision.div v m = v/m).
+{ intros v m M. apply int.EuclideanDivision.Div_unique; auto.
+  pose proof (div_bounds v m M). nia. }
+assert (emod : forall v m, 0 <= v < m -> int.EuclideanDivision.mod1 v m = v).
+{ intros v m V. unfold int.EuclideanDivision.mod1. rewrite ediv, Z.div_small by lia. ring. }
+assert (right : forall v n, 0 <= n <= 128 ->
+  t'int1 (lsr_bv1 v (of_int1 n)) = t'int1 v / 2^n).
+{ intros v n N. rewrite to_uint_lsr1, to_uint_of_int1 by lia.
+  unfold bv.Pow2int.pow2. rewrite two_p_equiv, ediv; [reflexivity|apply Z.pow_pos_nonneg; lia]. }
+(* Recover the two unwrapped 64-by-64 products from the Why3 word model. *)
+
+assert (Product : forall a b, t'int1 (mul1 (toBig a) (toBig b)) = t'int a*t'int b).
+{ intros a b. pose proof (t'axiom a). pose proof (t'axiom b).
+  rewrite to_uint_mul_bounded1; rewrite <- !toBig_to_uint; nia. }
+assert (C : t'int1 (lsr_bv1 (mul1 (toBig x) (toBig delta_limb)) (of_int1 64)) =
+            t'int x*t'int delta_limb /B).
+{ rewrite right, Product by lia. reflexivity. }
+assert (KI : t'int1 k = t'int x*t'int h - t'int x*t'int delta_limb/B).
+{ rewrite K, to_uint_sub_bounded1; rewrite Product, C; [reflexivity|].
+  pose proof (cached_range e E). assert (t'int h >= 1) by (unfold B in *; lia).
+  assert (t'int x*t'int delta_limb / B <= t'int x).
+  { apply Z.div_le_upper_bound; unfold B; nia. } nia. }
+set (t0 := 2^(65+s)).
+assert (Bp : 0 < t0) by (unfold t0; apply Z.pow_pos_nonneg; lia).
+assert (QI : t'int1 q = t'int1 k / t0).
+{ rewrite Q, right by lia. reflexivity. }
+pose proof (div_bounds (t'int1 k) (t0) Bp) as QB. rewrite <- QI in QB.
+pose proof (t'axiom1 q) as Q0.
+(* The quotient shifted back to its original position still fits in 128 bits. *)
+assert (shifted : t'int1 (lsl_bv1 q (of_int1 (65+s))) = t'int1 q * t0).
+{ rewrite to_uint_lsl1, to_uint_of_int1 by lia. unfold bv.Pow2int.pow2.
+  rewrite two_p_equiv, emod; [reflexivity|nia]. }
+assert (RI : t'int1 r = t'int1 k - t'int1 q * t0).
+{ rewrite R, to_uint_sub_bounded1; rewrite shifted; [reflexivity|nia]. }
+assert (BC : to_int2 (bool_gt1 r rliteral5) = if 1 <? t'int1 r then 1 else 0).
+{ destruct (1 <? t'int1 r) eqn:Cmp.
+  - apply Z.ltb_lt in Cmp. apply (proj1 (to_int'def2 _)).
+    apply (proj1 (bool_gt'def1 _ _)). unfold ugt1. now rewrite rliteral_axiom5.
+  - apply Z.ltb_ge in Cmp. apply (proj2 (to_int'def2 _)).
+    rewrite (proj2 (bool_gt'def1 _ _)); [discriminate|].
+    unfold ugt1. rewrite rliteral_axiom5. lia. }
+assert (Bit : 0 <= to_int2 (bool_gt1 r rliteral5) <= 1).
+{ rewrite BC. destruct (1 <? t'int1 r); lia. }
+assert (Min : 2*B <= t0).
+{ unfold t0. rewrite Z.pow_add_r by lia. unfold B. change (2^65) with 36893488147419103232. pose proof (Z.pow_pos_nonneg 2 s ltac:(lia) ltac:(lia)). lia. }
+assert (Fits : 0 <= 2*t'int1 q + 1 < B) by (unfold B in *; nia).
+assert (small : t'int (toSmall q) = t'int1 q).
+{ symmetry. apply toSmall_to_uint. unfold ule1. rewrite rliteral_axiom6. unfold B in Fits. lia. }
+assert (prod : t'int (mul rliteral9 (toSmall q)) = 2*t'int1 q).
+{ rewrite to_uint_mul_bounded; rewrite rliteral_axiom9, small; unfold B in Fits; lia. }
+assert (flag : t'int (of_int (to_int2 (bool_gt1 r rliteral5))) = to_int2 (bool_gt1 r rliteral5)).
+{ apply to_uint_of_int. lia. }
+rewrite Code, to_uint_add_bounded; rewrite prod, flag; [|unfold B in Fits; lia].
+rewrite BC. 
+assert (Alignment : t'int x mod 512 = 0 \/ (t'int x mod 16 = 0 /\ 8 <= s)).
+{ assert (modulus : forall d, 0 < t'int d -> urem x d = rliteral -> t'int x mod t'int d = 0).
+  { intros d D Eq. apply (f_equal t'int) in Eq.
+    rewrite to_uint_urem, rliteral_axiom in Eq.
+    unfold int.EuclideanDivision.mod1 in Eq. rewrite ediv in Eq by lia.
+    rewrite Z.mod_eq by lia. lia. }
+  destruct Aligned as [L|[L S8]]; [left|right; split; [|exact S8]];
+    [rewrite <- rliteral_axiom7|rewrite <- rliteral_axiom8]; apply modulus; auto;
+    rewrite rliteral_axiom7 || rewrite rliteral_axiom8; lia. }
+rewrite code__def_axiom. cbn zeta. temps. rewrite numerator__def_axiom, denominator__def_axiom. temps.
+rewrite binary_factor__def_axiom. temps. rewrite Log.
+change (int.Power.power 5) with (Z.pow 5). change (int.Power.power 2) with (Z.pow 2).
+fold (bin_exponent e) (num e) (den e).
+assert (Bt : 2^(129+s) = base s).
+{ unfold base,B. replace (129+s) with (64+(65+s)) by ring. rewrite Z.pow_add_r by lia. reflexivity. }
+rewrite Bt. pose proof (positive_num e). assert (D : 0 < base s*den e) by (unfold base; fold t0; unfold B; nia).
+rewrite !Z.quot_div_nonneg by nia.
+pose proof (all_scales e (t'int x) s (t'int h) (t'int delta_limb) E ltac:(unfold B; lia) S Alignment ltac:(rewrite Z.mul_comm; exact P)) as Result.
+fold t0 in Result. cbn zeta in Result. rewrite <- KI, <- QI, <- RI in Result. exact Result.

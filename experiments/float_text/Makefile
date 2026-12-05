@@ -57,3 +57,18 @@ bench: build
 .PHONY: prove-tenth
 prove-tenth:
 	python3 tools/prove_tenth.py --gnatprove "$(GNATPROVE)" --jobs $(JOBS) --timeout $(PROOF_TIMEOUT)
+
+# Coq checks the two alignment regimes for all powers. Build the integer
+# modules once and replay the generated word and lookup obligations.
+COQ_DIR = obj/coq
+COQ_OBJECTS = $(addprefix $(COQ_DIR)/,FloorSum.vo CacheRow.vo CacheBounds.vo CachePacking.vo CacheScaling.vo CacheCertificate.vo AllScales.vo)
+$(COQ_DIR)/%.vo: coq/%.v
+	mkdir -p $(COQ_DIR)
+	cd $(COQ_DIR) && coqc -Q . '' -o $*.vo $(abspath $<)
+$(COQ_DIR)/CacheRow.vo: $(COQ_DIR)/FloorSum.vo
+$(COQ_DIR)/CacheBounds.vo $(COQ_DIR)/CachePacking.vo $(COQ_DIR)/CacheScaling.vo $(COQ_DIR)/CacheCertificate.vo: $(COQ_DIR)/CacheRow.vo
+$(COQ_DIR)/AllScales.vo: $(COQ_DIR)/CacheCertificate.vo $(COQ_DIR)/CacheScaling.vo
+.PHONY: prove-cache
+prove-cache: $(COQ_OBJECTS)
+	PYTHONDONTWRITEBYTECODE=1 python3 tools/prove_cache.py "$(GNATPROVE)" "$(JOBS)" "$(PROOF_TIMEOUT)"
+prove: prove-cache

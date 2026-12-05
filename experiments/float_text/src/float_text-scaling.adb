@@ -5,24 +5,45 @@ package body Float_Text.Scaling
 is
    use Interfaces;
    type Table is array (Powers.Decimal_Power) of Power;
+   function Packed (V : Powers.Entry_Value) return Wide
+   is (V.M
+       * 2**61
+       + Wide (V.Tail / 8)
+       + Boolean'Pos (V.Tail mod 8 /= 0 or else not V.Tail_Exact));
+
+   function Split (V : Wide) return Power
+   is (declare
+         Low : constant Bits := Bits (V mod 2**64);
+       begin
+         (Bits (V / 2**64) + Boolean'Pos (Low /= 0), 0 - Low));
+
    function Entry_At (Q : Powers.Decimal_Power) return Power
-   with Post => (if Q = -1 then Entry_At'Result = Tenth)
-   is
-      V        : constant Powers.Entry_Value := Powers.Lookup (Q);
-      Fraction : constant Bits :=
-        Shift_Left (Bits (V.M mod 8), 61) + Shift_Right (V.Tail, 3);
-      Low      : constant Bits :=
-        Fraction + Boolean'Pos (V.Tail mod 8 /= 0 or else not V.Tail_Exact);
-      H        : constant Bits := Bits (V.M / 8);
-   begin
-      return
-        (H + Boolean'Pos (V.M mod 8 /= 0 or else not V.Integral), 0 - Low);
-   end Entry_At;
+   is (Split (Packed (Powers.Lookup (Q))))
+   with Post => (if Q = -1 then Entry_At'Result = Tenth);
 
    Cache : constant Table := [for Q in Table'Range => Entry_At (Q)];
 
    function Cached (Q : Powers.Decimal_Power) return Power
    is (Cache (Q));
+
+   procedure Check_Compression
+     (Q : Powers.Decimal_Power; V : Powers.Entry_Value)
+   with
+     Ghost,
+     Pre  => Powers.Stored_Numerator (V) = Cache_Math.Rounded (Q),
+     Post => Numerator (Split (Packed (V))) = Cache_Math.Rounded (Q)
+   is
+   begin
+      null;
+   end Check_Compression;
+
+   procedure Check_Cache (Q : Powers.Decimal_Power) is
+      V : constant Powers.Entry_Value := Powers.Lookup (Q);
+   begin
+      Powers.Check_Entry (Q);
+      Check_Compression (Q, V);
+      pragma Assert (Cached (Q) = Split (Packed (V)));
+   end Check_Cache;
 
    function High (V : Wide) return Bits
    is (Bits (Shift_Right (V, 64)));
