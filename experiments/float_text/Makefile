@@ -38,6 +38,15 @@ differential: test bin/oracle
 	python3 tests/differential.py
 	python3 tests/specification.py
 
+# Compose the compiled table certificates with the exact rational cell model.
+# The SMT queries use the Z3 command-line interface and check each answer.
+Z3 ?= z3
+.PHONY: roundtrip-model
+roundtrip-model:
+	$(GPRBUILD) -p -P tests.gpr -j$(JOBS) float_text-dump_scaling_cache.adb
+	python3 tools/check_scaling.py bin/float_text-dump_scaling_cache
+	python3 tools/check_roundtrip.py "$(Z3)"
+
 .PHONY: bench
 bench: build
 	$(GPRBUILD) -p -P tests.gpr -j$(JOBS)
