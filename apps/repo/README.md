@@ -38,3 +38,28 @@ directly; other byte strings use a null field and a sibling `*_base64` field.
 `changes --json` emits the existing [git_changes comparison
 document](../../libs/git_changes/docs/machine-protocol.md). Exit status 0 means
 success, including an empty search, 2 indicates an error and 3 a stale reference.
+
+## Editing
+
+```sh
+ref=$(repo show src/example.adb --lines 8..10 --refs)
+repo edit "$ref" --replacement-file new-lines.txt --preview
+repo edit "$ref" --replacement-file new-lines.txt --apply
+```
+
+Preview is the default. `--replace TEXT` supplies literal bytes; an empty
+string deletes the selection. `--replacement-file -` reads stdin.
+Only worktree regular files are editable. Preview emits a unified diff.
+Apply reads the whole current file under the same root lock as `spark-patch`,
+checks it against the observed bytes, and publishes one file by rename.
+Regular permission bits are preserved. The index is untouched. Other writers
+using this publisher share its lock; independent writers must be quiescent
+during publication. POSIX rename supplies atomic file replacement, while
+an arbitrary writer can race the final check. See the
+[patch publisher](../../apps/spark_diff/README.md) for filesystem assumptions.
+
+`make prove` checks the new SPARK core, including the contract that replaying
+the preview reconstructs the requested splice. It uses the checked renderer
+in `spark_diff`. Git capture, the filesystem, hashing, UI and process I/O are
+adapter boundaries. The edit limit is the renderer's `Unified_Rows.Max_File`
+(67,108,799 bytes on a 32-bit Integer target), applied to both file versions.

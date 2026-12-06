@@ -125,6 +125,14 @@ def parser():
     selection.add_argument("--lines", help="one-based inclusive line range (default 1..40)")
     selection.add_argument("--bytes", help="zero-based half-open byte range")
     show.add_argument("--context", type=number, help="extra lines before and after selection")
+    edit = sub.add_parser("edit", help="preview or apply an exact worktree replacement")
+    edit.add_argument("ref", help="location returned by search or show")
+    src = edit.add_mutually_exclusive_group(required=True)
+    src.add_argument("--replace", help="literal replacement, including the empty string")
+    src.add_argument("--replacement-file", help="read replacement bytes from a file or - for stdin")
+    mode = edit.add_mutually_exclusive_group()
+    mode.add_argument("--apply", action="store_true", help="publish the checked replacement")
+    mode.add_argument("--preview", action="store_true", help="print a unified diff (default)")
     return p
 
 
@@ -170,6 +178,14 @@ def run():
             raise ValueError("--limit must be positive")
         emit_locations(work(["search", args.pattern, args.base or "HEAD", args.at or "worktree",
                              scope, str(args.limit)]), args)
+    elif args.command == "edit":
+        root, git_dir, state, path, digest, kind, a, b = decode_ref(args.ref)
+        if (state, kind) != (b"worktree", b"file"):
+            raise ValueError("editing requires an observed worktree regular file")
+        data = os.fsencode(args.replace) if args.replace is not None else None
+        result = work(["apply" if args.apply else "preview", state, path, digest, kind,
+                       "bytes", a, b, "0", root, git_dir, args.replacement_file or "-"], stdin=data)
+        sys.stdout.buffer.write(result)
     else:
         emit_locations(work(["show", *locate(args)]), args)
 

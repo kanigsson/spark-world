@@ -82,6 +82,66 @@ class Repository(unittest.TestCase):
         self.cli("show", "new", "--bytes", "0..1000", code=2)
         self.cli("show", "repo1.invalid", code=2)
 
+    def test_preview_and_apply(self):
+        self.file.chmod(0o751)
+        original = self.file.read_bytes()
+        ref = self.cli("show", "new", "--bytes", "7..12", "--refs").strip()
+        replacement = b"word\r\nextra\n"
+        patch = self.cli("edit", ref, "--replacement-file", "-", "--preview", data=replacement)
+        self.assertEqual(self.file.read_bytes(), original)
+        expected = original[:7] + replacement + original[12:]
+        subprocess.run(["git", "apply", "--whitespace=nowarn", "-"], cwd=self.root, input=patch, check=True)
+        self.assertEqual(self.file.read_bytes(), expected)
+        self.file.write_bytes(original)
+        self.file.chmod(0o751)
+        self.cli("edit", ref, "--replacement-file", "-", "--apply", data=replacement)
+        self.assertEqual(self.file.read_bytes(), expected)
+        self.assertEqual(self.file.stat().st_mode & 0o777, 0o751)
+        self.assertEqual(self.git("diff", "--cached"), b"")
+        self.cli("edit", ref, "--replace", "again", "--apply", code=3)
+
+    def test_stale_between_read_and_publish(self):
+        original = self.file.read_bytes()
+        ref = self.cli("show", "new", "--bytes", "0..6", "--refs").strip()
+        fifo = self.root / "replacement"
+        os.mkfifo(fifo)
+        with subprocess.Popen([REPO, "edit", ref, "--replacement-file", fifo, "--apply"],
+                              cwd=self.root, stdout=subprocess.PIPE, stderr=subprocess.PIPE) as process:
+            # Opening the writer synchronizes with the reader, after it has
+            # checked the reference and before it can enter the publisher.
+            with fifo.open("wb") as writer:
+                self.file.write_bytes(original + b"concurrent")
+                writer.write(b"new")
+            _, error = process.communicate(timeout=10)
+        self.assertEqual(process.returncode, 3, error)
+        self.assertEqual(self.file.read_bytes(), original + b"concurrent")
+
+    def test_edit_boundaries(self):
+        for old, first, stop, replacement in (
+                (b"", 0, 0, b"x"), (b"x", 0, 1, b""), (b"a\n", 2, 2, b"b"),
+                (b"a", 1, 1, b"b"), (b"a\r\nb", 1, 3, b""), (b"abc", 1, 2, b"b")):
+            with self.subTest(old=old, first=first, stop=stop):
+                self.file.write_bytes(old)
+                ref = self.cli("show", "new", "--bytes", f"{first}..{stop}", "--refs").strip()
+                preview = self.cli("edit", ref, "--replace", replacement)
+                expected = old[:first] + replacement + old[stop:]
+                if old != expected:
+                    subprocess.run(["git", "apply", "--unidiff-zero", "-"], cwd=self.root,
+                                   input=preview, check=True)
+                    self.assertEqual(self.file.read_bytes(), expected)
+                    self.file.write_bytes(old)
+                else:
+                    self.assertEqual(preview, b"")
+                self.cli("edit", ref, "--replace", replacement, "--apply")
+                self.assertEqual(self.file.read_bytes(), expected)
+
+    def test_read_only_refs(self):
+        (self.root / "link").symlink_to("new")
+        for source, state in (("link", "worktree"), ("new", "index"), ("new", "HEAD")):
+            ref = self.cli("show", source, "--at", state, "--refs").strip()
+            self.cli("edit", ref, "--replace", "x", "--apply", code=2)
+
+
 
 if __name__ == "__main__":
     unittest.main()

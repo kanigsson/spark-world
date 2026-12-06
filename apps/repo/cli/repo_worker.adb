@@ -1,3 +1,5 @@
+with Repo_Edit_IO;
+with Patch_Trees;
 with Ada.Command_Line;      use Ada.Command_Line;
 with Ada.Exceptions;
 with Ada.Strings.Fixed;
@@ -345,6 +347,24 @@ procedure Repo_Worker is
             Stop := Advance (Text, First, B - A + 1);
             First_Line := A;
          end if;
+         if Argument (1) in "preview" | "apply" then
+            if not By_Ref
+              or else S.Kind (State) /= Worktree_Endpoint
+              or else Kind /= S.Regular_File
+            then
+               raise Invalid
+                 with "editing requires an observed worktree regular file";
+            end if;
+            Repo_Edit_IO.Edit
+              (Root_Path (Repo),
+               Path,
+               Text,
+               First,
+               Stop,
+               Argument (12),
+               Apply => Argument (1) = "apply");
+            return;
+         end if;
          declare
             Start_Line : constant Positive :=
               Positive'Max (1, First_Line - Context);
@@ -387,13 +407,13 @@ begin
          Argument (4),
          Argument (5),
          Positive'Value (Argument (6)));
-   elsif Argument (1) = "show" then
+   elsif Argument (1) in "show" | "apply" | "preview" then
       Read_Location;
    else
       raise Invalid with "unknown operation";
    end if;
 exception
-   when E : Stale =>
+   when E : Stale | Patch_Trees.Stale =>
       Ada.Text_IO.Put_Line
         (Ada.Text_IO.Standard_Error,
          "stale: " & Ada.Exceptions.Exception_Message (E));
