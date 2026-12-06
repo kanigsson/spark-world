@@ -26,6 +26,7 @@ bin/spark-diff old.adb new.adb
 bin/spark-diff -U 5 --label a/file.adb --label b/file.adb old.adb new.adb
 bin/spark-diff --max-distance 512 old.txt new.txt
 bin/spark-diff -q old.txt new.txt
+bin/spark-diff --patience old.adb new.adb
 bin/spark-patch old.adb change.diff > restored.adb
 git diff --no-renames BASE TIP | bin/spark-patch --directory checkout -
 bin/spark-merge base.adb left.adb right.adb > merged.adb
@@ -35,6 +36,12 @@ bin/spark-merge base.adb left.adb right.adb > merged.adb
 script over the line IDs even when the distance exceeds `--max-distance`.
 Beyond that search depth it switches to linear-space Hirschberg traceback.
 The chosen depth can change where equally short edits land on repeated lines.
+
+`--patience` retains an ordered chain of lines unique on both sides.
+`--histogram` uses rare lines to anchor matching runs. Both apply the same
+rule recursively between anchors and produce a replayable script. Hunk
+placement can differ from Git. Select at most one of these modes or
+`--minimal`. The readable modes use their own search depth for anchorless gaps.
 
 Unified output is the default; `-u` is also accepted. `-U N`, `-UN`, and
 `--unified=N` set context, `--label TEXT` supplies each header label in order,
@@ -284,7 +291,7 @@ make test-contracts
 
 The proof target covers every unit in `src/`, the instantiated sequence
 algorithms and their standalone helpers, and `Ore.Images`. GNATprove FSF
-16.1.0 discharged 4,229 checks with zero unproved or justified checks.
+16.1.0 discharged 5,448 checks with zero unproved or justified checks.
 GNATprove checks runtime safety,
 initialization, dependencies, termination, and functional contracts. `Valid`
 defines legal complete scripts. `Describes` relates each emitted symbol to the

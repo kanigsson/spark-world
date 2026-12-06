@@ -70,6 +70,18 @@ with tempfile.TemporaryDirectory(prefix='spark-diff-test-') as tmp:
             check(oracle.returncode == int(a != b), oracle.stderr)
             expected = sum(map(int, oracle.stdout.split(b'\t')[:2])) if a != b else 0
             check(observed == expected, (a, b, observed, expected))
+    # The three engines can select different retained lines on the same input.
+    # Assert the actual hunk body so a flag wired to the wrong engine is visible.
+    a = b'c\nc\na\nb\nc\nc\n'
+    b = b'a\nc\na\nb\nb\nc\n'
+    for flag, body in [
+        ('--patience', b'+a\n c\n-c\n a\n b\n-c\n+b\n c\n'),
+        ('--histogram', b'-c\n-c\n a\n-b\n c\n+a\n+b\n+b\n c\n'),
+    ]:
+        p = compare(a, b, [flag])
+        check(p.stdout.endswith(body), (flag, p.stdout))
+        compare(b'', b'last', [flag])
+        compare(b'last', b'', [flag])
     rng = random.Random(20260911)
     for i in range(200):
         a = [rng.choice([b'a\n', b'b\n', b'c\n', b'\n']) for _ in range(rng.randrange(50))]
@@ -92,6 +104,12 @@ with tempfile.TemporaryDirectory(prefix='spark-diff-test-') as tmp:
         new_lines = b''.join(f'b{i}\n'.encode() for i in range(2400))
         p = compare(old_lines, new_lines, ['--minimal', '-U0'])
         check(b'@@ -1,2400 +1,2400 @@' in p.stdout, p.stdout[:160])
+        # Trim cannot remove the shared middle because both ends changed.
+        # The anchor tables for this input exceeded the main thread's stack.
+        middle = b''.join(f'{i}\n'.encode() for i in range(180000))
+        for flag in ('--patience', '--histogram'):
+            compare(b'begin\n' + middle + b'end\n',
+                    b'new\n' + middle + b'fin\n', [flag], apply=False)
     # Contract builds evaluate the patch's byte-selection model at every
     # byte. Exercise the same EOF transition at a tractable size there.
     long_line = b'a' * (64 if 'checks' in Path(BIN).parts else 150000)
@@ -115,7 +133,7 @@ with tempfile.TemporaryDirectory(prefix='spark-diff-test-') as tmp:
     p = run(['--', '-name', 'new file'], cwd=root)
     check(p.returncode == 1, p)
     for args in [[], ['-r'], ['--patch'], ['-w'], ['--max-distance'], ['-U'],
-                 ['-U', '-1'], ['--unified='], ['--max-distance', '4097'],
+                 ['-U', '-1'], ['--unified='], ['--minimal', '--patience'], ['--patience', '--histogram'], ['--max-distance', '4097'],
                  ['-U', '9999999999999999999999'], ['-', '-'],
                  [str(old), str(new), str(old)], [str(old), str(root / 'missing')],
                  [str(root), str(new)],

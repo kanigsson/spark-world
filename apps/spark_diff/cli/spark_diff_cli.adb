@@ -8,6 +8,7 @@ with Unified_Rows;
 with Unified_Diff_Output;
 with Spark_Diffs;
 with Line_Shortest_Scripts;
+with Line_Readable_Diffs;
 
 procedure Spark_Diff_Cli is
    use Ada.Command_Line;
@@ -18,9 +19,45 @@ procedure Spark_Diff_Cli is
    Path_Count, Label_Count : Natural := 0;
    Context                 : Natural := 3;
    Budget                  : Natural := 256;
-   Require_Minimal         : Boolean := False;
+   type Algorithm is (Bounded, Shortest, Patience, Histogram);
+   Selected                : Algorithm := Bounded;
    Brief, Options_Done     : Boolean := False;
    Arg                     : Positive := 1;
+
+   procedure Select_Algorithm (Method : Algorithm) is
+   begin
+      if Selected not in Bounded | Method then
+         raise Constraint_Error with "select only one diff algorithm";
+      end if;
+      Selected := Method;
+   end Select_Algorithm;
+
+   procedure Readable_Script
+     (A, B  : Sequence;
+      Style : Line_Readable_Diffs.Anchors.Style;
+      Edits : out Script;
+      Last  : out Natural)
+   is
+      -- Anchor classification and traceback allocate arrays proportional to
+      -- line count. A normal process stack overflows on large source files.
+      task Worker
+        with
+          Storage_Size =>
+            2
+            **20
+            + 128
+              * (Long_Long_Integer (A'Length) + Long_Long_Integer (B'Length))is
+         entry Run;
+      end Worker;
+      task body Worker is
+      begin
+         accept Run do
+            Line_Readable_Diffs.Readable.Diff (A, B, Style, Edits, Last);
+         end Run;
+      end Worker;
+   begin
+      Worker.Run;
+   end Readable_Script;
 
    procedure Help is
       use Ada.Text_IO;
@@ -35,6 +72,8 @@ procedure Spark_Diff_Cli is
         ("  --label TEXT        old/new header label, repeated at most twice");
       Put_Line
         ("  --minimal           compute a shortest script at any distance");
+      Put_Line ("  --patience          anchor on unique matching lines");
+      Put_Line ("  --histogram         anchor on rare matching lines");
       Put_Line
         ("  --max-distance N    Myers search depth (0..4096; default 256)");
       Put_Line ("  Maximum bytes per input:" & Unified_Rows.Max_File'Image);
@@ -42,7 +81,8 @@ procedure Spark_Diff_Cli is
       Put_Line ("  --                  end options");
       Put_Line
         ("Exit: 0 identical, 1 different, 2 trouble. NUL input is rejected.");
-      Put_Line ("Budget exhaustion emits a whole-file replacement.");
+      Put_Line
+        ("In default mode, budget exhaustion emits a whole-file replacement.");
    end Help;
 
    function Next return String is
@@ -118,7 +158,11 @@ begin
          then
             Context := Number (A (11 .. A'Last), 1_000_000);
          elsif not Options_Done and then A = "--minimal" then
-            Require_Minimal := True;
+            Select_Algorithm (Shortest);
+         elsif not Options_Done and then A = "--patience" then
+            Select_Algorithm (Patience);
+         elsif not Options_Done and then A = "--histogram" then
+            Select_Algorithm (Histogram);
          elsif not Options_Done and then A = "--max-distance" then
             Budget := Number (Next, 4096);
          elsif not Options_Done and then A = "--label" then
@@ -186,13 +230,25 @@ begin
          Diff_Text.Intern (Target, Symbols, B);
          Budget := Natural'Min (Budget, A'Length + B'Length);
          S := new Script (1 .. A'Length + B'Length);
-         if Require_Minimal then
-            Line_Shortest_Scripts.Optimal_Script
-              (A.all, B.all, Budget, S.all, Last);
-         else
-            Work := new Workspace (0 .. Budget, -Budget .. Budget);
-            Diff (A.all, B.all, Work.all, S.all, Last, Minimal);
-         end if;
+         case Selected is
+            when Shortest             =>
+               Line_Shortest_Scripts.Optimal_Script
+                 (A.all, B.all, Budget, S.all, Last);
+
+            when Patience | Histogram =>
+               Readable_Script
+                 (A.all,
+                  B.all,
+                  (if Selected = Patience
+                   then Line_Readable_Diffs.Anchors.Patience
+                   else Line_Readable_Diffs.Anchors.Histogram),
+                  S.all,
+                  Last);
+
+            when Bounded              =>
+               Work := new Workspace (0 .. Budget, -Budget .. Budget);
+               Diff (A.all, B.all, Work.all, S.all, Last, Minimal);
+         end case;
          declare
             Candidate : constant String :=
               Diff_Text.Proposal
