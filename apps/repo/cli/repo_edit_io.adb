@@ -39,7 +39,15 @@ package body Repo_Edit_IO is
    is
       Before               : constant Natural := Line_At (Old, First) - 1;
       Prefix               : constant Offset := Advance (Old, 0, Before);
-      Old_End              : constant Offset := Advance (Old, Stop, 1);
+      New_Stop             : constant Offset :=
+        Target'Length - (Old'Length - Stop);
+      --  A splice ending at a line boundary on both sides leaves the
+      --  following line available as context in the preview.
+      Old_End              : constant Offset :=
+        (if (Stop = 0 or else Old (Stop) = ASCII.LF)
+           and then (New_Stop = 0 or else Target (New_Stop) = ASCII.LF)
+         then Stop
+         else Advance (Old, Stop, 1));
       New_End              : constant Offset :=
         Target'Length - (Old'Length - Old_End);
       Start_Line           : constant Natural := Natural'Max (0, Before - 3);

@@ -151,6 +151,51 @@ class Repository(unittest.TestCase):
                 self.cli("edit", ref, "--replace", replacement, "--apply")
                 self.assertEqual(self.file.read_bytes(), expected)
 
+    def test_large_worktree_read_preview_and_publish(self):
+        # Larger than the normal Unix process stack. Both blob hashing and
+        # the splice used to allocate a file-sized concatenation there.
+        data = b"line of source text\n" * 500_000
+        self.file.write_bytes(data)
+        self.git("add", "new")
+        self.git("commit", "-qm", "large baseline")
+        self.file.write_bytes(data + b"needle")
+        hit, end = self.rows("search", "needle", "--added")
+        self.assertEqual(hit["first"], len(data))
+        self.assertFalse(end["truncated"])
+        patch = self.cli("edit", hit["ref"], "--replace", "xyz")
+        self.assertIn(b"+xyz", patch)
+        self.cli("edit", hit["ref"], "--replace", "xyz", "--apply")
+        self.assertEqual(self.file.read_bytes(), data + b"xyz")
+
+    def test_changed_line_coordinates(self):
+        # Local diff presentation preferences must never add unchanged lines.
+        self.git("config", "diff.interHunkContext", "20")
+        self.file.write_bytes(b"first\nneedle unchanged\nlast\n")
+        self.git("add", "new")
+        self.git("commit", "-qm", "separated edits")
+        self.file.write_bytes(b"FIRST\nneedle unchanged\nLAST\n")
+        self.assertEqual(self.rows("search", "needle", "--added"), [{"type":"end","truncated":False}])
+
+        # Ordinary line ending conversion preserves line numbers and byte
+        # locations still refer to the CRLF bytes in the working file.
+        (self.root / ".gitattributes").write_text("new text eol=crlf\n")
+        self.file.write_bytes(b"first\r\nneedle unchanged\r\nneedle added\r\n")
+        hit, _ = self.rows("search", "needle", "--added")
+        self.assertEqual(hit["first"], self.file.read_bytes().rindex(b"needle"))
+
+        # Other clean conversions can shift lines. Reading the worktree at
+        # Git's line number would silently produce an incorrect edit location.
+        self.git("config", "filter.skip.clean", "sed 1d")
+        (self.root / ".gitattributes").write_text("new filter=skip\n")
+        self.file.write_bytes(b"preamble\nfirst\nneedle unchanged\nneedle added\n")
+        self.cli("search", "needle", "--added", code=2)
+
+    def test_search_limit_on_common_pattern(self):
+        # Git line-output would exceed the library's default 16 MiB limit.
+        self.file.write_bytes(b"needle " + b"x" * (17 * 1024 * 1024))
+        hit, end = self.rows("search", "needle", "--limit", "1")
+        self.assertEqual((hit["first"], end["truncated"]), (0, True))
+
     def test_read_only_refs(self):
         (self.root / "link").symlink_to("new")
         for source, state in (("link", "worktree"), ("new", "index"), ("new", "HEAD")):

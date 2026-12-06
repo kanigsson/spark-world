@@ -184,10 +184,10 @@ def run():
             raise ValueError("editing requires an observed worktree regular file")
         data = os.fsencode(args.replace) if args.replace is not None else None
         result = work(["apply" if args.apply else "preview", state, path, digest, kind,
-                       "bytes", a, b, "0", root, git_dir, args.replacement_file or "-"], stdin=data)
+                       "bytes", a, b, "0", root, git_dir, "-" if args.replacement_file is None else args.replacement_file], stdin=data)
         sys.stdout.buffer.write(result)
     else:
-        emit_locations(work(["show", *locate(args)]), args)
+        emit_locations(work(["show-ref" if args.refs else "show", *locate(args)]), args)
 
 
 if __name__ == "__main__":

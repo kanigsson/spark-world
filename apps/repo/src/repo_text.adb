@@ -57,12 +57,16 @@ is
    end Advance;
 
    function Replace
-     (Text : String; First, Stop : Offset; Bytes : String) return String
-   is
-      Result :
-        constant String (1 .. Text'Length - (Stop - First) + Bytes'Length) :=
-          Text (1 .. First) & Bytes & Text (Stop + 1 .. Text'Last);
+     (Text : String; First, Stop : Offset; Bytes : String) return String is
    begin
-      return Result;
+      return
+         Result : String (1 .. Text'Length - (Stop - First) + Bytes'Length) :=
+           (others => ASCII.NUL)
+      do
+         Result (1 .. First) := Text (Text'First .. First);
+         Result (First + 1 .. First + Bytes'Length) := Bytes;
+         Result (First + Bytes'Length + 1 .. Result'Last) :=
+           Text (Stop + 1 .. Text'Last);
+      end return;
    end Replace;
 end Repo_Text;

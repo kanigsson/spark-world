@@ -79,5 +79,7 @@ is
      Post =>
        Supported (Replace'Result)
        and then Replace'Result
-                = Text (1 .. First) & Bytes & Text (Stop + 1 .. Text'Last);
+                = Text (Text'First .. First)
+                  & Bytes
+                  & Text (Stop + 1 .. Text'Last);
 end Repo_Text;

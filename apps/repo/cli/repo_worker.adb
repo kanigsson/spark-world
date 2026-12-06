@@ -95,7 +95,8 @@ procedure Repo_Worker is
    --  terminal escaping. Neither filesystem names nor text fields contain NUL.
    procedure Field (Value : String) is
    begin
-      Text_File_IO.Print (Value & ASCII.NUL);
+      Text_File_IO.Print (Value);
+      Text_File_IO.Print (String'(1 => ASCII.NUL));
    end Field;
    function Num (Value : Natural) return String
    is (Ada.Strings.Fixed.Trim (Value'Image, Ada.Strings.Both));
@@ -196,10 +197,9 @@ procedure Repo_Worker is
       if Scope = "all" then
          declare
             State      : constant S.Snapshot := Snapshot (Target);
-            Candidates : S.Match_List;
-            Previous   : Unbounded_String;
+            Candidates : S.Inventory;
          begin
-            S.Search
+            S.Matching_Paths
               (Repo, State, Pattern, Result => Candidates, Error => Error);
             Check;
             for I in 1 .. S.Count (Candidates) loop
@@ -208,19 +208,15 @@ procedure Repo_Worker is
                   Content, Version : Unbounded_String;
                   Kind             : S.Entry_Kind;
                begin
-                  if Previous /= Path then
-                     S.Observe
-                       (Repo, State, Path, Content, Version, Kind, Error);
-                     Check;
-                     if Kind = S.Regular_File then
-                        Scan
-                          (To_String (Content),
-                           Path,
-                           Endpoint (State),
-                           To_String (Version),
-                           0);
-                     end if;
-                     Previous := To_Unbounded_String (Path);
+                  S.Observe (Repo, State, Path, Content, Version, Kind, Error);
+                  Check;
+                  if Kind = S.Regular_File then
+                     Scan
+                       (To_String (Content),
+                        Path,
+                        Endpoint (State),
+                        To_String (Version),
+                        0);
                   end if;
                end;
             end loop;
@@ -254,7 +250,12 @@ procedure Repo_Worker is
                      Content : Unbounded_String;
                   begin
                      Git_Changes.Contents.Load
-                       (Changes, F, Which, Content, Error);
+                       (Changes,
+                        F,
+                        Which,
+                        Content,
+                        Error,
+                        Require_Span_Coordinates => True);
                      Check;
                      declare
                         Text : constant String := To_String (Content);
@@ -351,6 +352,18 @@ procedure Repo_Worker is
                Apply => Argument (1) = "apply");
             return;
          end if;
+         if Argument (1) = "show-ref" then
+            Location
+              (Endpoint (State),
+               Path,
+               To_String (Version),
+               Kind_Name,
+               First,
+               Stop,
+               First_Line,
+               "");
+            return;
+         end if;
          declare
             Start_Line : constant Positive :=
               Positive'Max (1, First_Line - Context);
@@ -393,7 +406,7 @@ begin
          Argument (4),
          Argument (5),
          Positive'Value (Argument (6)));
-   elsif Argument (1) in "show" | "apply" | "preview" then
+   elsif Argument (1) in "show" | "show-ref" | "apply" | "preview" then
       Read_Location;
    else
       raise Invalid with "unknown operation";

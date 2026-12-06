@@ -63,3 +63,8 @@ the preview reconstructs the requested splice. It uses the checked renderer
 in `spark_diff`. Git capture, the filesystem, hashing, UI and process I/O are
 adapter boundaries. The edit limit is the renderer's `Unified_Rows.Max_File`
 (67,108,799 bytes on a 32-bit Integer target), applied to both file versions.
+
+For changed lines in a worktree, the reader checks that Git's compared blob
+matches the observed bytes, either directly or after CRLF normalization. A
+clean filter that produces a different representation yields an explicit
+error; selecting the index or a commit uses Git's stored representation.
