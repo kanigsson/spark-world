@@ -2,6 +2,12 @@
 // below the selected directory is relative to open, non-symlink directories.
 #define _POSIX_C_SOURCE 200809L
 #include <errno.h>
+int sp_stale_error(int err) {
+#ifdef ESTALE
+    if (err == ESTALE) return 1;
+#endif
+    return err == ENOENT || err == ENOTDIR;
+}
 #ifdef _WIN32
 // Keep the single-file tools available on systems without openat and flock.
 // Directory mode fails at open, before the other operations are reachable.

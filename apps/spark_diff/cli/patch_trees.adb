@@ -32,6 +32,9 @@ package body Patch_Trees is
    function Close_Tree (Tree : System.Address; Success : int) return int
    with Import, Convention => C, External_Name => "sp_close_tree";
 
+   function Stale_Error (Code : int) return int
+   with Import, Convention => C, External_Name => "sp_stale_error";
+
    procedure Check (Code : int; Name : String) is
    begin
       if Code /= 0 then
@@ -44,6 +47,9 @@ package body Patch_Trees is
    procedure Register (Files : in out Paths.Set; Name : String) is
       Start : Positive := Name'First;
    begin
+      if (for some C of Name => C = ASCII.NUL) then
+         raise Rejected with "NUL in file path";
+      end if;
       for I in Name'First .. Name'Last + 1 loop
          if I > Name'Last or else Name (I) = '/' then
             declare
@@ -85,8 +91,9 @@ package body Patch_Trees is
    end Register;
 
    procedure With_Tree
-     (Directory : String;
-      Prepare   : not null access procedure (Tree : System.Address))
+     (Directory   : String;
+      Prepare     : not null access procedure (Tree : System.Address);
+      Conditional : Boolean := False)
    is
       Tree   : System.Address := System.Null_Address;
       Failed : Interfaces.C.Strings.chars_ptr := Interfaces.C.Strings.Null_Ptr;
@@ -95,6 +102,9 @@ package body Patch_Trees is
       Check (Open_Tree (To_C (Directory), Tree), Directory);
       Prepare (Tree);
       Code := Publish (Tree, Failed);
+      if Conditional and then Stale_Error (Code) /= 0 then
+         raise Stale with "file changed during publication";
+      end if;
       if Code /= 0 then
          Check
            (Code,
@@ -137,7 +147,7 @@ package body Patch_Trees is
            (Save_Result (Tree, Replacement'Address, Replacement'Length), Name);
       end Prepare;
    begin
-      With_Tree (Directory, Prepare'Access);
+      With_Tree (Directory, Prepare'Access, Conditional => True);
    end Replace_If;
 
    procedure Apply (Directory, Patch : String) is
