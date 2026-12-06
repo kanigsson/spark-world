@@ -26,6 +26,14 @@ package Git_Changes.Revisions is
       Error      : out Error_Info)
    with Pre => Is_Open (Repository);
 
+   --  Report an error when the commits have no unique best common ancestor.
+   procedure Merge_Base
+     (Repository  : Git_Changes.Repository;
+      Left, Right : String;
+      Identity    : out Ada.Strings.Unbounded.Unbounded_String;
+      Error       : out Error_Info)
+   with Pre => Is_Open (Repository);
+
    --  The first parent of a commit. Found is False for a root commit, which
    --  is not an error: callers compare those against the empty tree.
    procedure First_Parent

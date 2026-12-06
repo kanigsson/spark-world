@@ -1,3 +1,4 @@
+with Git_Changes.Snapshots;
 with Ada.Containers.Vectors;
 with Ada.Strings.Fixed;
 with Ada.Strings.Unbounded;
@@ -166,29 +167,22 @@ package body Git_Changes.Backends.Git_CLI is
       Name    : String;
       Options : Capture_Options;
       Value   : out Unbounded_String;
-      Present : out Boolean)
+      Present : out Boolean;
+      Error   : out Error_Info)
    is
-      Args   : Argument_Vectors.Vector;
-      Output : Unbounded_String;
-      Error  : Error_Info;
+      Content : Unbounded_String;
    begin
-      Value := Null_Unbounded_String;
-      Present := False;
-      Append (Args, "hash-object");
-      Append (Args, "--no-filters");
-      Append (Args, "--");
-      Append (Args, Name);
-      Execute
-        (Repo,
-         Args,
-         Options.Max_Output_Bytes,
-         "fingerprint worktree",
-         Output,
-         Error);
-      if Success (Error) then
-         Value := To_Unbounded_String (Trim_Line_End (To_String (Output)));
-         Present := Length (Value) > 0;
+      Snapshots.Load (Repo, Snapshots.Worktree, Name, Options, Content, Error);
+      Present := Success (Error);
+      if not Present and then Code (Error) /= Resource_Limit then
+         Error := (others => <>);
       end if;
+      Value :=
+        (if Present
+         then
+           To_Unbounded_String
+             (Git_Blob_Id (Object_Format (Repo), To_String (Content)))
+         else Null_Unbounded_String);
    end Worktree_Fingerprint;
 
    procedure Start_Endpoints
@@ -497,22 +491,13 @@ package body Git_Changes.Backends.Git_CLI is
                Load_Error);
          elsif Which = New_Side and then To_String (File.New_Mode) /= "120000"
          then
-            declare
-               Full_Name : Unbounded_String :=
-                 To_Unbounded_String (Root_Path (Repo));
-            begin
-               if Length (Full_Name) > 0
-                 and then Element (Full_Name, Length (Full_Name)) /= '/'
-               then
-                  Ada.Strings.Unbounded.Append (Full_Name, '/');
-               end if;
-               Ada.Strings.Unbounded.Append (Full_Name, Name);
-               Read_File
-                 (To_String (Full_Name),
-                  Options.Max_Content_Bytes,
-                  Content,
-                  Load_Error);
-            end;
+            Snapshots.Load
+              (Repo,
+               Snapshots.Worktree,
+               To_String (Name),
+               Options,
+               Content,
+               Load_Error);
          else
             return;
          end if;
@@ -776,6 +761,7 @@ package body Git_Changes.Backends.Git_CLI is
       Parsed       : Raw.Raw_Record;
       Result       : Raw.Parse_Result;
       File         : Stored_File;
+      Pinned       : Git_Changes.Comparison := Comparison;
       Index_Before : Unbounded_String;
       Index_After  : Unbounded_String;
       Local_Error  : Error_Info;
@@ -816,6 +802,13 @@ package body Git_Changes.Backends.Git_CLI is
          return;
       end if;
 
+      if Changes.Old_State.Endpoint_Type = Tree_Endpoint then
+         Pinned.Old_Revision := Changes.Old_State.Resolved;
+      end if;
+      if Changes.New_State.Endpoint_Type = Tree_Endpoint then
+         Pinned.New_Revision := Changes.New_State.Resolved;
+      end if;
+
       Append (Args, "diff");
       Append (Args, "--raw");
       Append (Args, "-z");
@@ -824,7 +817,7 @@ package body Git_Changes.Backends.Git_CLI is
       Append (Args, "--no-ext-diff");
       Append (Args, "--no-textconv");
       Append_Diff_Policy (Args, Options);
-      Append_Comparison (Args, Comparison);
+      Append_Comparison (Args, Pinned);
       Append (Args, "--");
       for Pathspec of Pathspecs loop
          Args.Append (Pathspec);
@@ -871,7 +864,11 @@ package body Git_Changes.Backends.Git_CLI is
                 else To_String (File.Old_Path)),
                Options,
                Fingerprint,
-               Present);
+               Present,
+               Error);
+            if not Success (Error) then
+               return;
+            end if;
             if Present then
                File.Worktree_Fingerprint := Fingerprint;
                File.New_Content :=
@@ -895,7 +892,7 @@ package body Git_Changes.Backends.Git_CLI is
                end if;
             end if;
          end if;
-         Analyze_File (Repository, Comparison, Options, File, Local_Error);
+         Analyze_File (Repository, Pinned, Options, File, Local_Error);
          if not Success (Local_Error) then
             Error := Local_Error;
             return;
@@ -926,7 +923,11 @@ package body Git_Changes.Backends.Git_CLI is
                    else To_String (File.Old_Path)),
                   Options,
                   Fingerprint,
-                  Present);
+                  Present,
+                  Error);
+               if not Success (Error) then
+                  return;
+               end if;
                if (File.Worktree_Fingerprint = To_Unbounded_String ("absent")
                    and then Present)
                  or else (File.Worktree_Fingerprint

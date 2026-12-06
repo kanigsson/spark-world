@@ -1,6 +1,8 @@
 with GNAT.OS_Lib;
 with Git_Changes.Backends;
 with Interfaces.C;
+with System;
+with Ada.Strings.Fixed;
 
 package body Git_Changes.Snapshots is
    use Ada.Strings.Unbounded;
@@ -137,41 +139,88 @@ package body Git_Changes.Snapshots is
       end case;
    end List;
 
-   --  Read a symbolic link's target. The link is not followed: the target
-   --  text is the content a read-only view of the working tree shows.
-   procedure Read_Link
-     (Name : String; Content : out Unbounded_String; Error : out Error_Info)
+   procedure Read_Worktree
+     (Repo      : Repository;
+      Path      : String;
+      Limit     : Positive;
+      Content   : out Unbounded_String;
+      File_Kind : out Entry_Kind;
+      Error     : out Error_Info)
    is
       use Interfaces.C;
-      function C_Readlink
-        (Path : char_array; Buffer : out char_array; Size : size_t) return long
-      with Import, Convention => C, External_Name => "readlink";
-      Buffer : char_array (1 .. 4096);
-      Result : constant long :=
-        C_Readlink (To_C (Name), Buffer, Buffer'Length);
+      use GNAT.OS_Lib;
+      function Open_Entry
+        (Root, Name : char_array;
+         Target     : System.Address;
+         Capacity   : size_t;
+         Length     : out int) return int
+      with Import, Convention => C, External_Name => "gc_open_entry";
+      Buffer      : String (1 .. 65536);
+      FD          : File_Descriptor;
+      Link_Length : int;
+      Count       : Integer;
    begin
       Content := Null_Unbounded_String;
+      File_Kind := Regular_File;
       Error := (others => <>);
-      if Result < 0 then
+      if Is_Bare (Repo)
+        or else Ada.Strings.Fixed.Index (Path, String'(1 => NUL)) /= 0
+      then
          Set_Error
            (Error,
-            Filesystem_Error,
-            "load content",
-            "cannot read symbolic link: " & Name);
+            Content_Unavailable,
+            "load worktree",
+            "invalid worktree path");
          return;
       end if;
-      if size_t (Result) >= Buffer'Length then
-         Set_Error
-           (Error,
-            Resource_Limit,
-            "load content",
-            "symbolic link target too long: " & Name);
-         return;
+      FD :=
+        File_Descriptor
+          (Open_Entry
+             (To_C (Root_Path (Repo)),
+              To_C (Path),
+              Buffer'Address,
+              Buffer'Length,
+              Link_Length));
+      if Link_Length >= 0 then
+         File_Kind := Symbolic_Link;
+         if Natural (Link_Length) <= Limit then
+            Content := Arg (Buffer (1 .. Natural (Link_Length)));
+         else
+            Set_Error
+              (Error, Resource_Limit, "load worktree", "link exceeds limit");
+         end if;
+      elsif FD = Invalid_FD then
+         Set_Error (Error, Filesystem_Error, "load worktree", Errno_Message);
+      else
+         begin
+            loop
+               Count := Read (FD, Buffer'Address, Buffer'Length);
+               exit when Count = 0;
+               if Count < 0 then
+                  Set_Error
+                    (Error, Filesystem_Error, "load worktree", Errno_Message);
+                  exit;
+               elsif Count > Limit - Length (Content) then
+                  Set_Error
+                    (Error,
+                     Resource_Limit,
+                     "load worktree",
+                     "content exceeds limit");
+                  exit;
+               end if;
+               Append (Content, Buffer (1 .. Count));
+            end loop;
+         exception
+            when others =>
+               Close (FD);
+               raise;
+         end;
+         Close (FD);
+         if not Success (Error) then
+            Content := Null_Unbounded_String;
+         end if;
       end if;
-      Content :=
-        To_Unbounded_String
-          (To_Ada (Buffer (1 .. size_t (Result)), Trim_Nul => False));
-   end Read_Link;
+   end Read_Worktree;
 
    procedure Load
      (Repository : Git_Changes.Repository;
@@ -213,17 +262,120 @@ package body Git_Changes.Snapshots is
 
          when Worktree_Endpoint              =>
             declare
-               Name : constant String := Root_Path (Repository) & "/" & Path;
+               File_Kind : Entry_Kind;
             begin
-               if GNAT.OS_Lib.Is_Symbolic_Link (Name) then
-                  Read_Link (Name, Content, Error);
-               else
-                  Git_Changes.Backends.Read_File
-                    (Name, Options.Max_Content_Bytes, Content, Error);
-               end if;
+               Read_Worktree
+                 (Repository,
+                  Path,
+                  Options.Max_Content_Bytes,
+                  Content,
+                  File_Kind,
+                  Error);
             end;
       end case;
    end Load;
+
+   procedure Observe
+     (Repository       : Git_Changes.Repository;
+      Snapshot         : Snapshots.Snapshot;
+      Path             : Byte_String;
+      Content, Version : out Unbounded_String;
+      File_Kind        : out Entry_Kind;
+      Error            : out Error_Info;
+      Options          : Capture_Options := Default_Options)
+   is
+      Entry_Data : Unbounded_String;
+   begin
+      Content := Null_Unbounded_String;
+      Version := Null_Unbounded_String;
+      File_Kind := Regular_File;
+      if Snapshot.Snapshot_Type = Worktree_Endpoint then
+         Read_Worktree
+           (Repository,
+            Path,
+            Options.Max_Content_Bytes,
+            Content,
+            File_Kind,
+            Error);
+      else
+         --  Select mode and blob together. Load by immutable object ID even if
+         --  the named tree or stage-zero index entry changes after this call.
+         if Snapshot.Snapshot_Type = Tree_Endpoint then
+            Git_Changes.Backends.Run_Git
+              (Root_Path (Repository),
+               [Literal,
+                Arg ("ls-tree"),
+                Arg ("-z"),
+                Arg ("--full-tree"),
+                Arg ("--end-of-options"),
+                Snapshot.Named,
+                Arg ("--"),
+                Arg (Path)],
+               Options.Max_Output_Bytes,
+               "inspect tree entry",
+               Entry_Data,
+               Error);
+         else
+            Git_Changes.Backends.Run_Git
+              (Root_Path (Repository),
+               [Literal,
+                Arg ("ls-files"),
+                Arg ("--stage"),
+                Arg ("-z"),
+                Arg ("--"),
+                Arg (Path)],
+               Options.Max_Output_Bytes,
+               "inspect index entry",
+               Entry_Data,
+               Error);
+         end if;
+         if not Success (Error) then
+            return;
+         end if;
+         declare
+            Text  : constant String := To_String (Entry_Data);
+            Tab   : constant Natural :=
+              Ada.Strings.Fixed.Index (Text, String'(1 => ASCII.HT));
+            First : constant Positive :=
+              (if Snapshot.Snapshot_Type = Tree_Endpoint then 13 else 8);
+            Last  : constant Integer :=
+              (if Snapshot.Snapshot_Type = Tree_Endpoint
+               then Tab - 1
+               else Tab - 3);
+         begin
+            if Tab < First
+              or else Last < First
+              or else Text (Tab + 1 .. Text'Last) /= Path & NUL
+              or else (Snapshot.Snapshot_Type = Index_Endpoint
+                       and then Text (Tab - 2 .. Tab - 1) /= " 0")
+              or else Text (1 .. 6) not in "100644" | "100755" | "120000"
+            then
+               Set_Error
+                 (Error,
+                  Content_Unavailable,
+                  "observe",
+                  "no regular file or link at path");
+               return;
+            end if;
+            if Text (1 .. 6) = "120000" then
+               File_Kind := Symbolic_Link;
+            end if;
+            Git_Changes.Backends.Run_Git
+              (Root_Path (Repository),
+               [Literal,
+                Arg ("cat-file"),
+                Arg ("blob"),
+                Arg (Text (First .. Last))],
+               Options.Max_Content_Bytes,
+               "read observed blob",
+               Content,
+               Error);
+         end;
+      end if;
+      if Success (Error) then
+         Version := Arg (Git_Changes.Backends.Digest (To_String (Content)));
+      end if;
+   end Observe;
 
    procedure Search
      (Repository : Git_Changes.Repository;

@@ -80,6 +80,8 @@ begin
                  when Worktree_Endpoint => S.Worktree);
             Listing   : S.Inventory;
             Content   : Unbounded_String;
+            Version   : Unbounded_String;
+            File_Kind : S.Entry_Kind;
             Matches   : S.Match_List;
             Untracked : Natural := 0;
          begin
@@ -120,6 +122,22 @@ begin
                  (Endpoint_Kind'Image (Which)
                   & " content-error="
                   & Error_Code'Image (Code (Error)));
+            end if;
+            S.Observe
+              (Repo,
+               Snapshot,
+               Argument (2),
+               Content,
+               Version,
+               File_Kind,
+               Error);
+            if Git_Changes.Success (Error) then
+               Put_Line
+                 (Endpoint_Kind'Image (Which)
+                  & " "
+                  & File_Kind'Image
+                  & " "
+                  & To_String (Version));
             end if;
             S.Search
               (Repo, Snapshot, "needle", Result => Matches, Error => Error);

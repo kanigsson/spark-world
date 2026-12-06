@@ -1,3 +1,4 @@
+with Git_Changes.Snapshots;
 with Git_Changes.Backends;
 
 package body Git_Changes.Contents is
@@ -12,7 +13,6 @@ package body Git_Changes.Contents is
    is
       Stored : constant Stored_File := Changes.Files (File);
       Args   : Git_Changes.Backends.Argument_Array (1 .. 3);
-      Name   : Unbounded_String;
    begin
       Content := Null_Unbounded_String;
       Error := (others => <>);
@@ -33,15 +33,11 @@ package body Git_Changes.Contents is
         and then Changes.New_State.Endpoint_Type = Worktree_Endpoint
         and then Stored.New_Path_Present
       then
-         Name := Changes.Repo.Root;
-         if Length (Name) > 0 and then Element (Name, Length (Name)) /= '/'
-         then
-            Append (Name, '/');
-         end if;
-         Append (Name, Stored.New_Path);
-         Git_Changes.Backends.Read_File
-           (To_String (Name),
-            Changes.Limits.Max_Content_Bytes,
+         Snapshots.Load
+           (Changes.Repo,
+            Snapshots.Worktree,
+            To_String (Stored.New_Path),
+            Changes.Limits,
             Content,
             Error);
          if Success (Error)

@@ -55,6 +55,18 @@ package Git_Changes.Snapshots is
       Error      : out Error_Info)
    with Pre => Is_Open (Repository);
 
+   type Entry_Kind is (Regular_File, Symbolic_Link);
+   --  Version is the lowercase SHA-256 of exactly Content, for every endpoint.
+   procedure Observe
+     (Repository       : Git_Changes.Repository;
+      Snapshot         : Snapshots.Snapshot;
+      Path             : Byte_String;
+      Content, Version : out Ada.Strings.Unbounded.Unbounded_String;
+      File_Kind        : out Entry_Kind;
+      Error            : out Error_Info;
+      Options          : Capture_Options := Default_Options)
+   with Pre => Is_Open (Repository);
+
    --  A fixed-string content search over the snapshot, including files no
    --  comparison touched. Binary files are skipped.
    type Match_List is private;

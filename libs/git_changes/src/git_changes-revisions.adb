@@ -84,6 +84,48 @@ package body Git_Changes.Revisions is
          Error);
    end Resolve_Commit;
 
+   procedure Merge_Base
+     (Repository  : Git_Changes.Repository;
+      Left, Right : String;
+      Identity    : out Ada.Strings.Unbounded.Unbounded_String;
+      Error       : out Error_Info)
+   is
+      A, B, Output : Unbounded_String;
+   begin
+      Identity := Null_Unbounded_String;
+      Resolve_Commit (Repository, Left, A, Error);
+      if not Success (Error) then
+         return;
+      end if;
+      Resolve_Commit (Repository, Right, B, Error);
+      if not Success (Error) then
+         return;
+      end if;
+      Run
+        (Repository,
+         [Literal,
+          To_Unbounded_String ("merge-base"),
+          To_Unbounded_String ("--all"),
+          A,
+          B],
+         "merge base",
+         Output,
+         Error);
+      if Success (Error) then
+         Identity :=
+           To_Unbounded_String
+             (Git_Changes.Backends.Trim_Line_End (To_String (Output)));
+         if Index (Identity, String'(1 => ASCII.LF)) /= 0 then
+            Identity := Null_Unbounded_String;
+            Set_Error
+              (Error,
+               Unresolved_Revision,
+               "merge base",
+               "multiple best common ancestors");
+         end if;
+      end if;
+   end Merge_Base;
+
    procedure First_Parent
      (Repository : Git_Changes.Repository;
       Revision   : String;

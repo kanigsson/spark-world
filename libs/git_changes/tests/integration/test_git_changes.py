@@ -3,6 +3,7 @@
 
 from __future__ import annotations
 
+import hashlib
 import os
 import json
 import re
@@ -216,6 +217,13 @@ def snapshot_scenario(tmp: Path) -> int:
     assert "WORKTREE_ENDPOINT content= 5" in link
     assert "TREE_ENDPOINT content-error=CONTENT_UNAVAILABLE" in link
 
+    digest = hashlib.sha256((repo / "sub/a.txt").read_bytes()).hexdigest()
+    assert out.count("REGULAR_FILE " + digest) == 3
+    assert "SYMBOLIC_LINK " + hashlib.sha256(b"b.txt").hexdigest() in link
+    os.symlink("sub", repo / "dir-link")
+    for path in ("dir-link/a.txt", "../snapshot/b.txt", ".git/config"):
+        assert "WORKTREE_ENDPOINT content-error=" in text(run(SNAPSHOT_PROBE, repo, path, check=False))
+
     #  A root commit has no first parent, and that is an answer, not a failure.
     root = tmp / "root-only"
     root.mkdir()
@@ -225,7 +233,7 @@ def snapshot_scenario(tmp: Path) -> int:
     git(root, "commit", "-qm", "root")
     alone = text(run(SNAPSHOT_PROBE, root, "only.txt"))
     assert "parent=none" in alone and "matches= 0" in alone
-    return 12
+    return 17
 
 
 def tracking_scenario(tmp: Path) -> int:

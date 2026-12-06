@@ -62,12 +62,11 @@ moved into `Core` and proved instead.
 
 ```sh
 ./scripts/build.sh
-./scripts/test.sh     # 232 core checks, 67 integration scenarios
+./scripts/test.sh     # 232 core checks, 72 integration scenarios
 ./scripts/prove.sh
 ```
 
-Scripts rather than a Makefile, unlike the rest of the repository; converting
-them is a later job and not urgent.
+The Makefile delegates build, test and proof to the scripts.
 
 **This project proves with a different prover from every other one here.**
 `scripts/prove.sh` requires GNATprove 16 specifically and finds it under

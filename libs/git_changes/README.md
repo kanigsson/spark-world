@@ -74,3 +74,10 @@ git-changes --format=json --include-contents /path/to/repository tree-tree OLD N
 See [`docs/machine-protocol.md`](docs/machine-protocol.md). The JSON boundary
 was added for the concrete `semdiff` and XPL migrations; the Ada API remains the
 canonical in-memory representation.
+
+`Snapshots.Observe` returns the regular-file or symlink kind, bytes and their
+SHA-256 digest from the same read. Worktree reads walk directory descriptors
+without following links and reject empty, dot, parent and Git metadata path
+components. Tree/index observations resolve the entry mode and blob together.
+Tree comparisons pin both named tree operands before assembling the inventory
+and hunks. `Revisions.Merge_Base` requires a unique best common ancestor.
