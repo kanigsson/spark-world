@@ -1,7 +1,9 @@
-# spark-diff
+# spark-diff and spark-merge
 
-A SPARK sequence diff and exact apply library, with an ordinary Ada CLI for
-line-oriented unified diffs. The library proves the roundtrip postcondition:
+Compare two revisions with `spark-diff` or combine two revisions of a common
+base with `spark-merge`. Both use the project's SPARK sequence algorithms.
+
+The two-way diff library proves the roundtrip postcondition
 
 ```ada
 Apply (S (1 .. Last), A) = B
@@ -24,6 +26,7 @@ bin/spark-diff old.adb new.adb
 bin/spark-diff -U 5 --label a/file.adb --label b/file.adb old.adb new.adb
 bin/spark-diff --max-distance 512 old.txt new.txt
 bin/spark-diff -q old.txt new.txt
+bin/spark-merge base.adb left.adb right.adb > merged.adb
 ```
 
 `--minimal` selects the exact generic Myers engine. It computes a shortest
@@ -43,6 +46,66 @@ final line are preserved exactly. Missing final newlines are represented by
 standard unified-diff markers. Tabs and newlines in paths require safe explicit
 header labels. Inputs are opened only for reading. The distinct executable name
 avoids replacing the system `diff` on PATH.
+
+## Three-way merge
+
+`spark-merge [--] BASE LEFT RIGHT` reads its three inputs and writes the
+result to stdout. One operand may be `-` for stdin. Exit status **0** means a
+clean merge, **1** means the output contains conflicts, and **2** means trouble.
+The CLI accepts up to 8,388,607 bytes per input on GNAT with 32-bit Integer and
+rejects NUL. An unchanged side gives the other side verbatim. Identical
+revisions give one verbatim copy.
+
+The alignment distinguishes each base line from the gaps immediately before
+and after it. For example, take the three lines `A B C`. If the left revision
+deletes `B` and the right inserts `X` after `B`, the result is `A X C`.
+If the right replaces `B` with `X`, the result has a conflict over `B`.
+Different insertions in the same gap conflict. Identical insertions appear
+once. Repeated lines may admit several alignments, and the selected alignment
+determines which edits overlap. Git can group adjacent edits differently.
+
+Conflicts contain the left, base and right slices under fixed diff3 markers.
+Clean regions preserve their exact bytes, including CRLF, non-UTF-8 bytes and
+an unterminated final line. The renderer adds LF where a marker needs to
+start on a new line. The structured API retains the original slices even
+when a marker requires that extra LF.
+
+```ada
+declare
+   Result : constant Text_Merges.Merge_Result :=
+     Text_Merges.Merge (Base, Left, Right);
+begin
+   -- Result.Bytes contains the full output. Result.Conflicted is the status.
+   ...
+end;
+```
+
+For structured results, use `Merge_Paths.Plan`. Each pair of consecutive
+points gives the consumed byte offsets in all three inputs. Slice from the
+previous offset plus one through the current offset. Coincident points give
+empty slices and can be skipped. `Text_Merges.Decision` classifies each
+region. `Measure` gives its output offsets and `Render` writes into a supplied
+buffer. The public contracts establish all of the following.
+
+- The path begins at zero, ends at the three input lengths, and moves forward
+  on every coordinate. The region projections therefore cover each file once,
+  in order, even if the merge conflicts.
+- Each kept pair consists of byte-equal whole lines. Hash collisions are
+  resolved by comparing the original bytes. `Merge_Cuts.Model` specifies the
+  legal boundaries from the selected matches. The joint path visits every
+  boundary legal on both sides.
+- `Matches_Plan` relates the returned bytes and conflict flag to that path.
+  Every output byte belongs to the specified rendering of its region. A
+  conflict occurs exactly where all three slices differ pairwise. A one-sided
+  edit survives verbatim even if another region conflicts.
+
+Alignment uses the existing Myers search through 64 edits and Hirschberg
+beyond that depth. The latter can take quadratic time. The algorithm keeps
+in-memory line and region tables. The CLI sizes a worker stack for their
+temporary storage. Library callers merging large files must also provision
+storage. The proof covers the byte-buffer operations under their public
+bounds. Command-line handling, allocation by the runtime, and OS I/O are
+outside that proof.
 
 ## Library API
 

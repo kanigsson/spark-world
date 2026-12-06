@@ -13,11 +13,13 @@ build:
 test: build
 	bin/test_diff
 	python3 tests/test_cli.py
+	python3 tests/test_merge.py
 
 test-contracts:
 	$(GPRBUILD) -P tools.gpr -XDIFF_BUILD=checks -j$(JOBS)
 	bin/checks/test_diff
 	DIFF_BIN=bin/checks/spark-diff python3 tests/test_cli.py
+	MERGE_BIN=bin/checks/spark-merge python3 tests/test_merge.py
 
 flow:
 	$(GNATPROVE) -P spark_diff.gpr --mode=flow -j$(JOBS)

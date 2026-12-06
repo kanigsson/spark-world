@@ -1,10 +1,9 @@
 # spark_diff
 
-A proved sequence diff and exact apply library, with an ordinary Ada CLI that
-renders line-oriented unified diffs on top of it. The executable is
-`spark-diff`; there is no patch program.
+`spark-diff` renders a sequence diff as a unified patch. `spark-merge` combines
+three byte buffers using proved line alignment, conflict resolution and rendering.
 
-## Two theorems, and they are the product
+## Two-way diff theorems
 
 `src/spark_diffs.ads` instantiates the generic in
 `../../experiments/sequence_diff/src/` with natural line IDs, and the proof goes past run-time safety to
@@ -38,10 +37,18 @@ certificate does **not** trigger the fallback: the accepted script is returned
 unchanged and only the optimality claim is withheld. Keep those two outcomes
 distinct.
 
+## Three-way merge
+
+Keep `Text_Merges.Merge`'s byte-level postcondition and the cut policy in
+`Merge_Cuts.Model` in sync. Equal hashes alone never authorize a kept pair.
+The positions on the two sides of a base gap distinguish insertion from
+replacement. The independent edit-overlap oracle exercises that distinction
+and permits ties when repeated lines admit several longest alignments.
+
 ## Where SPARK stops
 
-The line interner, file I/O, option handling and unified renderer in `cli/` are
-ordinary Ada outside SPARK. The library takes natural-number symbols and knows
+The two-way diff interner, file I/O, option handling and unified renderer in `cli/` are
+ordinary Ada outside SPARK. The sequence diff takes natural-number symbols and knows
 nothing of lines, so equal IDs must mean equal elements — the CLI's dictionary
 checks string equality even when hashes collide, and that check is what makes
 the theorem apply to text.
