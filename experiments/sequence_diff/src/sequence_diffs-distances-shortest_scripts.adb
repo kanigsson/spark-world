@@ -396,11 +396,21 @@ is
       end loop;
    end Lemma_Script_Bound;
 
-   procedure Myers (A, B : Sequence; S : out Script; Last : out Natural) is
+   procedure Optimal_Script
+     (A, B        : Sequence;
+      Trace_Depth : Natural;
+      S           : out Script;
+      Last        : out Natural)
+   is
       Pairs : Matches (1 .. Natural'Min (A'Length, B'Length));
       Total : Natural;
    begin
-      Optimal_Matches (A, B, A'Length + B'Length, Pairs, Total);
+      Optimal_Matches (A, B, Trace_Depth, Pairs, Total);
       From_Matches (A, B, Pairs (1 .. Total), S, Last);
+   end Optimal_Script;
+
+   procedure Myers (A, B : Sequence; S : out Script; Last : out Natural) is
+   begin
+      Optimal_Script (A, B, A'Length + B'Length, S, Last);
    end Myers;
 end Sequence_Diffs.Distances.Shortest_Scripts;

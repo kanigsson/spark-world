@@ -81,6 +81,13 @@ with tempfile.TemporaryDirectory(prefix='spark-diff-test-') as tmp:
     p = compare(b'a\nshared\nb\n', b'x\nshared\ny\n',
                 ['--max-distance', '0', '--minimal'])
     check(b' shared\n' in p.stdout and b'-shared\n' not in p.stdout, p.stdout)
+    # An unrestricted Myers traceback exceeded the usual 8 MiB stack here.
+    # Contract builds also evaluate the expensive ghost distance recurrence.
+    if 'checks' not in Path(BIN).parts:
+        old_lines = b''.join(f'a{i}\n'.encode() for i in range(2400))
+        new_lines = b''.join(f'b{i}\n'.encode() for i in range(2400))
+        p = compare(old_lines, new_lines, ['--minimal', '-U0'])
+        check(b'@@ -1,2400 +1,2400 @@' in p.stdout, p.stdout[:160])
     compare(b'a' * 150000 + b'\nlast', b'a' * 150000 + b'\nlast\n')
     # Distant changes form distinct hunks; touching context merges.
     a = b''.join(f'{i}\n'.encode() for i in range(40))

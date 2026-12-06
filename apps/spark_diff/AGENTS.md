@@ -26,7 +26,8 @@ The converse claim — that *every* within-budget optimum is certified — is
 **tested, not proved**, against an independent dynamic-programming oracle. Do
 not write it up as proved.
 
-The CLI's `--minimal` mode uses `Line_Shortest_Scripts`. Its proof establishes
+The CLI's `--minimal` mode uses `Line_Shortest_Scripts.Optimal_Script` and switches
+to Hirschberg past the trace budget. Its proof establishes
 an unconditional minimum edit cost. The fallback below belongs to budgeted mode.
 
 ## The fallback is not a failure path

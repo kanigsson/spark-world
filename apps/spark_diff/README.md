@@ -28,8 +28,8 @@ bin/spark-diff -q old.txt new.txt
 
 `--minimal` selects the exact generic Myers engine. It computes a shortest
 script over the line IDs even when the distance exceeds `--max-distance`.
-Its traceback memory grows with the number of insertions times the number of
-deletions. The default mode bounds this memory with the distance budget.
+Beyond that search depth it switches to linear-space Hirschberg traceback.
+The chosen depth can change where equally short edits land on repeated lines.
 
 Unified output is the default; `-u` is also accepted. `-U N`, `-UN`, and
 `--unified=N` set context, `--label TEXT` supplies each header label in order,

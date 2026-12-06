@@ -15,7 +15,7 @@ procedure Spark_Diff_Cli is
    Path_Count, Label_Count : Natural := 0;
    Context                 : Natural := 3;
    Budget                  : Natural := 256;
-   Require_Minimal : Boolean := False;
+   Require_Minimal         : Boolean := False;
    Brief, Options_Done     : Boolean := False;
    Arg                     : Positive := 1;
 
@@ -30,8 +30,10 @@ procedure Spark_Diff_Cli is
       Put_Line ("  -q, --brief         report only whether files differ");
       Put_Line
         ("  --label TEXT        old/new header label, repeated at most twice");
-      Put_Line ("  --minimal           compute a shortest script without a budget");
-      Put_Line ("  --max-distance N    Myers budget (0..4096; default 256)");
+      Put_Line
+        ("  --minimal           compute a shortest script at any distance");
+      Put_Line
+        ("  --max-distance N    Myers search depth (0..4096; default 256)");
       Put_Line ("  --help              show this help");
       Put_Line ("  --                  end options");
       Put_Line
@@ -175,7 +177,8 @@ begin
          Budget := Natural'Min (Budget, A'Length + B'Length);
          S := new Script (1 .. A'Length + B'Length);
          if Require_Minimal then
-            Line_Shortest_Scripts.Myers (A.all, B.all, S.all, Last);
+            Line_Shortest_Scripts.Optimal_Script
+              (A.all, B.all, Budget, S.all, Last);
          else
             Work := new Workspace (0 .. Budget, -Budget .. Budget);
             Diff (A.all, B.all, Work.all, S.all, Last, Minimal);
