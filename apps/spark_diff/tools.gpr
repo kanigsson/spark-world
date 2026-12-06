@@ -1,8 +1,10 @@
 with "spark_diff.gpr";
+with "diff_io.gpr";
 with "../../tools/testing/testing.gpr";
 project Tools is
-   for Languages use ("Ada", "C");
+   for Languages use ("Ada");
    for Source_Dirs use ("cli", "tests");
+   for Excluded_Source_Files use Diff_IO'Source_Files;
    for Object_Dir use "obj/" & Spark_Diff.Build & "/tools";
    case Spark_Diff.Build is
       when "release" => for Exec_Dir use "bin";
