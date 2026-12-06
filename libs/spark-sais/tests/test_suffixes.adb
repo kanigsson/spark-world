@@ -1,11 +1,16 @@
 with Ada.Command_Line;
+with System;
 with Ada.Containers.Generic_Array_Sort;
 with Suffixes.Arrays; use Suffixes.Arrays;
-with Test_Checks;          use Test_Checks;
+with Test_Checks;     use Test_Checks;
 
 procedure Test_Suffixes is
    use type Positions;
    Contracts : constant Boolean := Ada.Command_Line.Argument_Count > 0;
+
+   package Buffers is new Workspace_For (512);
+   package Largest is new Workspace_For (Workspace_Length'Last);
+   Scratch : Buffers.Storage;
 
    procedure Compare (S : String; Stops : Boundaries := No_Boundaries) is
       function Word (P : Positive) return String is
@@ -39,6 +44,14 @@ procedure Test_Suffixes is
          Expected (I) := I;
       end loop;
       Sort (Expected);
+      if Stops'Length = 0 then
+         declare
+            Actual : Positions (S'Range);
+         begin
+            Suffix_Array (S, Scratch, Actual);
+            Check (Actual = Expected, "caller-owned suffix order");
+         end;
+      end if;
       Check (Expected = SA, "finite suffix order");
       for R in SA'Range loop
          declare
@@ -80,6 +93,25 @@ procedure Test_Suffixes is
    end Enumerate;
 begin
    Start ("Suffix arrays and common prefixes", Stop_On_Fail => True);
+   Check
+     (Long_Long_Integer'(Largest.Storage'Object_Size / System.Storage_Unit)
+      = Long_Long_Integer (Workspace_Bytes (Workspace_Length'Last)),
+      "maximum workspace size without allocating it");
+   for N in 0 .. 7 loop
+      declare
+         package Exact_Buffers is new Workspace_For (N);
+         Exact  : Exact_Buffers.Storage;
+         S      : constant String (1 .. N) := [others => 'z'];
+         Result : Positions (S'Range);
+      begin
+         Check (Capacity (Exact) = N, "exact workspace capacity");
+         Check
+           (Workspace_Bytes (N) = Exact'Size / System.Storage_Unit,
+            "workspace size query");
+         Suffix_Array (S, Exact, Result);
+         Check (Result = Suffix_Array (S), "exact workspace result");
+      end;
+   end loop;
    Check (Suffix_Array ("banana") = [6, 4, 2, 1, 5, 3], "banana SA");
    Check
      (Permuted_LCP ("banana", [6, 4, 2, 1, 5, 3]) = [0, 3, 2, 1, 0, 0],
@@ -98,10 +130,17 @@ begin
    end loop;
    if not Contracts then
       declare
-         S : String (1 .. 512);
+         Word : constant String := "mississippi";
+         S    : String (1 .. 512);
       begin
          for I in S'Range loop
             S (I) := Character'Val ((I - 1) mod 256);
+         end loop;
+         Compare (S);
+         --  Its reduced word still has landmarks, so the supplied workspace
+         --  must refine the repeated classes after the induction attempt.
+         for I in S'Range loop
+            S (I) := Word (1 + (I - 1) mod Word'Length);
          end loop;
          Compare (S);
       end;

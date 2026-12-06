@@ -96,6 +96,39 @@ is
      Pre    => Supported (S, No_Boundaries),
      Post   => Is_Suffix_Array (S, No_Boundaries, Suffix_Array'Result);
 
+   subtype Workspace_Length is Natural range 0 .. BWT.Max_Length - 1;
+   --  Use Workspace_For to size all three dimensions for an image. Its
+   --  Storage subtype can be a static object, a component, or an allocator.
+   type Workspace (Length, Half, Quarter : Workspace_Length) is
+     limited private;
+   generic
+      Maximum_Length : Workspace_Length;
+   package Workspace_For is
+      subtype Storage is
+        Workspace (Maximum_Length, Maximum_Length / 2, Maximum_Length / 4);
+   end Workspace_For;
+
+   function Capacity (Work : Workspace) return Workspace_Length
+   is (Natural'Min
+         (Work.Length, Natural'Min (2 * Work.Half + 1, 4 * Work.Quarter + 3)));
+
+   --  Storage elements for Workspace_For (Length).Storage on this target.
+   function Workspace_Bytes (Length : Workspace_Length) return Natural
+   with Global => null;
+
+   procedure Suffix_Array
+     (S : String; Work : in out Workspace; Result : out Positions)
+   with
+     Global => null,
+     Pre    =>
+       Supported (S, No_Boundaries)
+       and then S'Length <= Capacity (Work)
+       and then Result'First = 1
+       and then Result'Length = S'Length,
+     Post   =>
+       Capacity (Work) = Capacity (Work)'Old
+       and then Is_Suffix_Array (S, No_Boundaries, Result);
+
    function Generalized_Suffix_Array
      (S : String; Stops : Boundaries) return Positions
    with
@@ -120,4 +153,21 @@ is
        LCP'Result'First = 1
        and then LCP'Result'Length = SA'Length
        and then (for all R in SA'Range => LCP'Result (R) = PLCP (SA (R)));
+private
+   type Integer_Slots is array (Positive range <>) of Integer;
+   type Run_Bounds is record
+      First, Last : Positive;
+   end record;
+   type Run_List is array (Positive range <>) of Run_Bounds;
+
+   type Ranking_Storage (Half, Quarter : Workspace_Length) is limited record
+      Positions, Ranks, Keys : Integer_Slots (1 .. Half) := [others => 0];
+      Open, Following        : Run_List (1 .. Quarter) := [others => (1, 1)];
+   end record
+   with Relaxed_Initialization;
+   type Workspace (Length, Half, Quarter : Workspace_Length) is limited record
+      Rows               : Integer_Slots (1 .. Length) := [others => 0];
+      Landmarks, Ordered : Integer_Slots (1 .. Half) := [others => 0];
+      Ranking            : Ranking_Storage (Half, Quarter);
+   end record;
 end BWT_Induced.Suffixes;

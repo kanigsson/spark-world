@@ -75,7 +75,15 @@ is
 
    procedure Gather (Pos, A : Slots; Rows : out Slots) is
    begin
-      Rows := [for R in A'Range => Pos (A (R))];
+      --  Write directly to the destination. An iterated array aggregate
+      --  materializes a temporary proportional to the number of landmarks.
+      for R in Rows'Range loop
+         Rows (R) := Pos (A (R));
+         pragma
+           Loop_Invariant
+             (for all J in 1 .. R =>
+                Rows (J)'Initialized and then Rows (J) = Pos (A (J)));
+      end loop;
    end Gather;
    procedure Flip_Ends (List : in out Slots) is
       Last : Boolean := True;

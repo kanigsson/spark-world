@@ -52,12 +52,15 @@ is
 
    procedure Gather (Pos, A : Slots; Rows : out Slots)
    with
-     Pre  =>
+     Relaxed_Initialization => Rows,
+     Pre                    =>
        A'First = 1
        and then Rows'First = 1
        and then Rows'Last = A'Last
        and then (for all P of A => P in Pos'Range),
-     Post => (for all R in A'Range => Rows (R) = Pos (A (R)));
+     Post                   =>
+       Rows'Initialized
+       and then (for all R in A'Range => Rows (R) = Pos (A (R)));
    procedure Flip_Ends (List : in out Slots)
    with
      Pre  =>

@@ -14,8 +14,11 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--sizes", type=int, nargs="+", default=[65536, 262144, 1048576])
     parser.add_argument("--repeats", type=int, default=3)
-    parser.add_argument("--stack-mib", type=int, default=128)
+    parser.add_argument("--stack-mib", type=int, default=8)
+    parser.add_argument("--legacy-index", action="store_true",
+                        help="use the function that constructs its own workspace")
     args = parser.parse_args()
+    encoder = "encode" if args.legacy_index else "encode-workspace"
 
     def stack():
         _, hard = resource.getrlimit(resource.RLIMIT_STACK)
@@ -38,7 +41,7 @@ def main():
                 samples = []
                 for _ in range(args.repeats):
                     run = subprocess.run(
-                        [DRIVER, "encode", old, new, patch, "rss"],
+                        [DRIVER, encoder, old, new, patch, "rss"],
                         preexec_fn=stack, capture_output=True, text=True, check=True)
                     values = run.stdout.replace("index_s=", "").replace("encode_s=", "").split()
                     samples.append((float(values[0])*1000, float(values[1])*1000, int(values[3])))

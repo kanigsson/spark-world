@@ -1,10 +1,31 @@
 with BWT_Induced.Suffixes.Fast;
 with BWT.Permutations;
+with System;
 with BWT_Induced.Suffixes.Kasai;
 
 package body BWT_Induced.Suffixes
   with SPARK_Mode
 is
+   function Workspace_Bytes (Length : Workspace_Length) return Natural is
+      subtype Empty is Workspace (0, 0, 0);
+      Header     : constant Natural := Empty'Object_Size / System.Storage_Unit;
+      Slot_Bytes : constant Natural :=
+        Integer_Slots'Component_Size / System.Storage_Unit;
+      Run_Bytes  : constant Natural :=
+        Run_List'Component_Size / System.Storage_Unit;
+   begin
+      return
+        Header
+        + Slot_Bytes * (Length + 5 * (Length / 2))
+        + Run_Bytes * (2 * (Length / 4));
+   end Workspace_Bytes;
+
+   procedure Suffix_Array
+     (S : String; Work : in out Workspace; Result : out Positions) is
+   begin
+      Fast.Construct_Into (S, Work, Result);
+   end Suffix_Array;
+
    function Generalized_Suffix_Array
      (S : String; Stops : Boundaries) return Positions
    is (Fast.Construct (S, Stops));

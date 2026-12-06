@@ -49,9 +49,47 @@ alternating-byte input at the ordinary suffix-array limit used 274 MiB peak
 process memory. At the 16 MiB transform limit the same pattern used 354 MiB
 for classical encoding and 363 MiB for bijective encoding. These measurements
 include the input and output. Peak memory varies with the data and caller.
-The sorters use the primary stack, and GNAT can also allocate returned arrays
-on its heap-backed secondary stack. Multi-megabyte inputs can need a larger
-primary stack than the usual 8 MiB Linux default.
+The function interfaces use the primary stack, and GNAT can also allocate
+returned arrays on its heap-backed secondary stack. Multi-megabyte inputs
+can need a larger primary stack than the usual 8 MiB Linux default.
+
+## Caller-owned suffix-array workspace
+
+For ordinary byte strings, the procedure overload writes into a supplied
+result array. Instantiate `Workspace_For` with the largest input you plan to
+sort. Its `Storage` subtype has a definite size, so you can put it in static
+memory, embed it in a record, or allocate it in a storage pool. The same
+workspace can sort successive inputs of any supported length up to its
+capacity. Give concurrent sorts separate workspaces.
+
+```ada
+with Suffixes.Arrays; use Suffixes.Arrays;
+procedure Example is
+   use type Positions;
+   package Buffers is new Workspace_For (1_024);
+   Work : Buffers.Storage;
+   S    : constant String := "banana";
+   SA   : Positions (S'Range);
+begin
+   Suffix_Array (S, Work, SA);
+   pragma Assert (SA = [6, 4, 2, 1, 5, 3]);
+end Example;
+```
+
+`Workspace_Bytes (N)` gives the workspace size in storage elements,
+including its header. Budget the input and `Positions (1 .. N)` separately.
+On x86-64 GNAT, a 1 MiB input needs **18,874,388 bytes** of workspace and
+4 MiB for the result. The procedure has the same `Is_Suffix_Array`
+postcondition as the function. With runtime contracts disabled, the
+input-sized sorting arrays live in the supplied workspace. The primary stack
+holds fixed alphabet tables and bounded sorting frames. A Linux test with
+a 128 KiB stack also built the index and round-tripped a VCDIFF patch at the
+maximum ordinary input length of 16,777,215 bytes.
+
+In five paired VCDIFF runs on this host, indexing 1 MiB of random bytes
+took a median of 27.8 ms with caller storage and 26.4 ms with the function.
+On 1 MiB drawn from four byte values, the medians were 42.5 ms and 29.9 ms.
+The caller-storage times include allocating and initializing a fresh workspace.
 
 ## Build, test and prove
 
@@ -65,7 +103,7 @@ alr test
 
 The proof script obtains GNATprove FSF 16.2.0 from Alire through a separate
 verification manifest and checks the library bodies, contracts, and generic
-instances. FSF 16.2.0 discharged all 37,553 checks on x86-64 Linux with
+instances. FSF 16.2.0 discharged all 38,552 checks on x86-64 Linux with
 zero unproved or justified checks. Set `JOBS` to control proof parallelism
 (default 8).
 

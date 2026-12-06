@@ -26,28 +26,45 @@ is
    package Byte_Data is new Classification (Character, String);
    package Short_Data is new Classification (Short_Symbol, Short_Text);
 
-   procedure Sort_Names (T : Slots; K : Positive; SA : out Slots)
+   type Storage_Mode is (Local, Supplied, Without_Landmarks);
+
+   procedure Sort_Names
+     (T    : Slots;
+      K    : Positive;
+      SA   : out Slots;
+      Mode : Storage_Mode;
+      Done : out Boolean)
    with
      Always_Terminates,
      Pre                =>
        Number_Data.Admissible (T, K)
+       and then Mode /= Supplied
+       and then (Mode = Local or else K <= 256)
        and then SA'First = 1
        and then SA'Length = T'Length,
      Post               =>
-       Sorted (Number_Data.Keys (T), SA)
-       and then (for all P of SA => P in T'Range),
+       (Done or else Mode = Without_Landmarks)
+       and then (if Done
+                 then
+                   Sorted (Number_Data.Keys (T), SA)
+                   and then (for all P of SA => P in T'Range)),
      Subprogram_Variant => (Decreases => T'Length, Decreases => 2);
 
    procedure Sort_And_Map
-     (Reduced       : Slots;
-      Classes       : Positive;
-      Pos           : Slots;
-      Capacity      : Natural;
-      Scratch, Rows : out Slots)
+     (Reduced  : Slots;
+      Classes  : Positive;
+      Pos      : Slots;
+      Capacity : Natural;
+      Scratch  : out Slots;
+      Rows     : in out Slots;
+      Mode     : Storage_Mode;
+      Done     : out Boolean)
    with
      Always_Terminates,
      Pre                =>
        Number_Data.Admissible (Reduced, Classes)
+       and then Mode /= Supplied
+       and then (Mode = Local or else Classes <= 256)
        and then Names.Spaced (Pos, Capacity)
        and then Reduced'Length = Pos'Length
        and then Scratch'First = 1
@@ -55,30 +72,52 @@ is
        and then Rows'First = 1
        and then Rows'Last = Pos'Last,
      Post               =>
-       Names.Mapped_Sorted (Number_Data.Keys (Reduced), Pos, Rows, Capacity),
+       (Done or else Mode = Without_Landmarks)
+       and then (if Done
+                 then
+                   Names.Mapped_Sorted
+                     (Number_Data.Keys (Reduced), Pos, Rows, Capacity)
+                 else Rows = Rows'Old),
      Subprogram_Variant => (Decreases => Reduced'Length, Decreases => 3)
    is
       pragma
         Annotate
           (GNATprove, Hide_Info, "Expression_Function_Body", Finite.Sorted);
    begin
-      Sort_Names (Reduced, Classes, Scratch);
-      Names.Indexing.Gather (Pos, Scratch, Rows);
-      Names.Map_Order
-        (Number_Data.Keys (Reduced), Pos, Scratch, Rows, Capacity);
+      Sort_Names (Reduced, Classes, Scratch, Mode, Done);
+      if Done then
+         Names.Indexing.Gather (Pos, Scratch, Rows);
+         Names.Map_Order
+           (Number_Data.Keys (Reduced), Pos, Scratch, Rows, Capacity);
+      end if;
    end Sort_And_Map;
 
    --  Double the known prefixes only in groups which still contain ties.
    --  Each group's rank is its last slot, so singleton groups can disappear
    --  from the work list without changing the ranks of any other groups.
-   procedure Refine (Pos : Slots; Index : out Slots; Ordered : in out Slots)
+   procedure Refine
+     (Pos             : Slots;
+      Index           : out Slots;
+      Ordered         : in out Slots;
+      A, Rank, Key    : out Slots;
+      Open, Following : out Groups.Group_List)
    with
      Always_Terminates,
-     Relaxed_Initialization => Index,
+     Relaxed_Initialization => (Index, Key, Open, Following),
      Pre                    =>
        Index'First = 1
        and then Index'Last >= 0
-       and then Names.Tagged_Seeds (Pos, Ordered, Index'Last),
+       and then Names.Tagged_Seeds (Pos, Ordered, Index'Last)
+       and then A'First = 1
+       and then A'Last = Pos'Last
+       and then Rank'First = 1
+       and then Rank'Last = Pos'Last
+       and then Key'First = 1
+       and then Key'Last = Pos'Last
+       and then Open'First = 1
+       and then Open'Last = Pos'Last / 2
+       and then Following'First = 1
+       and then Following'Last = Pos'Last / 2,
      Post                   =>
        Names.Mapped_Sorted
          (Names.Initial_Text (Pos, Ordered'Old, Index'Last),
@@ -89,17 +128,11 @@ is
       pragma
         Annotate
           (GNATprove, Hide_Info, "Expression_Function_Body", Prefixes.Ranked);
-      Text            : constant Numbers :=
-        Names.Initial_Text (Pos, Ordered, Index'Last)
+      Text  : constant Numbers := Names.Initial_Text (Pos, Ordered, Index'Last)
       with Ghost;
-      M               : constant Natural := Pos'Length;
-      A, Rank         : Slots (1 .. M);
-      Key             : Slots (1 .. M)
-      with Relaxed_Initialization;
-      Open, Following : Groups.Group_List (1 .. M / 2)
-      with Relaxed_Initialization;
-      Count           : Natural := 0;
-      Span            : Positive := 1;
+      M     : constant Natural := Pos'Length;
+      Count : Natural := 0;
+      Span  : Positive := 1;
    begin
       Names.Index_Seeds (Pos, Index);
       Names.Initial_Groups (Pos, Ordered, Index, A, Rank, Open, Count);
@@ -134,17 +167,43 @@ is
       with package Data is new Classification (Symbol, Symbols);
    package Alphabet_Sort is
       use Data;
-      procedure Sort (T : Symbols; K : Positive; SA : out Slots)
+      procedure Sort
+        (T                                : Symbols;
+         K                                : Positive;
+         SA                               : out Slots;
+         Landmarks_Buffer, Ordered_Buffer : in out Slots;
+         Store                            : in out Ranking_Storage;
+         Mode                             : Storage_Mode;
+         Done                             : out Boolean)
       with
         Always_Terminates,
         Pre                    =>
           Admissible (T, K)
+          and then (Mode = Local or else K <= 256)
+          and then (Mode /= Supplied
+                    or else (Landmarks_Buffer'First = 1
+                             and then Landmarks_Buffer'Last >= T'Length / 2
+                             and then Ordered_Buffer'First = 1
+                             and then Ordered_Buffer'Last >= T'Length / 2
+                             and then Store.Half >= T'Length / 2
+                             and then Store.Quarter >= T'Length / 4))
           and then SA'First = 1
           and then SA'Length = T'Length,
         Relaxed_Initialization => SA,
         Post                   =>
-          SA'Initialized and then Sorted (Keys (T), SA),
+          SA'Initialized
+          and then (Done or else Mode = Without_Landmarks)
+          and then (if Done then Sorted (Keys (T), SA)),
         Subprogram_Variant     => (Decreases => T'Length, Decreases => 1);
+
+      procedure Sort (T : Symbols; K : Positive; SA : out Slots)
+      with
+        Always_Terminates,
+        Pre  =>
+          Admissible (T, K)
+          and then SA'First = 1
+          and then SA'Length = T'Length,
+        Post => Sorted (Keys (T), SA);
 
       procedure Documents
         (S : String; Stops : Boundaries; Docs : Natural; T : out Symbols)
@@ -189,7 +248,15 @@ is
                             = Compact (S, Stops, Docs, J));
          end loop;
       end Documents;
-      procedure Sort (T : Symbols; K : Positive; SA : out Slots) is
+      procedure Sort
+        (T                                : Symbols;
+         K                                : Positive;
+         SA                               : out Slots;
+         Landmarks_Buffer, Ordered_Buffer : in out Slots;
+         Store                            : in out Ranking_Storage;
+         Mode                             : Storage_Mode;
+         Done                             : out Boolean)
+      is
          N          : constant Natural := T'Length;
          subtype Alphabet is Natural range 0 .. K - 1;
          subtype Buckets is Bins (Alphabet);
@@ -211,6 +278,11 @@ is
              and then N >= 2
              and then M in 1 .. N / 2
              and then Pos'Length = M
+             and then (Mode /= Supplied
+                       or else (Ordered_Buffer'First = 1
+                                and then Ordered_Buffer'Last >= M
+                                and then Store.Half >= M
+                                and then Store.Quarter >= M / 2))
              and then Landmarks (Keys (T), Pos)
              and then SA'First = 1
              and then SA'Last = N
@@ -284,6 +356,9 @@ is
                 and then Landmarks (Keys (T), Pos)
                 and then Pos'Length > 0
                 and then Pos'Length <= N / 2
+                and then (Mode /= Supplied
+                          or else (Store.Half >= Pos'Length
+                                   and then Store.Quarter >= Pos'Length / 2))
                 and then Naming.Signed_List
                            (Keys (T), Pos, W.Seeds.Rows, Ordered),
               Post                   =>
@@ -326,6 +401,51 @@ is
                Naming.Check_Tags (Text, Pos, Rows, Ordered);
                Naming.Half_Indices (Text, Pos, Rows, Ordered);
                Names.Indexing.Index_Classes (Ordered, Index, Classes);
+               --  Repetitive sources often reduce to a word without any
+               --  interior landmarks. Finish that word by induction using
+               --  the existing rank buffers and a bounded bucket alphabet.
+               if Mode = Supplied
+                 and then Classes < Pos'Length / 3
+                 and then Classes <= 256
+               then
+                  declare
+                     Reduced      : Slots renames Store.Keys (Pos'Range);
+                     Sorted_Names : Slots renames Store.Positions (Pos'Range);
+                     Complete     : Boolean;
+                  begin
+                     Naming.Indexed (Text, Pos, Rows, Ordered, Index, Classes);
+                     for J in Pos'Range loop
+                        Reduced (J) := Index (Pos (J) / 2);
+                        pragma
+                          Loop_Invariant
+                            (for all I in 1 .. J =>
+                               Reduced (I)'Initialized
+                               and then Reduced (I) = Index (Pos (I) / 2));
+                     end loop;
+                     Naming.Blocks
+                       (Text,
+                        Number_Data.Keys (Reduced),
+                        Pos,
+                        Rows,
+                        Ordered,
+                        False);
+                     Sort_And_Map
+                       (Reduced,
+                        Classes,
+                        Pos,
+                        N / 2,
+                        Sorted_Names,
+                        Ordered,
+                        Without_Landmarks,
+                        Complete);
+                     if Complete then
+                        Landmark_Order.From_Names
+                          (Text, Number_Data.Keys (Reduced), Pos, Ordered);
+                        return;
+                     end if;
+                     Naming.Check_Tags (Text, Pos, Rows, Ordered);
+                  end;
+               end if;
                if Classes = Pos'Length then
                   declare
                      Old_List : constant Slots := Ordered
@@ -334,21 +454,50 @@ is
                      Names.Indexing.Take_Absolute (Ordered);
                      Naming.Unique (Text, Pos, Rows, Old_List, Ordered);
                   end;
-               elsif Classes >= Pos'Length / 3 then
+               elsif Mode = Supplied or else Classes >= Pos'Length / 3 then
                   declare
                      Reduced : constant Numbers :=
                        Names.Initial_Text (Pos, Ordered, N / 2)
                      with Ghost;
                   begin
                      Naming.Initial_Blocks (Text, Pos, Rows, Ordered);
-                     Refine (Pos, Index, Ordered);
+                     if Mode = Supplied then
+                        Refine
+                          (Pos,
+                           Index,
+                           Ordered,
+                           Store.Positions (Pos'Range),
+                           Store.Ranks (Pos'Range),
+                           Store.Keys (Pos'Range),
+                           Store.Open (1 .. Pos'Length / 2),
+                           Store.Following (1 .. Pos'Length / 2));
+                     else
+                        declare
+                           A, Rank, Key    : Slots (Pos'Range)
+                           with Relaxed_Initialization;
+                           Open, Following :
+                             Groups.Group_List (1 .. Pos'Length / 2)
+                           with Relaxed_Initialization;
+                        begin
+                           Refine
+                             (Pos,
+                              Index,
+                              Ordered,
+                              A,
+                              Rank,
+                              Key,
+                              Open,
+                              Following);
+                        end;
+                     end if;
                      Landmark_Order.From_Names (Text, Reduced, Pos, Ordered);
                   end;
                else
                   Naming.Indexed (Text, Pos, Rows, Ordered, Index, Classes);
                   declare
-                     Reduced : constant Slots :=
+                     Reduced  : constant Slots :=
                        [for J in Pos'Range => Index (Pos (J) / 2)];
+                     Complete : Boolean;
                   begin
                      Naming.Blocks
                        (Text,
@@ -363,7 +512,9 @@ is
                         Pos,
                         N / 2,
                         Index (Pos'Range),
-                        Ordered);
+                        Ordered,
+                        Local,
+                        Complete);
                      Landmark_Order.From_Names
                        (Text, Number_Data.Keys (Reduced), Pos, Ordered);
                   end;
@@ -748,12 +899,18 @@ is
                Scan_Row (False, R, Right_Base, End_At);
             end loop;
             Init.Named (Keys (T), Pos, W, SA);
-            declare
-               Ordered : Slots (Pos'Range) := SA (1 .. M);
-            begin
-               Rank_Landmarks (Ordered, SA (1 .. N / 2));
-               Reseed (T, Pos, Ordered, Hist, Tail, SA);
-            end;
+            if Mode = Supplied then
+               Ordered_Buffer (1 .. M) := SA (1 .. M);
+               Rank_Landmarks (Ordered_Buffer (1 .. M), SA (1 .. N / 2));
+               Reseed (T, Pos, Ordered_Buffer (1 .. M), Hist, Tail, SA);
+            else
+               declare
+                  Ordered : Slots (Pos'Range) := SA (1 .. M);
+               begin
+                  Rank_Landmarks (Ordered, SA (1 .. N / 2));
+                  Reseed (T, Pos, Ordered, Hist, Tail, SA);
+               end;
+            end if;
          end Order_LMS;
 
          procedure Restore (SA : in out Slots)
@@ -853,13 +1010,25 @@ is
             Proof.Finish (Keys (T), W, SA, Tail);
          end Restore;
       begin
+         Done := True;
          if N <= 1 then
             SA := [others => 1];
             return;
          end if;
          Scan (T, K, Hist, SA, M);
+         if Mode = Without_Landmarks and then M > 0 then
+            --  This attempt has no input-sized scratch and must not recurse.
+            SA := [others => 1];
+            Done := False;
+            return;
+         end if;
          Bucket_Bounds (T, Hist, Head, Tail);
-         if M > 0 then
+         if M > 0 and then Mode = Supplied then
+            Landmarks_Buffer (1 .. M) := SA (N - M + 1 .. N);
+            pragma Assert (Landmarks (Keys (T), Landmarks_Buffer (1 .. M)));
+            Names.Landmark_Spacing (Keys (T), Landmarks_Buffer (1 .. M));
+            Order_LMS (Landmarks_Buffer (1 .. M), SA);
+         elsif M > 0 then
             declare
                Size : constant Natural := M;
                Pos  : constant Slots (1 .. Size) := SA (N - M + 1 .. N);
@@ -876,15 +1045,56 @@ is
          Restore (SA);
          Induction.Complete_Order (Keys (T), SA);
       end Sort;
+
+      procedure Sort (T : Symbols; K : Positive; SA : out Slots) is
+         Empty_Landmarks, Empty_Ordered : Slots (1 .. 0) := [];
+         No_Ranking                     : Ranking_Storage (0, 0);
+         Done                           : Boolean;
+      begin
+         Sort
+           (T, K, SA, Empty_Landmarks, Empty_Ordered, No_Ranking, Local, Done);
+      end Sort;
    end Alphabet_Sort;
    package Integers is new Alphabet_Sort (Integer, Slots, Number_Data);
    package Bytes is new Alphabet_Sort (Character, String, Byte_Data);
    package Shorts is new Alphabet_Sort (Short_Symbol, Short_Text, Short_Data);
 
-   procedure Sort_Names (T : Slots; K : Positive; SA : out Slots) is
+   procedure Sort_Names
+     (T    : Slots;
+      K    : Positive;
+      SA   : out Slots;
+      Mode : Storage_Mode;
+      Done : out Boolean)
+   is
+      No_Ranking                     : Ranking_Storage (0, 0);
+      Empty_Landmarks, Empty_Ordered : Slots (1 .. 0) := [];
    begin
-      Integers.Sort (T, K, SA);
+      Integers.Sort
+        (T, K, SA, Empty_Landmarks, Empty_Ordered, No_Ranking, Mode, Done);
    end Sort_Names;
+
+   procedure Construct_Into
+     (S : String; Work : in out Workspace; Result : out Positions)
+   is
+      SA   : Slots renames Work.Rows (1 .. S'Length);
+      Done : Boolean;
+   begin
+      Bytes.Sort
+        (S,
+         256,
+         SA,
+         Work.Landmarks,
+         Work.Ordered,
+         Work.Ranking,
+         Supplied,
+         Done);
+      Result := [others => 1];
+      for I in Result'Range loop
+         Result (I) := SA (I);
+         pragma Loop_Invariant (for all J in 1 .. I => Result (J) = SA (J));
+      end loop;
+      Decode (S, No_Boundaries, 0, Byte_Data.Keys (S), SA, Result);
+   end Construct_Into;
 
    function Construct (S : String; Stops : Boundaries) return Positions is
       Docs : Natural := 0;

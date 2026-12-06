@@ -1,10 +1,8 @@
 private package BWT_Induced.Suffixes.Fast.Groups
   with SPARK_Mode
 is
-   type Group is record
-      First, Last : Positive;
-   end record;
-   type Group_List is array (Positive range <>) of Group;
+   subtype Group is Run_Bounds;
+   subtype Group_List is Run_List;
 
    --  Each entry accounts for at least two rows. Groups are appended in
    --  decreasing row order, both initially and after a doubling round.

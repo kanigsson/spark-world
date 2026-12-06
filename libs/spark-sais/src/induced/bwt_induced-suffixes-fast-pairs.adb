@@ -114,7 +114,8 @@ is
          Back (Id (J)) := J;
       end Swap;
 
-      procedure Range_Sort (Lo, Hi : Positive; Min, Max : Integer)
+      procedure Range_Sort
+        (Lo, Hi : Positive; Min, Max : Integer; Depth : Natural)
       with
         Always_Terminates,
         Pre                =>
@@ -133,7 +134,7 @@ is
          I : Integer := Lo;
          J : Integer := Hi;
       begin
-         if Hi - Lo < 12 then
+         if Hi - Lo < 12 or else Depth = 0 then
             for H in Lo + 1 .. Hi loop
                pragma
                  Loop_Invariant (Stored and then Bounded (Lo, Hi, Min, Max));
@@ -249,7 +250,7 @@ is
                pragma Assert (for all X in Lo .. I - 1 => K (X) <= Pivot);
                pragma Assert (for all X in J + 1 .. Hi => K (X) >= Pivot);
                if J > Lo then
-                  Range_Sort (Lo, J, Min, Pivot);
+                  Range_Sort (Lo, J, Min, Pivot, Depth - 1);
                end if;
                pragma Assert (Ascending (K, Lo, J));
                if I < Hi then
@@ -257,7 +258,7 @@ is
                      Before : constant Slots := K
                      with Ghost;
                   begin
-                     Range_Sort (I, Hi, Pivot, Max);
+                     Range_Sort (I, Hi, Pivot, Max, Depth - 1);
                      Same_Order (Before, K, Lo, J);
                   end;
                end if;
@@ -272,7 +273,9 @@ is
       end Range_Sort;
    begin
       pragma Assert (Distinct (Base_A));
-      Range_Sort (A'First, A'Last, Integer'First, Integer'Last);
+      --  Cap the stack even for a sequence of badly unbalanced pivots.
+      --  Twice the maximum number of position bits allows balanced partitions.
+      Range_Sort (A'First, A'Last, Integer'First, Integer'Last, 48);
       Unique_Through (A'Last);
       for I in A'Range loop
          pragma

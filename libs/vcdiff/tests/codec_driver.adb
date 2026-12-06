@@ -52,7 +52,7 @@ begin
          Ada.Text_IO.Put_Line (SA'Length'Image);
          Print_Peak;
       end;
-   elsif Argument (1) = "encode" or Argument (1) = "one-shot" then
+   elsif Argument (1) in "encode" | "encode-workspace" | "one-shot" then
       declare
          --  Keep the caller's output buffer off the primary stack so the
          --  index-construction measurement reflects the sorting routine.
@@ -66,6 +66,26 @@ begin
             Make_Patch (Source, Input, Buf.all, First);
             Ada.Text_IO.Put_Line
               ("total_s=" & Duration'Image (To_Duration (Clock - Start)));
+         elsif Argument (1) = "encode-workspace" then
+            declare
+               use Suffixes.Arrays;
+               package Buffers is new Workspace_For (Source'Length);
+               type Work_Access is access Buffers.Storage;
+               type Index_Access is access Positions;
+               Work    : constant Work_Access := new Buffers.Storage;
+               Index   : constant Index_Access :=
+                 new Positions (1 .. Source'Length);
+               Indexed : Time;
+            begin
+               Suffix_Array (Source, Work.all, Index.all);
+               Indexed := Clock;
+               Make_Patch_Indexed (Source, Input, Index.all, Buf.all, First);
+               Ada.Text_IO.Put_Line
+                 ("index_s="
+                  & Duration'Image (To_Duration (Indexed - Start))
+                  & " encode_s="
+                  & Duration'Image (To_Duration (Clock - Indexed)));
+            end;
          else
             declare
                SA      : constant Suffixes.Arrays.Positions :=

@@ -71,14 +71,20 @@ the index and produced a 43-byte patch. Encoding an unrelated 1 MiB target
 took 501 ms and produced a 1,048,598-byte patch. These are medians of three
 optimized runs with a 128 MiB primary stack. On the same machine, indexing
 the 1 MiB source alone raised `Storage_Error` with an 8 MiB primary stack.
-Applications with small stacks can build the index on a larger stack and
-reuse it through `Make_Patch_Indexed`.
+Applications with small stacks can allocate a spark-sais `Workspace_For`
+and a `Positions` array outside the stack. Call
+`Suffixes.Arrays.Suffix_Array (Source, Work, Index)`, then pass `Index` to
+`Make_Patch_Indexed`. This path round-tripped the maximum 16,777,215-byte
+source with a 128 KiB primary stack.
 
 ## Reproduction
 
 Run `make build test test-contracts flow prove` with a matching GNAT toolchain.
 `make interop` uses xdelta3 from PATH, or the executable named in `XDELTA3`.
-`make bench` measures suffix construction and indexed encoding separately
-and checks every restored image. The benchmark's RAM and primary-stack
+`make bench` uses caller-owned workspace with an 8 MiB primary stack,
+measures suffix construction and indexed encoding separately, and checks
+every restored image. To reproduce the original function-based measurement,
+run `python3 tests/bench.py --legacy-index --stack-mib 128` after `make test`.
+The benchmark's RAM and primary-stack
 measurements use Linux. See the [spark-sais library](../../libs/spark-sais/README.md)
 for the sorter's own toolchain, resource limits and proof procedure.
