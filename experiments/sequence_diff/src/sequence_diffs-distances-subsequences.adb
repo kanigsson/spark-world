@@ -203,8 +203,21 @@ is
          pragma
            Assert
              (A (A'First + (List (K).X - 1)) = B (B'First + (List (K).Y - 1)));
+         --  Keep the original array bounds while extending the joined prefix.
          pragma
-           Loop_Invariant (Common (A, B, List (List'First .. K), X, Y, I, J));
+           Loop_Invariant
+             (for all T in List'First .. K =>
+                List (T).X in X + 1 .. I and then List (T).Y in Y + 1 .. J);
+         pragma
+           Loop_Invariant
+             (for all T in List'First + 1 .. K =>
+                List (T - 1).X < List (T).X
+                and then List (T - 1).Y < List (T).Y);
+         pragma
+           Loop_Invariant
+             (for all T in List'First .. K =>
+                A (A'First + (List (T).X - 1))
+                = B (B'First + (List (T).Y - 1)));
       end loop;
    end Join;
 
