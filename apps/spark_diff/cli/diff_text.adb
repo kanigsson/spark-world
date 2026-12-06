@@ -3,6 +3,7 @@ with Ada.Streams.Stream_IO;
 with Ada.Text_IO;
 with Ada.Text_IO.Text_Streams;
 with Ore.Images;
+with Text_Lines;
 
 package body Diff_Text is
    use Ada.Strings.Unbounded;
@@ -42,28 +43,31 @@ package body Diff_Text is
       procedure Read_Stream (Input : access Ada.Streams.Root_Stream_Type'Class)
       is
          use Ada.Streams;
-         Block : Stream_Element_Array (1 .. 64 * 1024);
-         Last  : Stream_Element_Offset;
-         Bytes : String (1 .. Block'Length);
-         Start : Positive;
+         Block        : Stream_Element_Array (1 .. 64 * 1024);
+         Last         : Stream_Element_Offset;
+         Bytes        : String (1 .. Block'Length);
+         Before, Stop : Natural;
       begin
          loop
             Input.Read (Block, Last);
             exit when Last < Block'First;
-            Start := 1;
             for I in 1 .. Natural (Last) loop
                Bytes (I) := Character'Val (Block (Stream_Element_Offset (I)));
                if Bytes (I) = ASCII.NUL then
                   raise Constraint_Error
                     with "NUL byte in input; only text files are supported";
                end if;
-               if Bytes (I) = ASCII.LF then
-                  Append (Pending, Bytes (Start .. I));
-                  Emit;
-                  Start := I + 1;
-               end if;
             end loop;
-            Append (Pending, Bytes (Start .. Natural (Last)));
+            Before := 0;
+            while Before < Natural (Last) loop
+               Stop :=
+                 Text_Lines.Next_End (Bytes (1 .. Natural (Last)), Before);
+               Append (Pending, Bytes (Before + 1 .. Stop));
+               if Bytes (Stop) = ASCII.LF then
+                  Emit;
+               end if;
+               Before := Stop;
+            end loop;
          end loop;
          if Length (Pending) /= 0 then
             Emit;

@@ -1,0 +1,55 @@
+package body Text_Lines
+  with SPARK_Mode
+is
+   function Next_End (Text : String; Before : Natural) return Natural is
+      P : Positive := Before + 1;
+   begin
+      while P < Text'Last and then Text (P) /= ASCII.LF loop
+         pragma Loop_Invariant (P in Before + 1 .. Text'Last);
+         pragma
+           Loop_Invariant
+             (for all I in Before + 1 .. P - 1 => Text (I) /= ASCII.LF);
+         pragma Loop_Variant (Increases => P);
+         P := P + 1;
+      end loop;
+      return P;
+   end Next_End;
+
+   function Line_Count (Text : String) return Natural is
+      P : Natural := Text'First - 1;
+      N : Natural := 0;
+   begin
+      while P < Text'Last loop
+         pragma
+           Loop_Invariant
+             (P in Text'First - 1 .. Text'First - 1 + Text'Length);
+         pragma
+           Loop_Invariant
+             (N = Remaining (Text, Text'First - 1) - Remaining (Text, P));
+         pragma Loop_Variant (Increases => P);
+         P := Next_End (Text, P);
+         N := N + 1;
+      end loop;
+      return N;
+   end Line_Count;
+
+   procedure Split (Text : String; Ends : out Boundaries) is
+      P : Natural := Text'First - 1;
+   begin
+      Ends := [others => P];
+      for I in 1 .. Ends'Last loop
+         pragma
+           Loop_Invariant
+             (P in Text'First - 1 .. Text'First - 1 + Text'Length);
+         pragma Loop_Invariant (Remaining (Text, P) = Ends'Last - (I - 1));
+         pragma Loop_Invariant (Ends (I - 1) = P);
+         pragma
+           Loop_Invariant
+             (for all J in 1 .. I - 1 =>
+                Ends (J - 1) in Text'First - 1 .. Text'Last - 1
+                and then Ends (J) = Next_End (Text, Ends (J - 1)));
+         P := Next_End (Text, P);
+         Ends (I) := P;
+      end loop;
+   end Split;
+end Text_Lines;
