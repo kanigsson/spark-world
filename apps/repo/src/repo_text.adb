@@ -14,6 +14,47 @@ is
       return Stop;
    end Find;
 
+   procedure Page
+     (Text, Pattern : String;
+      From, Stop    : Offset;
+      Hits          : out Hit_Array;
+      Used          : out Natural;
+      Resume        : out Offset)
+   is
+      Hit : Offset;
+   begin
+      Hits := (others => 0);
+      Used := 0;
+      Resume := From;
+      while Used < Hits'Length loop
+         pragma Loop_Invariant (Resume in From .. Stop);
+         pragma Loop_Invariant (Used <= Hits'Length);
+         pragma
+           Loop_Invariant
+             (Resume = (if Used = 0 then From else Hits (Used) + 1));
+         pragma
+           Loop_Invariant
+             (for all I in 1 .. Used =>
+                Hits (I) in From .. Stop - 1
+                and then (if I > 1 then Hits (I) > Hits (I - 1))
+                and then Hits (I)
+                         = Find
+                             (Text,
+                              Pattern,
+                              (if I = 1 then From else Hits (I - 1) + 1),
+                              Stop));
+         pragma Loop_Variant (Increases => Used);
+         Hit := Find (Text, Pattern, Resume, Stop);
+         if Hit = Stop then
+            Resume := Stop;
+            return;
+         end if;
+         Used := Used + 1;
+         Hits (Used) := Hit;
+         Resume := Hit + 1;
+      end loop;
+   end Page;
+
    function Line_At (Text : String; Pos : Offset) return Positive is
       Count : Offset := 0;
    begin
