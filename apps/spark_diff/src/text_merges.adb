@@ -183,6 +183,8 @@ is
       Output            : String;
       I                 : Positive)
    is
+      pragma
+        Annotate (GNATprove, Hide_Info, "Expression_Function_Body", Image);
       K : Natural := P'Last;
    begin
       while K > I loop
