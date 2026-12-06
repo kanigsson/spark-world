@@ -7,6 +7,7 @@ at various stages of completion. A more or less complete list:
 
 - apps/fuzzy: A fuzzy matcher that can be used as a replacement for fzf
 - apps/git_view: a git history viewer
+- [repo](apps/repo/README.md) searches changed lines and opens versioned file locations.
 - apps/spark_re: A regex implementation with tools spark-rg and spark-grep
 - [spark_diff](apps/spark_diff/README.md) ships unified diff generation, strict single-file and directory patch application, and three-way text merge. Its SPARK core proves byte-level reconstruction.
 - apps/inflate: A decompression tool

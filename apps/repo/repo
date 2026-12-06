@@ -1,0 +1,182 @@
+#!/usr/bin/env python3
+"""Public argument syntax, versioned locations and presentation for repo_worker."""
+import argparse
+import base64
+import binascii
+import json
+import os
+from pathlib import Path
+import re
+import subprocess
+import sys
+
+WORKER = Path(__file__).resolve().with_name("repo_worker")
+PREFIX = "repo1."
+MAX_BYTES = 64 * 1024 * 1024
+
+
+def reference(parts):
+    return PREFIX + base64.urlsafe_b64encode(b"\0".join(parts)).rstrip(b"=").decode("ascii")
+
+
+def decode_ref(value):
+    if not value.startswith(PREFIX):
+        raise ValueError("expected a repo1 location reference")
+    data = value[len(PREFIX):].encode("ascii")
+    parts = base64.b64decode(data + b"=" * (-len(data) % 4), altchars=b"-_", validate=True).split(b"\0")
+    if len(parts) != 8:
+        raise ValueError("invalid location reference")
+    root, git_dir, state, path, digest, kind, first, stop = parts
+    if (not root or not git_dir or not path or kind not in (b"file", b"link")
+            or not re.fullmatch(b"[0-9a-f]{64}", digest)
+            or not (state in (b"worktree", b"index") or re.fullmatch(b"[0-9a-f]{40}([0-9a-f]{24})?", state))
+            or not first.isdigit() or not stop.isdigit() or not 0 <= int(first) <= int(stop) <= MAX_BYTES):
+        raise ValueError("invalid location fields")
+    return parts
+
+
+def escaped(data):
+    """Keep ordinary UTF-8 readable while making raw bytes and controls visible."""
+    text = data.decode("utf-8", "surrogateescape")
+    return "".join(c if c.isprintable() and c != "\\" else
+                   "\\\\" if c == "\\" else
+                   "\\x%02x" % (ord(c) - 0xdc00) if 0xdc80 <= ord(c) <= 0xdcff else
+                   ascii(c)[1:-1] for c in text)
+
+
+def json_bytes(name, data):
+    try:
+        return {name: data.decode("utf-8")}
+    except UnicodeDecodeError:
+        return {name: None, name + "_base64": base64.b64encode(data).decode("ascii")}
+
+
+def emit_locations(blob, args):
+    fields = iter(blob.split(b"\0"))
+    for tag in fields:
+        if not tag:
+            break
+        if tag in (b"truncated", b"complete"):
+            if args.json:
+                print(json.dumps({"type": "end", "truncated": tag == b"truncated"}))
+            elif tag == b"truncated":
+                print("More matches available. Increase --limit.", file=sys.stderr)
+            continue
+        if tag != b"location":
+            raise ValueError("invalid worker response")
+        parts = [next(fields) for _ in range(8)]
+        line, text = int(next(fields)), next(fields)
+        ref = reference(parts)
+        if args.refs:
+            print(ref)
+        elif args.json:
+            print(json.dumps(dict(type="location", ref=ref, at=parts[2].decode("ascii"),
+                                  first=int(parts[6]), stop=int(parts[7]), line=line,
+                                  **json_bytes("path", parts[3]), **json_bytes("text", text))))
+        elif args.command == "search":
+            print(f"{escaped(parts[3])}:{line}: {escaped(text)}")
+        else:
+            rows = text.split(b"\n")
+            if rows[-1] == b"":
+                rows.pop()
+            for number, row in enumerate(rows, line):
+                print(f"{number:>5}  {escaped(row)}")
+
+
+def number(value):
+    n = int(value)
+    if not 0 <= n <= 2**31 - 1:
+        raise argparse.ArgumentTypeError("number outside supported range")
+    return n
+
+
+def interval(value, minimum):
+    match = re.fullmatch(r"(\d+)(?:\.\.(\d+))?", value)
+    if not match:
+        raise ValueError("expected N or FIRST..LAST")
+    a, b = int(match[1]), int(match[2] or match[1])
+    if not minimum <= a <= b <= 2**31 - 1:
+        raise ValueError("range outside supported bounds")
+    return str(a), str(b)
+
+
+def parser():
+    p = argparse.ArgumentParser(description="Inspect repository snapshots and edit observed byte ranges.")
+    sub = p.add_subparsers(dest="command", required=True)
+    change = sub.add_parser("changes", help="list changed paths and hunks")
+    search = sub.add_parser("search", help="find exact occurrences of a single-line literal")
+    show = sub.add_parser("show", help="read a repository-relative path or location reference")
+    for cmd in (change, search):
+        cmd.add_argument("--base", help="base revision, index, or merge-base:REV")
+    for cmd in (change, search, show):
+        cmd.add_argument("--at", help="worktree (default), index, or a revision")
+        output = cmd.add_mutually_exclusive_group()
+        output.add_argument("--json", action="store_true", help="emit machine-readable JSON")
+        if cmd != change:
+            output.add_argument("--refs", action="store_true", help="print only location references")
+    search.add_argument("pattern")
+    scope = search.add_mutually_exclusive_group()
+    scope.add_argument("--added", action="store_true", help="search only added lines")
+    scope.add_argument("--removed", action="store_true", help="search only removed lines")
+    search.add_argument("--limit", type=number, default=100, help="maximum results (default 100)")
+    show.add_argument("location")
+    show.add_argument("--path", action="store_true", help="treat the operand literally as a path")
+    selection = show.add_mutually_exclusive_group()
+    selection.add_argument("--lines", help="one-based inclusive line range (default 1..40)")
+    selection.add_argument("--bytes", help="zero-based half-open byte range")
+    show.add_argument("--context", type=number, help="extra lines before and after selection")
+    return p
+
+
+def work(args, stdin=None):
+    result = subprocess.run([WORKER, *args], input=stdin, stdout=subprocess.PIPE)
+    if result.returncode:
+        raise SystemExit(result.returncode)
+    return result.stdout
+
+
+def locate(args):
+    if not args.path and args.location.startswith(PREFIX):
+        if args.lines or args.bytes or args.at:
+            raise ValueError("the reference already specifies its range and endpoint")
+        root, git_dir, state, path, digest, kind, a, b = decode_ref(args.location)
+        context = 3 if args.context is None else args.context
+        return [state, path, digest, kind, "bytes", a, b, str(context), root, git_dir]
+    unit = "bytes" if args.bytes is not None else "lines"
+    a, b = interval(args.bytes if unit == "bytes" else args.lines or "1..40", int(unit == "lines"))
+    return [args.at or "worktree", args.location, "", "", unit, a, b, str(args.context or 0), "", ""]
+
+
+def run():
+    args = parser().parse_args()
+    if args.command == "changes":
+        blob = work(["changes", args.base or "HEAD", args.at or "worktree"])
+        if args.json:
+            sys.stdout.buffer.write(blob)
+        else:
+            for f in json.loads(blob)["files"]:
+                names = [escaped(side["path"].encode("latin1")) for side in (f["old"], f["new"]) if side]
+                print(f'{f["kind"]}  {" -> ".join(dict.fromkeys(names))}')
+                for span in f["spans"]:
+                    def side(key):
+                        r = span[key]
+                        return f'{r["first"]},{r["count"]}' if r else "empty"
+                    print(f'  -{side("old")} +{side("new")}')
+    elif args.command == "search":
+        scope = "added" if args.added else "removed" if args.removed else "all"
+        if args.base is not None and scope == "all":
+            raise ValueError("--base requires --added or --removed")
+        if args.limit == 0:
+            raise ValueError("--limit must be positive")
+        emit_locations(work(["search", args.pattern, args.base or "HEAD", args.at or "worktree",
+                             scope, str(args.limit)]), args)
+    else:
+        emit_locations(work(["show", *locate(args)]), args)
+
+
+if __name__ == "__main__":
+    try:
+        run()
+    except (ValueError, OSError, binascii.Error) as exc:
+        print(f"repo: {exc}", file=sys.stderr)
+        sys.exit(2)
