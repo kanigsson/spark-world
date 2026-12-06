@@ -7,7 +7,7 @@ Run it anywhere inside the repository. Input paths are repository-relative.
 
 ```sh
 repo changes --base main --at HEAD
-repo search 'pragma Assume' --added --base merge-base:main --at HEAD
+repo search 'pragma Assume' --added --base merge-base:main --at HEAD --path src
 repo search 'obsolete' --removed --base HEAD --at index --json
 ref=$(repo search 'old diagnostic' --limit 1 --refs)
 repo show "$ref" --context 4
@@ -22,6 +22,12 @@ spans. A pure rename has no added lines. Search is case-sensitive, single-line
 and literal, includes overlapping occurrences, and skips binary data and links.
 An explicit worktree path can name an untracked file. A final symlink can be
 inspected as link text.
+
+Use `search --path PATH` to restrict results to a repository-relative file or
+directory. Repeat it to search several locations in one pass. Names are literal,
+including glob characters. An added-line search uses the new path of a rename;
+a removed-line search uses the old path. Rename detection spans the comparison
+even when only one of those paths falls inside the requested directory.
 
 `--refs` emits one versioned, shell-safe reference per result. References carry
 the worktree root and Git directory, endpoint, raw path, entry kind, SHA-256

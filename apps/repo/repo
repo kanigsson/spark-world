@@ -90,6 +90,15 @@ def number(value):
     return n
 
 
+def search_path(value):
+    if not value or value.startswith("/"):
+        raise argparse.ArgumentTypeError("expected a repository-relative file or directory")
+    parts = value.split("/")
+    if ".." in parts:
+        raise argparse.ArgumentTypeError("parent components are outside the search path syntax")
+    return "/".join(part for part in parts if part not in ("", ".")) or "."
+
+
 def interval(value, minimum):
     match = re.fullmatch(r"(\d+)(?:\.\.(\d+))?", value)
     if not match:
@@ -115,6 +124,8 @@ def parser():
         if cmd != change:
             output.add_argument("--refs", action="store_true", help="print only location references")
     search.add_argument("pattern")
+    search.add_argument("--path", action="append", type=search_path, default=[],
+                        help="search a literal repository-relative file or directory (repeatable)")
     scope = search.add_mutually_exclusive_group()
     scope.add_argument("--added", action="store_true", help="search only added lines")
     scope.add_argument("--removed", action="store_true", help="search only removed lines")
@@ -177,7 +188,7 @@ def run():
         if args.limit == 0:
             raise ValueError("--limit must be positive")
         emit_locations(work(["search", args.pattern, args.base or "HEAD", args.at or "worktree",
-                             scope, str(args.limit)]), args)
+                             scope, str(args.limit), *([] if "." in args.path else args.path)]), args)
     elif args.command == "edit":
         root, git_dir, state, path, digest, kind, a, b = decode_ref(args.ref)
         if (state, kind) != (b"worktree", b"file"):

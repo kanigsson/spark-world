@@ -3,6 +3,18 @@ with Repo_Text; use Repo_Text;
 package Repo_Search
   with SPARK_Mode, Pure, Always_Terminates
 is
+   --  A canonical repository-relative file or directory, compared as bytes.
+   function In_Path (Name, Scope : String) return Boolean
+   with
+     Post =>
+       In_Path'Result
+       = (Scope'Length > 0
+          and then Scope'Length <= Name'Length
+          and then (for all I in 0 .. Scope'Length - 1 =>
+                      Name (Name'First + I) = Scope (Scope'First + I))
+          and then (Scope'Length = Name'Length
+                    or else Name (Name'First + Scope'Length) = '/'));
+
    --  Git supplies line numbers, independently on each side of a comparison.
    type Line_Span is record
       First, Count : Natural;

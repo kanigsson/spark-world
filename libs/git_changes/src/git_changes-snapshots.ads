@@ -89,6 +89,17 @@ package Git_Changes.Snapshots is
       Error      : out Error_Info)
    with Pre => Is_Open (Repository);
 
+   --  Restrict Git candidate discovery to these literal files or directories.
+   procedure Matching_Paths
+     (Repository : Git_Changes.Repository;
+      Snapshot   : Snapshots.Snapshot;
+      Pattern    : Byte_String;
+      Pathspecs  : Pathspec_Array;
+      Options    : Capture_Options := Default_Options;
+      Result     : out Inventory;
+      Error      : out Error_Info)
+   with Pre => Is_Open (Repository);
+
    procedure Search
      (Repository : Git_Changes.Repository;
       Snapshot   : Snapshots.Snapshot;

@@ -98,6 +98,50 @@ class Repository(unittest.TestCase):
         self.assertEqual([(r["first"], r["line"]) for r in records[:-1]], expected)
         self.assertFalse(records[-1]["truncated"])
 
+    def test_literal_path_scopes(self):
+        paths = [b"scope/a", b"scope/b\xff", b"scope-extra/a", b"literal[*]", b"literalx"]
+        for path in paths:
+            name = os.path.join(os.fsencode(self.root), path)
+            os.makedirs(os.path.dirname(name), exist_ok=True)
+            with open(name, "wb") as f:
+                f.write(b"scoped hit\n")
+        self.git("add", ".")
+        self.git("commit", "-qm", "path scopes")
+
+        for at in ("worktree", "index", "HEAD"):
+            with self.subTest(at=at):
+                args = ["search", "scoped hit", "--at", at]
+                all_hits = self.rows(*args)
+                hits = self.rows(*args, "--path", "./scope/", "--path", paths[1],
+                                 "--path", "literal[*]")
+                expected = [h for h in all_hits[:-1] if h["path"] in ("scope/a", None, "literal[*]")]
+                self.assertEqual(hits, [*expected, all_hits[-1]])
+                self.assertEqual(len(expected), 3)
+                self.assertEqual(self.rows(*args, "--path", ".", "--path", "missing"), all_hits)
+                self.assertEqual(self.rows(*args, "--path", "missing"), [all_hits[-1]])
+        for path in ("", "/outside", "scope/../other"):
+            self.cli("search", "scoped hit", "--path", path, code=2)
+
+    def test_changed_search_scopes_follow_the_selected_side(self):
+        old = self.root / "old-dir"
+        new = self.root / "new-dir"
+        old.mkdir()
+        new.mkdir()
+        common = b"marker kept\n" * 30
+        (old / "source").write_bytes(common + b"marker old\n")
+        self.git("add", ".")
+        self.git("commit", "-qm", "old path")
+        self.git("mv", "old-dir/source", "new-dir/destination")
+        (new / "destination").write_bytes(common + b"marker new\n")
+        self.git("add", ".")
+        for side, visible, absent in (("--added", "new-dir", "old-dir"),
+                                      ("--removed", "old-dir", "new-dir")):
+            args = ["search", "marker", side, "--at", "index"]
+            all_hits = self.rows(*args)
+            self.assertEqual(len(all_hits), 2)
+            self.assertEqual(self.rows(*args, "--path", visible), all_hits)
+            self.assertEqual(self.rows(*args, "--path", absent), [all_hits[-1]])
+
     def test_preview_and_apply(self):
         self.file.chmod(0o751)
         original = self.file.read_bytes()

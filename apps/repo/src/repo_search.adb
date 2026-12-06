@@ -1,6 +1,16 @@
 package body Repo_Search
   with SPARK_Mode
 is
+   function In_Path (Name, Scope : String) return Boolean
+   is (Scope'Length > 0
+       and then (Name = Scope
+                 or else (Scope'Length < Name'Length
+                          and then Name (Name'First + Scope'Length) = '/'
+                          and then Name
+                                     (Name'First
+                                      .. Name'First + (Scope'Length - 1))
+                                   = Scope)));
+
    function Next
      (Text, Pattern : String; Spans : Line_Spans; From : Cursor) return Cursor
    is

@@ -119,12 +119,25 @@ procedure Repo_Worker is
       Field (Text);
    end Location;
 
-   procedure Search (Pattern, Base, Target, Scope : String; Limit : Positive)
+   procedure Search
+     (Pattern, Base, Target, Scope : String;
+      Limit                        : Positive;
+      Paths                        : Pathspec_Array)
    is
       Changes : Change_Set;
       Which   : constant Side :=
         (if Scope = "removed" then Old_Side else New_Side);
       Count   : Natural := 0;
+
+      --  Git detects renames across the full comparison. Only then select
+      --  the side whose contents and line numbers the query searches.
+      function Selected_Path (File : Positive) return Boolean
+      is (Paths'Length = 0
+          or else (Has_Path (Changes, File, Which)
+                   and then (for some P of Paths =>
+                               Repo_Search.In_Path
+                                 (Path (Changes, File, Which),
+                                  To_String (P)))));
 
       function Selected_Lines (File : Natural) return Repo_Search.Line_Spans is
       begin
@@ -200,7 +213,12 @@ procedure Repo_Worker is
             Candidates : S.Inventory;
          begin
             S.Matching_Paths
-              (Repo, State, Pattern, Result => Candidates, Error => Error);
+              (Repo,
+               State,
+               Pattern,
+               Paths,
+               Result => Candidates,
+               Error  => Error);
             Check;
             for I in 1 .. S.Count (Candidates) loop
                declare
@@ -234,11 +252,10 @@ procedure Repo_Worker is
                  when Index_Endpoint    => "index",
                  when Worktree_Endpoint => "worktree");
          begin
-            for F in 1 .. File_Count (Changes) loop
+            for F in 1 .. File_Count (Changes) when Selected_Path (F) loop
                if File_Kind (Changes, F) = Unmerged then
                   raise Invalid with "unmerged file in comparison";
-               end if;
-               if Span_Count (Changes, F) > 0
+               elsif Span_Count (Changes, F) > 0
                  and then not Is_Binary (Changes, F)
                  and then Has_Mode (Changes, F, Which)
                  and then Mode (Changes, F, Which) in "100644" | "100755"
@@ -400,12 +417,20 @@ begin
          Git_Changes.JSON.Write (Repo, Changes);
       end;
    elsif Argument (1) = "search" then
-      Search
-        (Argument (2),
-         Argument (3),
-         Argument (4),
-         Argument (5),
-         Positive'Value (Argument (6)));
+      declare
+         Paths : Pathspec_Array (1 .. Argument_Count - 6);
+      begin
+         for I in Paths'Range loop
+            Paths (I) := To_Unbounded_String (Argument (6 + I));
+         end loop;
+         Search
+           (Argument (2),
+            Argument (3),
+            Argument (4),
+            Argument (5),
+            Positive'Value (Argument (6)),
+            Paths);
+      end;
    elsif Argument (1) in "show" | "show-ref" | "apply" | "preview" then
       Read_Location;
    else

@@ -322,10 +322,11 @@ package body Git_Changes.Snapshots is
       Pattern    : Byte_String;
       Options    : Capture_Options;
       Paths_Only : Boolean;
+      Pathspecs  : Pathspec_Array;
       Output     : out Unbounded_String;
       Error      : out Error_Info)
    is
-      Head : constant Git_Changes.Backends.Argument_Array :=
+      Head  : constant Git_Changes.Backends.Argument_Array :=
         [Literal,
          Arg ("-c"),
          Arg ("grep.column=false"),
@@ -337,13 +338,14 @@ package body Git_Changes.Snapshots is
          Arg ("-F"),
          Arg ("-e"),
          Arg (Pattern)];
-      Stop : constant Git_Changes.Backends.Argument_Array := [1 => Arg ("--")];
+      Paths : constant Git_Changes.Backends.Argument_Array :=
+        [1 => Arg ("--")] & Git_Changes.Backends.Argument_Array (Pathspecs);
    begin
       case Snapshot.Snapshot_Type is
          when Tree_Endpoint     =>
             Git_Changes.Backends.Run_Git
               (Root_Path (Repository),
-               Head & [Snapshot.Named] & Stop,
+               Head & [Snapshot.Named] & Paths,
                Options.Max_Output_Bytes,
                "search snapshot",
                Output,
@@ -352,7 +354,7 @@ package body Git_Changes.Snapshots is
          when Index_Endpoint    =>
             Git_Changes.Backends.Run_Git
               (Root_Path (Repository),
-               Head & [Arg ("--cached")] & Stop,
+               Head & [Arg ("--cached")] & Paths,
                Options.Max_Output_Bytes,
                "search snapshot",
                Output,
@@ -361,7 +363,7 @@ package body Git_Changes.Snapshots is
          when Worktree_Endpoint =>
             Git_Changes.Backends.Run_Git
               (Root_Path (Repository),
-               Head & Stop,
+               Head & Paths,
                Options.Max_Output_Bytes,
                "search snapshot",
                Output,
@@ -384,12 +386,33 @@ package body Git_Changes.Snapshots is
       Pattern    : Byte_String;
       Options    : Capture_Options := Default_Options;
       Result     : out Inventory;
+      Error      : out Error_Info) is
+   begin
+      Matching_Paths
+        (Repository, Snapshot, Pattern, No_Pathspecs, Options, Result, Error);
+   end Matching_Paths;
+
+   procedure Matching_Paths
+     (Repository : Git_Changes.Repository;
+      Snapshot   : Snapshots.Snapshot;
+      Pattern    : Byte_String;
+      Pathspecs  : Pathspec_Array;
+      Options    : Capture_Options := Default_Options;
+      Result     : out Inventory;
       Error      : out Error_Info)
    is
       Output : Unbounded_String;
    begin
       Result := (Paths => Path_Vectors.Empty_Vector);
-      Run_Search (Repository, Snapshot, Pattern, Options, True, Output, Error);
+      Run_Search
+        (Repository,
+         Snapshot,
+         Pattern,
+         Options,
+         True,
+         Pathspecs,
+         Output,
+         Error);
       if Success (Error) then
          Each_Entry
            (To_String (Output),
@@ -417,7 +440,14 @@ package body Git_Changes.Snapshots is
    begin
       Result := (Matches => Match_Vectors.Empty_Vector);
       Run_Search
-        (Repository, Snapshot, Pattern, Options, False, Output, Error);
+        (Repository,
+         Snapshot,
+         Pattern,
+         Options,
+         False,
+         No_Pathspecs,
+         Output,
+         Error);
       if not Success (Error) then
          return;
       end if;
