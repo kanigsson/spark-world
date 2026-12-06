@@ -92,8 +92,9 @@ is
 
    function Suffix_Array (S : String) return Positions
    with
-     Pre  => Supported (S, No_Boundaries),
-     Post => Is_Suffix_Array (S, No_Boundaries, Suffix_Array'Result);
+     Global => null,
+     Pre    => Supported (S, No_Boundaries),
+     Post   => Is_Suffix_Array (S, No_Boundaries, Suffix_Array'Result);
 
    function Generalized_Suffix_Array
      (S : String; Stops : Boundaries) return Positions

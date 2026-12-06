@@ -18,6 +18,8 @@ at various stages of completion. A more or less complete list:
 
 ## Libraries
 
+- [vcdiff](libs/vcdiff/README.md) makes and applies binary patches, using
+  spark-sais to find source ranges reused in the target.
 - [reed_solomon](libs/reed_solomon/README.md) recovers two known erasures or
   locates and corrects one unknown corrupt shard, with end-to-end SPARK proofs.
 - [spark-sais](libs/spark-sais/README.md) builds suffix arrays and LCP arrays

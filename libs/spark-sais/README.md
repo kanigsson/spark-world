@@ -65,7 +65,7 @@ alr test
 
 The proof script obtains GNATprove FSF 16.2.0 from Alire through a separate
 verification manifest and checks the library bodies, contracts, and generic
-instances. FSF 16.2.0 discharged all 37,552 checks on x86-64 Linux with
+instances. FSF 16.2.0 discharged all 37,553 checks on x86-64 Linux with
 zero unproved or justified checks. Set `JOBS` to control proof parallelism
 (default 8).
 
