@@ -1,24 +1,24 @@
 with Ada.Command_Line; use Ada.Command_Line;
 with Ada.Exceptions;
 with Ada.Text_IO;
+with Git_Patches;
+with Patch_Trees;
 with Text_File_IO;
-with Unified_Patches;
 with Unified_Syntax;
 
 procedure Spark_Patch_Cli is
    procedure Run (Old, Patch : String) is
-      type String_Access is access String;
-      Output : constant String_Access :=
-        new String (1 .. Old'Length + Patch'Length);
-      Result : Unified_Patches.Outcome;
+      File   : Git_Patches.File_Change;
+      Cursor : Positive := 1;
    begin
-      Unified_Patches.Apply (Old, Patch, Output.all, Result);
-      if Result.Success then
-         Text_File_IO.Print (Output (1 .. Result.Length));
+      if Git_Patches.Is_Git (Patch) then
+         Git_Patches.Next (Patch, Cursor, File);
+         if Cursor <= Patch'Last then
+            raise Git_Patches.Rejected with "expected a single file patch";
+         end if;
+         Text_File_IO.Print (Git_Patches.Apply (Old, Patch, File));
       else
-         Ada.Text_IO.Put_Line
-           (Ada.Text_IO.Standard_Error, "spark-patch: patch does not apply");
-         Set_Exit_Status (1);
+         Text_File_IO.Print (Git_Patches.Apply (Old, Patch));
       end if;
    end Run;
 
@@ -26,12 +26,25 @@ procedure Spark_Patch_Cli is
 begin
    if Argument_Count = 1 and then Argument (1) = "--help" then
       Ada.Text_IO.Put_Line ("Usage: spark-patch [--] OLD PATCH");
+      Ada.Text_IO.Put_Line ("       spark-patch --directory ROOT PATCH");
+      Ada.Text_IO.Put_Line
+        ("Apply Git or unified text patches to regular files beneath ROOT.");
       Ada.Text_IO.Put_Line
         ("Write the patched bytes to stdout. '-' reads stdin once.");
       Ada.Text_IO.Put_Line
         ("Maximum bytes per input:" & Unified_Syntax.Max_Input'Image);
       Ada.Text_IO.Put_Line
         ("Exit: 0 applied, 1 rejected, 2 input or output error.");
+      return;
+   end if;
+   if Argument_Count > 0 and then Argument (1) = "--directory" then
+      if Argument_Count /= 3 then
+         raise Constraint_Error with "expected --directory ROOT PATCH";
+      end if;
+      Patch_Trees.Apply
+        (Argument (2),
+         Text_File_IO.Load
+           (Argument (3), Unified_Syntax.Max_Input, Allow_Nul => True));
       return;
    end if;
    if Argument_Count > 0 and then Argument (1) = "--" then
@@ -53,6 +66,11 @@ begin
       Run (Old, Patch);
    end;
 exception
+   when E : Git_Patches.Rejected =>
+      Ada.Text_IO.Put_Line
+        (Ada.Text_IO.Standard_Error,
+         "spark-patch: " & Ada.Exceptions.Exception_Message (E));
+      Set_Exit_Status (1);
    when E : others =>
       Ada.Text_IO.Put_Line
         (Ada.Text_IO.Standard_Error,

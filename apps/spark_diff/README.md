@@ -1,7 +1,7 @@
 # spark-diff, spark-patch and spark-merge
 
 Compare two revisions with `spark-diff` or combine two revisions of a common
-base with `spark-merge`. Apply a single-file unified patch with `spark-patch`.
+base with `spark-merge`. Apply unified or Git text patches with `spark-patch`.
 
 The two-way diff library proves the roundtrip postcondition
 
@@ -17,7 +17,7 @@ insertions and deletions.
 
 ## Build and use
 
-Requires a matching GNAT/GNATprove toolchain with Ada 2022 support and GPRbuild.
+Requires a matching GNAT/GNATprove toolchain with Ada 2022 support and GPRbuild, plus a C compiler for the CLI filesystem adapter.
 The library has no third-party dependencies. Build the CLI and tests with:
 
 ```sh
@@ -27,6 +27,7 @@ bin/spark-diff -U 5 --label a/file.adb --label b/file.adb old.adb new.adb
 bin/spark-diff --max-distance 512 old.txt new.txt
 bin/spark-diff -q old.txt new.txt
 bin/spark-patch old.adb change.diff > restored.adb
+git diff --no-renames BASE TIP | bin/spark-patch --directory checkout -
 bin/spark-merge base.adb left.adb right.adb > merged.adb
 ```
 
@@ -56,7 +57,13 @@ rejected, and **2** means an argument, I/O, or input-size error. A rejected
 patch produces zero stdout bytes, even if its last hunk failed. Header names
 and timestamps are metadata. Only the explicit input paths are opened.
 
-The accepted single-file format is as follows.
+The CLI also accepts one ordinary `git diff` file section with default
+`a/` and `b/` prefixes, including output from `git diff --no-index`.
+The Git header and unified file labels must agree. The strict applicator
+checks the content at the declared positions. Git object IDs are metadata
+and provide no base-file authentication.
+
+The underlying single-file unified format is as follows.
 
 - An empty patch copies the source verbatim. A nonempty patch starts with two
   LF-terminated header lines beginning with `--- ` and `+++ `, each with a
@@ -79,6 +86,38 @@ On GNAT with a 32-bit Integer the applicator accepts up to 268,435,455 bytes
 per operand. The generator accepts up to 67,108,799 bytes per input file,
 which leaves room for a complete replacement including line prefixes and
 both missing-newline markers.
+
+### Applying a patch to a directory
+
+`spark-patch --directory ROOT PATCH` applies a batch beneath an existing
+directory. Use `-` for the patch on stdin. The directory can be an ordinary
+checkout or a directory without Git. This command edits working files and
+leaves the Git index alone. Success produces empty stdout.
+
+* Git text patches support regular-file edits, creation, deletion and changes
+  to the executable bit, including empty-file and mode-only sections. Use
+  `git diff --no-renames` to represent moves as deletions and additions.
+  Binary patches, symlink changes, submodules and Git rename/copy records
+  are rejected.
+* Plain unified sections can be concatenated. Use the same root-relative
+  label on both sides or a matching `a/path` and `b/path` pair. A
+  `/dev/null` label denotes the missing side of a creation or deletion.
+  Quoted Git paths and tab-separated unified timestamps are supported.
+* Each destination occurs once. Paths must stay beneath the root and may
+  not traverse symlinks, a `.git` directory or another patched file.
+  Required parent directories are created for additions. Existing regular
+  files retain their ordinary permission bits, subject to explicit Git
+  executable-bit changes.
+* The command checks every hunk against the input files and keeps the results
+  in memory before creating directories or changing files. It stages new
+  contents and backs up originals on the root filesystem before publishing.
+  A rejected patch exits **1**. An I/O error exits **2**. An installation
+  error triggers rollback. A rollback error reports the backup directory.
+* Directory mode requires a Unix host. Publication uses directory descriptors and a lock shared by
+  `spark-patch` processes targeting the same root. Run it on one filesystem
+  with other writers paused. Each replacement is atomic at the file level.
+  Concurrent readers or a process crash can observe a partially published
+  batch. Replaced files get new inodes.
 
 ### What the byte-level proof covers
 
@@ -261,7 +300,11 @@ certificate definitions opaque where only their contracts are needed; each
 supporting lemma is proved.
 
 The line interner, layout proposal, file I/O, and option handling in `cli/`
-are ordinary Ada. Interoperability tests apply generated diffs with
+are ordinary Ada. The Git envelope parser and directory planner also live in
+`cli/`. The POSIX filesystem operations live in `cli/patch_files.c`. These
+layers are covered by integration tests. The SPARK contract applies to each
+unified payload supplied to `Unified_Patches.Apply`.
+Interoperability tests apply generated diffs with
 `spark-patch`, GNU `patch --fuzz=0`, and `git apply` in temporary directories.
 The applicator suite also consumes GNU `diff` output and hand-authored malformed patches. Core tests
 exhaust short sequences and all relevant budgets, compare against an independent

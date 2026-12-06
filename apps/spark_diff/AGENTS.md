@@ -58,6 +58,11 @@ The library performs no I/O and uses no access types. The CLI heap-allocates
 its line and script buffers and the default engine's bounded search workspace.
 Exact Myers also uses local arrays for its rolling search and traceback.
 
+Directory application plans every file with the same strict applicator before
+opening any staging files. Keep Git header decoding in `cli/git_patches.adb`
+and descriptor-relative publication in `cli/patch_files.c`. Test a late
+rejection and a publication rollback when changing that boundary.
+
 ## Build, test, prove
 
 ```sh

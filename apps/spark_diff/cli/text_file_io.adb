@@ -6,10 +6,7 @@ package body Text_File_IO is
      (Name : String; Limit : Natural; Allow_Nul : Boolean := False)
       return String
    is
-      Input  : File_Descriptor := Invalid_FD;
-      Buffer : String (1 .. 65_536);
-      Data   : Unbounded_String;
-      N      : Integer;
+      Input : File_Descriptor := Invalid_FD;
    begin
       if Name = "-" then
          Input := Standin;
@@ -19,6 +16,22 @@ package body Text_File_IO is
             raise Constraint_Error with "cannot open " & Name;
          end if;
       end if;
+      return
+        Read_Bytes (Input, Name, Limit, Allow_Nul, Close_After => Name /= "-");
+   end Load;
+
+   function Read_Bytes
+     (Input       : File_Descriptor;
+      Name        : String;
+      Limit       : Natural;
+      Allow_Nul   : Boolean := False;
+      Close_After : Boolean := True) return String
+   is
+      Open   : Boolean := Close_After;
+      Buffer : String (1 .. 65_536);
+      Data   : Unbounded_String;
+      N      : Integer;
+   begin
       loop
          N := Read (Input, Buffer'Address, Buffer'Length);
          if N < 0 then
@@ -35,18 +48,18 @@ package body Text_File_IO is
          end if;
          Append (Data, Buffer (1 .. N));
       end loop;
-      if Input /= Standin then
+      if Open then
          Close (Input);
-         Input := Invalid_FD;
+         Open := False;
       end if;
       return To_String (Data);
    exception
       when others =>
-         if Input /= Standin and then Input /= Invalid_FD then
+         if Open then
             Close (Input);
          end if;
          raise;
-   end Load;
+   end Read_Bytes;
 
    procedure Print (Bytes : String) is
       P : Natural := Bytes'First;
