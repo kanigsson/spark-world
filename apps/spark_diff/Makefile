@@ -6,6 +6,13 @@ include ../../tools/project.mk
 #  which prover that is rather than trusting PATH. See tools/toolchain.mk.
 GNATPROVE ?= $(SPARK_WORLD_PROVE)
 
+# GNATprove analyzes generic bodies through the concrete instances in src.
+# Include the sequence engine's two standalone helpers and the actual Ore
+# image implementation in the same receipt. Ore's bit and buffer proofs
+# live in ore.gpr. Its object files are shared by clients on other toolchains.
+DIFF_UNITS := $(notdir $(wildcard src/*.ad[bs]))
+PROOF_SCOPE := --subdirs=spark-diff -u $(DIFF_UNITS) diff_bit_blocks.adb diff_increasing.adb ore.ads ore-images.adb
+
 .PHONY: build test test-contracts prove flow
 build:
 	$(GPRBUILD) -P tools.gpr -j$(JOBS)
@@ -14,15 +21,17 @@ test: build
 	bin/test_diff
 	python3 tests/test_cli.py
 	python3 tests/test_merge.py
+	python3 tests/test_patch.py
 
 test-contracts:
 	$(GPRBUILD) -P tools.gpr -XDIFF_BUILD=checks -j$(JOBS)
 	bin/checks/test_diff
 	DIFF_BIN=bin/checks/spark-diff python3 tests/test_cli.py
 	MERGE_BIN=bin/checks/spark-merge python3 tests/test_merge.py
+	PATCH_BIN=bin/checks/spark-patch python3 tests/test_patch.py
 
 flow:
-	$(GNATPROVE) -P spark_diff.gpr --mode=flow -j$(JOBS)
+	$(GNATPROVE) -P spark_diff.gpr $(PROOF_SCOPE) --mode=flow -j$(JOBS)
 
 prove:
-	$(GNATPROVE) -P spark_diff.gpr --level=2 --timeout=20 --prover=cvc5,z3 --counterexamples=off -j$(JOBS)
+	$(GNATPROVE) -P spark_diff.gpr $(PROOF_SCOPE) --level=2 --timeout=20 --prover=cvc5,z3 --counterexamples=off -j$(JOBS)

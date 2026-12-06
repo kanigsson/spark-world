@@ -4,7 +4,7 @@ with Ada.Strings.Hash;
 with Ada.Strings.Unbounded;
 with Spark_Diffs;
 
---  Ordinary Ada adapter: byte framing, exact interning, and unified rendering.
+--  Ordinary Ada adapter: line interning and layout proposals for the checked renderer.
 
 package Diff_Text is
    package Lines is new
@@ -23,13 +23,13 @@ package Diff_Text is
       Values : Lines.Vector;
    end record;
    type Sequence_Access is access Spark_Diffs.Sequence;
-   procedure Read
-     (Path    : String;
+   procedure Intern
+     (Text    : String;
       Symbols : in out Dictionary;
       Result  : out Sequence_Access);
-   procedure Unified
+   function Proposal
      (S                    : Spark_Diffs.Script;
       Symbols              : Dictionary;
       Old_Label, New_Label : String;
-      Context              : Natural);
+      Context              : Natural) return String;
 end Diff_Text;

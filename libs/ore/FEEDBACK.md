@@ -11,6 +11,13 @@ better than leaving it to be rediscovered.
 
 ---
 
+## `apps/spark_diff` against 0.5.0 — 2026-12-06
+
+The unified patch renderer needs to prove that reading a printed hunk count
+recovers the original number. `Decimal` now specifies each digit against
+`Decimal_Prefix`. The patch reader can use its own overflow-checked decimal
+parser and prove that it accepts the renderer's output.
+
 ## `apps/brotli` against 0.5.0 — 2026-10-14
 
 A new client: a Brotli decoder proved free of run-time errors, nothing more.

@@ -8,7 +8,7 @@ at various stages of completion. A more or less complete list:
 - apps/fuzzy: A fuzzy matcher that can be used as a replacement for fzf
 - apps/git_view: a git history viewer
 - apps/spark_re: A regex implementation with tools spark-rg and spark-grep
-- [spark_diff](apps/spark_diff/README.md) ships a unified diff tool and a three-way text merge with byte-level SPARK proofs.
+- [spark_diff](apps/spark_diff/README.md) ships unified diff generation, strict single-file patch application, and three-way text merge with byte-level SPARK proofs.
 - apps/inflate: A decompression tool
 - apps/brotli: A Brotli decompressor
 - apps/display: ion-display renders binary Amazon Ion streams as readable text

@@ -1,110 +1,51 @@
-with Ada.Streams;
-with Ada.Streams.Stream_IO;
-with Ada.Text_IO;
-with Ada.Text_IO.Text_Streams;
-with Ore.Images;
 with Text_Lines;
+with Unified_Rows;
+with Unified_Syntax;
 
 package body Diff_Text is
    use Ada.Strings.Unbounded;
    use Spark_Diffs;
 
-   procedure Read
-     (Path : String; Symbols : in out Dictionary; Result : out Sequence_Access)
+   procedure Intern
+     (Text : String; Symbols : in out Dictionary; Result : out Sequence_Access)
    is
-      package IO renames Ada.Streams.Stream_IO;
-      package Id_Vectors is new Ada.Containers.Vectors (Positive, Symbol);
-      Items   : Id_Vectors.Vector;
-      Pending : Unbounded_String;
-      File    : IO.File_Type;
-
-      procedure Emit is
-         Key      : constant String := To_String (Pending);
-         Position : constant Id_Maps.Cursor := Symbols.Ids.Find (Key);
-         Id       : Symbol;
-      begin
-         if Id_Maps.Has_Element (Position) then
-            Id := Id_Maps.Element (Position);
-         else
-            if Natural (Symbols.Values.Length) = Natural'Last then
-               raise Constraint_Error with "too many distinct lines";
-            end if;
-            Symbols.Values.Append (Pending);
-            Id := Symbols.Values.Last_Index;
-            Symbols.Ids.Insert (Key, Id);
-         end if;
-         if Natural (Items.Length) = Max_Length then
-            raise Constraint_Error with "too many lines";
-         end if;
-         Items.Append (Id);
-         Pending := Null_Unbounded_String;
-      end Emit;
-
-      procedure Read_Stream (Input : access Ada.Streams.Root_Stream_Type'Class)
-      is
-         use Ada.Streams;
-         Block        : Stream_Element_Array (1 .. 64 * 1024);
-         Last         : Stream_Element_Offset;
-         Bytes        : String (1 .. Block'Length);
-         Before, Stop : Natural;
-      begin
-         loop
-            Input.Read (Block, Last);
-            exit when Last < Block'First;
-            for I in 1 .. Natural (Last) loop
-               Bytes (I) := Character'Val (Block (Stream_Element_Offset (I)));
-               if Bytes (I) = ASCII.NUL then
-                  raise Constraint_Error
-                    with "NUL byte in input; only text files are supported";
-               end if;
-            end loop;
-            Before := 0;
-            while Before < Natural (Last) loop
-               Stop :=
-                 Text_Lines.Next_End (Bytes (1 .. Natural (Last)), Before);
-               Append (Pending, Bytes (Before + 1 .. Stop));
-               if Bytes (Stop) = ASCII.LF then
-                  Emit;
-               end if;
-               Before := Stop;
-            end loop;
-         end loop;
-         if Length (Pending) /= 0 then
-            Emit;
-         end if;
-      end Read_Stream;
+      Before : Natural := 0;
    begin
-      if Path = "-" then
-         Read_Stream
-           (Ada.Text_IO.Text_Streams.Stream (Ada.Text_IO.Standard_Input));
-      else
-         IO.Open (File, IO.In_File, Path);
-         Read_Stream (IO.Stream (File));
-         IO.Close (File);
-      end if;
-      Result := new Sequence (1 .. Natural (Items.Length));
+      Result := new Sequence (1 .. Text_Lines.Line_Count (Text));
       for I in Result'Range loop
-         Result (I) := Items (I);
+         declare
+            Last     : constant Positive := Text_Lines.Next_End (Text, Before);
+            Key      : String renames Text (Before + 1 .. Last);
+            Position : constant Id_Maps.Cursor := Symbols.Ids.Find (Key);
+         begin
+            if Id_Maps.Has_Element (Position) then
+               Result (I) := Id_Maps.Element (Position);
+            else
+               Symbols.Values.Append (To_Unbounded_String (Key));
+               Result (I) := Symbols.Values.Last_Index;
+               Symbols.Ids.Insert (Key, Result (I));
+            end if;
+            Before := Last;
+         end;
       end loop;
-   exception
-      when others =>
-         if IO.Is_Open (File) then
-            IO.Close (File);
-         end if;
-         raise;
-   end Read;
+   end Intern;
 
-   procedure Unified
+   function Proposal
      (S                    : Script;
       Symbols              : Dictionary;
       Old_Label, New_Label : String;
-      Context              : Natural)
+      Context              : Natural) return String
    is
-      use Ada.Text_IO;
-      function Number (N : Natural) return String
-      is (Ore.Images.Decimal (N));
-      function Span (Before, Size : Natural) return String
-      is (Number (Before + (if Size = 0 then 0 else 1)) & "," & Number (Size));
+      Output    : Unbounded_String;
+      Too_Large : exception;
+      procedure Emit (Bytes : String) is
+      begin
+         if Bytes'Length > Unified_Syntax.Max_Input - Length (Output) then
+            raise Too_Large;
+         end if;
+         Append (Output, Bytes);
+      end Emit;
+
       function Header_Name (Label : String) return String is
          Quoted : Unbounded_String := To_Unbounded_String ("""");
       begin
@@ -128,12 +69,7 @@ package body Diff_Text is
               when Delete => '-',
               when Insert => '+');
       begin
-         Put (Prefix);
-         Put (Bytes);
-         if Bytes'Length = 0 or else Bytes (Bytes'Last) /= ASCII.LF then
-            New_Line;
-            Put_Line ("\ No newline at end of file");
-         end if;
+         Emit (Unified_Rows.Record_Image (Prefix, Bytes));
       end Line;
       Cursor             : Positive := 1;
       First, Last, Scan  : Natural;
@@ -147,8 +83,8 @@ package body Diff_Text is
             if not Headers then
                -- A tab separates filenames from the (omitted) timestamp,
                -- allowing spaces in ordinary paths to be parsed by patch.
-               Put_Line ("--- " & Header_Name (Old_Label) & ASCII.HT);
-               Put_Line ("+++ " & Header_Name (New_Label) & ASCII.HT);
+               Emit ("--- " & Header_Name (Old_Label) & ASCII.HT & ASCII.LF);
+               Emit ("+++ " & Header_Name (New_Label) & ASCII.HT & ASCII.LF);
                Headers := True;
             end if;
             First :=
@@ -163,17 +99,20 @@ package body Diff_Text is
             end loop;
             Old_Size := Source_After (S (Last)) - S (First).Source;
             New_Size := Target_After (S (Last)) - S (First).Target;
-            Put_Line
-              ("@@ -"
-               & Span (S (First).Source, Old_Size)
-               & " +"
-               & Span (S (First).Target, New_Size)
-               & " @@");
+            Emit
+              (Unified_Syntax.Image
+                 ((S (First).Source, Old_Size), (S (First).Target, New_Size))
+               & ASCII.LF);
             for I in First .. Last loop
                Line (S (I));
             end loop;
             Cursor := Last + 1;
          end if;
       end loop;
-   end Unified;
+      return To_String (Output);
+   exception
+      when Too_Large =>
+         --  The proved replacement always fits the patch input bound.
+         return "";
+   end Proposal;
 end Diff_Text;

@@ -79,10 +79,19 @@ that a specification is complete.
 
 ## SPARK posture
 
-Proves clean: gold on all three child packages, 100% of checks. The 16 entities
-outside SPARK in `Ore.Bits` are the shift and rotate intrinsics, which have no
-body to analyse and are modelled natively by GNATprove. Keep it that way — an
-unproved check here is a check every client inherits.
+The recorded baseline proved all checks for the bit and buffer packages. The
+16 entities outside SPARK in `Ore.Bits` are shift and rotate intrinsics, which
+GNATprove models natively.
+
+### December 2026 replay
+
+The full `ore.gpr` run with FSF 16.1.0 left eleven checks open in the
+bit routines and their proof clients, including the high-bit-first invariant
+in `Bits_At` and arithmetic bounds for powers of two. The development
+prover on PATH proved 2,354 of 2,355 checks, leaving the `Bits_At` invariant
+open. The patch tool's
+decimal conversion dependency, including its per-digit postcondition, has
+a separate complete receipt in the `apps/spark_diff` proof target.
 
 ## Clients
 
@@ -91,7 +100,5 @@ is the reason to keep `FEEDBACK.md` honest.
 
 `Ore.Images` has a wider client list and a shallower one: `git_changes`,
 `spark_re`, `spark_diff`, `fuzzy`, `git_view` and `libs/tui`'s demo all with the
-library for that package alone. Weigh a change to it accordingly — it is the
-one part of this library whose clients are ordinary Ada programs that never
-prove anything, so its contracts earn their keep inside the library rather than
-in a client's proof.
+library for that package alone. The unified patch renderer uses its per-digit
+decimal contract to prove that a hunk header recovers both line counts.

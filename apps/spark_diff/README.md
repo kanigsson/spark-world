@@ -1,7 +1,7 @@
-# spark-diff and spark-merge
+# spark-diff, spark-patch and spark-merge
 
 Compare two revisions with `spark-diff` or combine two revisions of a common
-base with `spark-merge`. Both use the project's SPARK sequence algorithms.
+base with `spark-merge`. Apply a single-file unified patch with `spark-patch`.
 
 The two-way diff library proves the roundtrip postcondition
 
@@ -13,7 +13,7 @@ Here `S` and `Last` are the outputs of `Diff (A, B, ...)`. The theorem covers
 both successful bounded Myers searches and the whole-sequence replacement used
 when the distance budget is exhausted. When `Minimal` is true, a second proved
 theorem establishes that no valid script for the same inputs has fewer
-insertions and deletions. There is no patch executable.
+insertions and deletions.
 
 ## Build and use
 
@@ -26,6 +26,7 @@ bin/spark-diff old.adb new.adb
 bin/spark-diff -U 5 --label a/file.adb --label b/file.adb old.adb new.adb
 bin/spark-diff --max-distance 512 old.txt new.txt
 bin/spark-diff -q old.txt new.txt
+bin/spark-patch old.adb change.diff > restored.adb
 bin/spark-merge base.adb left.adb right.adb > merged.adb
 ```
 
@@ -46,6 +47,62 @@ final line are preserved exactly. Missing final newlines are represented by
 standard unified-diff markers. Tabs and newlines in paths require safe explicit
 header labels. Inputs are opened only for reading. The distinct executable name
 avoids replacing the system `diff` on PATH.
+
+## Applying unified patches
+
+`spark-patch [--] OLD PATCH` writes the result to stdout. Either operand may
+be `-` for stdin. Exit status **0** means applied, **1** means the patch was
+rejected, and **2** means an argument, I/O, or input-size error. A rejected
+patch produces zero stdout bytes, even if its last hunk failed. Header names
+and timestamps are metadata. Only the explicit input paths are opened.
+
+The accepted single-file format is as follows.
+
+- An empty patch copies the source verbatim. A nonempty patch starts with two
+  LF-terminated header lines beginning with `--- ` and `+++ `, each with a
+  nonempty remainder. At least one hunk follows.
+- Hunk headers have the form `@@ -start[,count] +start[,count] @@` with an
+  optional space and section text. Counts default to one. A nonempty range
+  starts at line one or later. A zero-length range names the number of preceding
+  lines, including zero at the start of a file. At least one range has positive
+  length.
+- Old and new ranges must be ordered and separated by the same number of
+  untouched lines. Each context or deletion line matches the source at its
+  stated position, including its line ending. Each addition supplies literal
+  target bytes. Both declared counts must be exhausted exactly.
+- The English `\ No newline at end of file` record marks the preceding
+  nonempty line as incomplete on the sides it belongs to. CR and high bytes
+  are payload. The text profile excludes NUL. Preambles, binary or multi-file
+  patches, and relocation or fuzz are outside this grammar.
+
+On GNAT with a 32-bit Integer the applicator accepts up to 268,435,455 bytes
+per operand. The generator accepts up to 67,108,799 bytes per input file,
+which leaves room for a complete replacement including line prefixes and
+both missing-newline markers.
+
+### What the byte-level proof covers
+
+`Unified_Rules.Step` specifies how to consume a file header, a hunk header,
+a body record, or an unchanged source line. Its actions identify exact source
+or patch slices. The recursive ghost functions `Interpret` and `Byte_At`
+define the acceptance decision, output length, and byte at each position.
+The iterative `Unified_Patches.Apply` proves equality with that specification
+for arbitrary bounded patch bytes, including rejected inputs.
+
+The diff engine proposes a layout for the requested context width.
+`Unified_Diff_Output.Render` checks that proposal against both original byte
+strings, without allocating a second target buffer. It returns a matching
+proposal verbatim. If the layout is invalid or exceeds the patch bound, it
+writes a single whole-file replacement. That constructor has a separate proof
+covering the emitted decimal ranges, row tags, EOF markers, and all payload
+bytes. Its generic fallback labels are `old` and `new`.
+
+`Lemma_Roundtrip` calls the shipping renderer and applicator and asserts both
+successful application and equality of the reconstructed bytes with the
+target. Its preconditions allow **any** bounded proposal. Hash equality,
+line IDs, and hunk grouping are therefore outside the assumptions of the
+byte reconstruction theorem. The sequence engine's minimality theorem remains
+a separate property of its edit script.
 
 ## Three-way merge
 
@@ -186,7 +243,10 @@ make test
 make test-contracts
 ```
 
-`src/` is the complete proof boundary. GNATprove checks runtime safety,
+The proof target covers every unit in `src/`, the instantiated sequence
+algorithms and their standalone helpers, and `Ore.Images`. GNATprove FSF
+16.1.0 discharged 4,229 checks with zero unproved or justified checks.
+GNATprove checks runtime safety,
 initialization, dependencies, termination, and functional contracts. `Valid`
 defines legal complete scripts. `Describes` relates each emitted symbol to the
 target. Executable `Apply` proves that its result satisfies that relation; the
@@ -200,8 +260,9 @@ or unproved bodies in the library. Proof-context annotations keep quantified
 certificate definitions opaque where only their contracts are needed; each
 supporting lemma is proved.
 
-The line interner, file I/O, option handling, and unified renderer in `cli/` are
-outside SPARK. Tests cover their byte fidelity by applying generated diffs with
-both GNU `patch --fuzz=0` and `git apply` in temporary directories. Core tests
+The line interner, layout proposal, file I/O, and option handling in `cli/`
+are ordinary Ada. Interoperability tests apply generated diffs with
+`spark-patch`, GNU `patch --fuzz=0`, and `git apply` in temporary directories.
+The applicator suite also consumes GNU `diff` output and hand-authored malformed patches. Core tests
 exhaust short sequences and all relevant budgets, compare against an independent
 minimum-edit oracle, replay scripts independently, and reject malformed scripts.

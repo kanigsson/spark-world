@@ -13,8 +13,10 @@ gnat = ">=12 & <2000"
 
 [[depends-on]]
 sequence_diff = "*"
+ore = "*"
 
 [[pins]]
+ore = { path = "../../libs/ore" }
 sequence_diff = { path = "../../experiments/sequence_diff" }
 
 [configuration]

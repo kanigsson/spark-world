@@ -2,10 +2,12 @@ with Ada.Text_IO;
 with Ada.Numerics.Discrete_Random;
 with Test_Checks; use Test_Checks;
 with Spark_Diffs;
+with Unified_Patches;
+with Unified_Diff_Output;
 
 procedure Test_Diff is
    use Spark_Diffs;
-   Checks, Cases : Natural := 0;
+   Cases : Natural := 0;
 
    --  Independent dynamic-programming oracle, not Myers' recurrence.
    function Optimal (A, B : Sequence) return Natural is
@@ -122,8 +124,36 @@ procedure Test_Diff is
    subtype Draw is Natural range 0 .. 1000;
    package Randoms is new Ada.Numerics.Discrete_Random (Draw);
    Gen : Randoms.Generator;
+   procedure Check_Replacement (Old, Target, Proposal : String) is
+      Wire   : constant String :=
+        Unified_Diff_Output.Render (Old, Target, Proposal);
+      Output : String (1 .. Old'Length + Wire'Length);
+      Result : Unified_Patches.Outcome;
+   begin
+      Unified_Patches.Apply (Old, Wire, Output, Result);
+      Check (Result.Success and then Output (1 .. Result.Length) = Target);
+   end Check_Replacement;
+
 begin
    Start ("test_diff", Stop_On_Fail => True);
+   Check_Replacement ("", "", "malformed");
+   Check_Replacement ("", "last", "");
+   Check_Replacement ("a" & ASCII.LF & "tail", "", "bad header");
+   Check_Replacement
+     ("a" & ASCII.LF & "a", "b" & ASCII.CR & ASCII.LF & "b", "");
+   Check_Replacement
+     ("x" & ASCII.LF,
+      "y" & ASCII.LF,
+      "--- x"
+      & ASCII.LF
+      & "+++ y"
+      & ASCII.LF
+      & "@@ -1 +1 @@"
+      & ASCII.LF
+      & "-x"
+      & ASCII.LF
+      & "+z"
+      & ASCII.LF);
    for N in 0 .. 4 loop
       for M in 0 .. 4 loop
          for AC in 0 .. 3**N - 1 loop

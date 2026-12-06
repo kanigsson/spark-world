@@ -13,6 +13,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[3] / "tools"))
 import clitest
 
 BIN = clitest.binary('DIFF_BIN', 'bin/spark-diff')
+PATCH_BIN = Path(BIN).with_name('spark-patch')
 checks = clitest.Checks()
 check = checks.ok
 
@@ -35,6 +36,9 @@ with tempfile.TemporaryDirectory(prefix='spark-diff-test-') as tmp:
         check(not p.stderr, p.stderr)
         check(bool(p.stdout) == (a != b), p.stdout)
         check(old.read_bytes() == a and new.read_bytes() == b, 'CLI changed an input')
+        # Every generated patch, including the empty identity patch.
+        patched = subprocess.run([PATCH_BIN, str(old), '-'], input=p.stdout, capture_output=True)
+        check(patched.returncode == 0 and patched.stdout == b, (a, b, p.stdout, patched))
         if a != b and apply:
             target = root / 'target'
             target.write_bytes(a)
@@ -88,7 +92,10 @@ with tempfile.TemporaryDirectory(prefix='spark-diff-test-') as tmp:
         new_lines = b''.join(f'b{i}\n'.encode() for i in range(2400))
         p = compare(old_lines, new_lines, ['--minimal', '-U0'])
         check(b'@@ -1,2400 +1,2400 @@' in p.stdout, p.stdout[:160])
-    compare(b'a' * 150000 + b'\nlast', b'a' * 150000 + b'\nlast\n')
+    # Contract builds evaluate the patch's byte-selection model at every
+    # byte. Exercise the same EOF transition at a tractable size there.
+    long_line = b'a' * (64 if 'checks' in Path(BIN).parts else 150000)
+    compare(long_line + b'\nlast', long_line + b'\nlast\n')
     # Distant changes form distinct hunks; touching context merges.
     a = b''.join(f'{i}\n'.encode() for i in range(40))
     p = compare(a, a.replace(b'2\n', b'two\n'), ['-U1'])

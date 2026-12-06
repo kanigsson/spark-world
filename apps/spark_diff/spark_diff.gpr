@@ -1,3 +1,4 @@
+with "../../libs/ore/ore_lib.gpr";
 with "../../experiments/sequence_diff/sequence_diff.gpr";
 library project Spark_Diff is
    type Build_Mode is ("release", "checks");

@@ -28,6 +28,20 @@ is
    -- Decimal --
    -------------
 
+   procedure Full_Width (Value : Natural)
+   with Ghost => Static, Post => Decimal_Prefix (Value, Max_Decimal_Length) = 0
+   is
+      Rest : Natural := Value;
+   begin
+      --  The width of Natural is static. Unrolling the digits avoids a
+      --  power of ten that exceeds the result type.
+      for Places in 1 .. Max_Decimal_Length loop
+         Rest := Rest / 10;
+         pragma Assert (Rest = Decimal_Prefix (Value, Places));
+      end loop;
+      pragma Assert (Rest = 0);
+   end Full_Width;
+
    function Decimal (Value : Natural) return String is
       --  Filled from the right, so the digits land in order and the result is
       --  the tail actually written. Pre-filling with '0' makes "every
@@ -37,20 +51,29 @@ is
       First : Positive;
       Rest  : Natural := Value;
    begin
-      --  The counter bounds the walk structurally; the invariant below says
-      --  the bound is sufficient, so the loop always leaves through the exit
-      --  and never runs out of positions. The comparison is widened because
-      --  10 ** Max_Decimal_Length does not fit the type it bounds.
-      pragma
-        Assert (Long_Long_Integer (Natural'Last) < 10**Max_Decimal_Length);
+      Full_Width (Value);
       for I in reverse 1 .. Max_Decimal_Length loop
-         pragma Loop_Invariant (Long_Long_Integer (Rest) < 10**I);
          pragma Loop_Invariant (for all C of Text => C in '0' .. '9');
          pragma Loop_Invariant (Rest > 0 or else I = Max_Decimal_Length);
+         pragma
+           Loop_Invariant
+             (Rest = Decimal_Prefix (Value, Max_Decimal_Length - I));
+         pragma
+           Loop_Invariant
+             (for all J in I + 1 .. Max_Decimal_Length =>
+                Character'Pos (Text (J)) - Character'Pos ('0')
+                = Decimal_Prefix (Value, Max_Decimal_Length - J) mod 10);
 
          Text (I) := Character'Val (Character'Pos ('0') + Rest mod 10);
+         pragma
+           Assert
+             (for all J in I .. Max_Decimal_Length =>
+                Character'Pos (Text (J)) - Character'Pos ('0')
+                = Decimal_Prefix (Value, Max_Decimal_Length - J) mod 10);
          First := I;
          Rest := Rest / 10;
+         pragma
+           Assert (Rest = Decimal_Prefix (Value, Max_Decimal_Length - I + 1));
          exit when Rest = 0;
       end loop;
       return Text (First .. Max_Decimal_Length);

@@ -3,6 +3,9 @@ with Ada.Exceptions;
 with Ada.Strings.Unbounded;
 with Ada.Text_IO;
 with Diff_Text;
+with Text_File_IO;
+with Unified_Rows;
+with Unified_Diff_Output;
 with Spark_Diffs;
 with Line_Shortest_Scripts;
 
@@ -34,12 +37,12 @@ procedure Spark_Diff_Cli is
         ("  --minimal           compute a shortest script at any distance");
       Put_Line
         ("  --max-distance N    Myers search depth (0..4096; default 256)");
+      Put_Line ("  Maximum bytes per input:" & Unified_Rows.Max_File'Image);
       Put_Line ("  --help              show this help");
       Put_Line ("  --                  end options");
       Put_Line
         ("Exit: 0 identical, 1 different, 2 trouble. NUL input is rejected.");
-      Put_Line
-        ("Budget exhaustion emits a whole-file replacement. No patch command.");
+      Put_Line ("Budget exhaustion emits a whole-file replacement.");
    end Help;
 
    function Next return String is
@@ -152,6 +155,10 @@ begin
       Check_Label (To_String (Labels (I)));
    end loop;
    declare
+      Old     : constant String :=
+        Text_File_IO.Load (To_String (Paths (1)), Unified_Rows.Max_File);
+      Target  : constant String :=
+        Text_File_IO.Load (To_String (Paths (2)), Unified_Rows.Max_File);
       Symbols : Diff_Text.Dictionary;
       A, B    : Diff_Text.Sequence_Access;
       type Script_Access is access Script;
@@ -161,9 +168,10 @@ begin
       Last    : Natural;
       Minimal : Boolean;
    begin
-      Diff_Text.Read (To_String (Paths (1)), Symbols, A);
-      Diff_Text.Read (To_String (Paths (2)), Symbols, B);
-      if A.all = B.all then
+      if Old = Target then
+         if not Brief then
+            Text_File_IO.Print (Unified_Diff_Output.Render (Old, Target, ""));
+         end if;
          return;
       end if;
       if Brief then
@@ -174,6 +182,8 @@ begin
             & To_String (Paths (2))
             & " differ");
       else
+         Diff_Text.Intern (Old, Symbols, A);
+         Diff_Text.Intern (Target, Symbols, B);
          Budget := Natural'Min (Budget, A'Length + B'Length);
          S := new Script (1 .. A'Length + B'Length);
          if Require_Minimal then
@@ -183,12 +193,18 @@ begin
             Work := new Workspace (0 .. Budget, -Budget .. Budget);
             Diff (A.all, B.all, Work.all, S.all, Last, Minimal);
          end if;
-         Diff_Text.Unified
-           (S (1 .. Last),
-            Symbols,
-            To_String (Labels (1)),
-            To_String (Labels (2)),
-            Context);
+         declare
+            Candidate : constant String :=
+              Diff_Text.Proposal
+                (S (1 .. Last),
+                 Symbols,
+                 To_String (Labels (1)),
+                 To_String (Labels (2)),
+                 Context);
+         begin
+            Text_File_IO.Print
+              (Unified_Diff_Output.Render (Old, Target, Candidate));
+         end;
       end if;
       Set_Exit_Status (1);
    end;

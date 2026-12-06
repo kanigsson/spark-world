@@ -32,6 +32,14 @@ is
 
    subtype Decimal_Length is Positive range 1 .. Max_Decimal_Length;
 
+   --  The prefix left after removing Places least-significant digits.
+   function Decimal_Prefix (Value : Natural; Places : Natural) return Natural
+   is (if Places = 0 then Value else Decimal_Prefix (Value, Places - 1) / 10)
+   with
+     Pre                => Places <= Max_Decimal_Length,
+     Post               => Decimal_Prefix'Result <= Value,
+     Subprogram_Variant => (Decreases => Places);
+
    --  The decimal image with no leading blank: what every caller of 'Image in
    --  this repository was slicing by hand. Zero is "0"; nothing else carries a
    --  leading zero.
@@ -47,7 +55,11 @@ is
        and then Decimal'Result'Last <= Max_Decimal_Length
        and then (for all C of Decimal'Result => C in '0' .. '9')
        and then (Decimal'Result'Length = 1
-                 or else Decimal'Result (Decimal'Result'First) /= '0');
+                 or else Decimal'Result (Decimal'Result'First) /= '0')
+       and then Decimal_Prefix (Value, Decimal'Result'Length) = 0
+       and then (for all I in Decimal'Result'Range =>
+                   Character'Pos (Decimal'Result (I)) - Character'Pos ('0')
+                   = Decimal_Prefix (Value, Decimal'Result'Last - I) mod 10);
 
    ---------------------------------------------------------------------------
    --  Hexadecimal

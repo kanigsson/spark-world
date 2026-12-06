@@ -47,11 +47,12 @@ and permits ties when repeated lines admit several longest alignments.
 
 ## Where SPARK stops
 
-The two-way diff interner, file I/O, option handling and unified renderer in `cli/` are
-ordinary Ada outside SPARK. The sequence diff takes natural-number symbols and knows
-nothing of lines, so equal IDs must mean equal elements — the CLI's dictionary
-checks string equality even when hashes collide, and that check is what makes
-the theorem apply to text.
+File I/O, option handling, line interning and proposing compact hunks live in
+`cli/`. The final renderer in `src/` checks every proposal against both file
+buffers. Keep the independent grammar in `Unified_Rules` and the actual calls
+to `Render` and `Apply` in `Lemma_Roundtrip`. An invalid layout exercises
+the proved whole-file replacement. Test that path by feeding the renderer a
+malformed patch or a valid patch for the wrong target.
 
 The library performs no I/O and uses no access types. The CLI heap-allocates
 its line and script buffers and the default engine's bounded search workspace.

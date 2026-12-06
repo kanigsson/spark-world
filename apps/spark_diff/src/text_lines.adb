@@ -43,6 +43,13 @@ is
          pragma Loop_Invariant (Ends (0) = Text'First - 1);
          pragma
            Loop_Invariant
+             (for all J in 1 .. I =>
+                J <= Ends (J)
+                and then Ends (J - 1) < Ends (J)
+                and then Ends (J) <= Text'Last
+                and then (J = Ends'Last or else Text (Ends (J)) = ASCII.LF));
+         pragma
+           Loop_Invariant
              (Ends (I) in Text'First - 1 .. Text'First - 1 + Text'Length);
          pragma Loop_Invariant (Remaining (Text, Ends (I)) = Ends'Last - I);
          pragma

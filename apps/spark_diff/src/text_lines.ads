@@ -54,5 +54,12 @@ is
        Text'First >= 1
        and then Ends'First = 0
        and then Ends'Last = Line_Count (Text),
-     Post => Frames (Text, Ends);
+     Post =>
+       Frames (Text, Ends)
+       and then (for all I in 1 .. Ends'Last =>
+                   I <= Ends (I)
+                   and then Ends (I - 1) < Ends (I)
+                   and then Ends (I) <= Text'Last
+                   and then (I = Ends'Last
+                             or else Text (Ends (I)) = ASCII.LF));
 end Text_Lines;
