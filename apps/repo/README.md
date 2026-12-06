@@ -9,8 +9,8 @@ Run it anywhere inside the repository. Input paths are repository-relative.
 repo changes --base main --at HEAD
 repo search 'pragma Assume' --added --base merge-base:main --at HEAD --path src
 repo search 'obsolete' --removed --base HEAD --at index --json
-ref=$(repo search 'old diagnostic' --limit 1 --refs)
-repo show "$ref" --context 4
+ref=$(repo search 'old diagnostic' --path src --unique --refs) &&
+  repo show "$ref" --context 4
 repo show src/example.adb --at HEAD --lines 8..15
 ```
 
@@ -29,6 +29,12 @@ including glob characters. An added-line search uses the new path of a rename;
 a removed-line search uses the old path. Rename detection spans the comparison
 even when only one of those paths falls inside the requested directory.
 
+Use `search --unique` when a script needs exactly one occurrence in the
+selected files and lines. Zero matches or a second occurrence produces a
+diagnostic on stderr, exits with status 1 and leaves stdout empty. Overlapping
+occurrences count separately. Use `--limit` to take the first matches when
+several are acceptable.
+
 `--refs` emits one versioned, shell-safe reference per result. References carry
 the worktree root and Git directory, endpoint, raw path, entry kind, SHA-256
 of observed bytes and zero-based half-open byte range. A tree reference pins
@@ -43,7 +49,8 @@ context text; its `line` is the first displayed line. UTF-8 strings appear
 directly; other byte strings use a null field and a sibling `*_base64` field.
 `changes --json` emits the existing [git_changes comparison
 document](../../libs/git_changes/docs/machine-protocol.md). Exit status 0 means
-success, including an empty search, 2 indicates an error and 3 a stale reference.
+success, including an empty ordinary search. Status 1 means a uniqueness
+requirement failed, 2 indicates an error and 3 a stale reference.
 
 ## Editing
 

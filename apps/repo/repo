@@ -129,7 +129,9 @@ def parser():
     scope = search.add_mutually_exclusive_group()
     scope.add_argument("--added", action="store_true", help="search only added lines")
     scope.add_argument("--removed", action="store_true", help="search only removed lines")
-    search.add_argument("--limit", type=number, default=100, help="maximum results (default 100)")
+    results = search.add_mutually_exclusive_group()
+    results.add_argument("--limit", type=number, default=100, help="maximum results (default 100)")
+    results.add_argument("--unique", action="store_true", help="require exactly one matching occurrence")
     show.add_argument("location")
     show.add_argument("--path", action="store_true", help="treat the operand literally as a path")
     selection = show.add_mutually_exclusive_group()
@@ -187,8 +189,10 @@ def run():
             raise ValueError("--base requires --added or --removed")
         if args.limit == 0:
             raise ValueError("--limit must be positive")
+        limit = "unique" if args.unique else str(args.limit)
+        paths = [] if "." in args.path else args.path
         emit_locations(work(["search", args.pattern, args.base or "HEAD", args.at or "worktree",
-                             scope, str(args.limit), *([] if "." in args.path else args.path)]), args)
+                             scope, limit, *paths]), args)
     elif args.command == "edit":
         root, git_dir, state, path, digest, kind, a, b = decode_ref(args.ref)
         if (state, kind) != (b"worktree", b"file"):

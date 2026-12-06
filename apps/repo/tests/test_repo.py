@@ -142,6 +142,32 @@ class Repository(unittest.TestCase):
             self.assertEqual(self.rows(*args, "--path", visible), all_hits)
             self.assertEqual(self.rows(*args, "--path", absent), [all_hits[-1]])
 
+    def test_unique_result_can_be_used_for_an_edit(self):
+        original = b"aaa\nneedle\n"
+        self.file.write_bytes(original)
+        hit, end = self.rows("search", "needle", "--unique", "--path", "new")
+        self.assertEqual((hit["first"], hit["stop"]), (4, 10))
+        self.assertEqual(end, {"type": "end", "truncated": False})
+        ref = self.cli("search", "needle", "--added", "--unique", "--refs").strip()
+        self.assertEqual(ref.decode(), hit["ref"])
+        self.assertEqual(self.rows("show", ref, "--context", "0")[0]["text"], "needle\n")
+        self.cli("edit", ref, "--replace", "found", "--apply")
+        self.assertEqual(self.file.read_bytes(), b"aaa\nfound\n")
+
+    def test_unique_failures_emit_no_locations(self):
+        self.file.write_bytes(b"aaa\nneedle\n")
+        for pattern, diagnostic in (("missing", b"no occurrence"), ("aa", b"ambiguous"),
+                                    ("needle", b"ambiguous")):
+            for mode in ([], ["--refs"], ["--json"]):
+                with self.subTest(pattern=pattern, mode=mode):
+                    p = subprocess.run([REPO, "search", pattern, "--unique", *mode],
+                                       cwd=self.root, capture_output=True)
+                    self.assertEqual(p.returncode, 1, p.stderr)
+                    self.assertEqual(p.stdout, b"")
+                    self.assertIn(diagnostic, p.stderr)
+        self.assertEqual(self.cli("search", "missing", "--refs"), b"")
+        self.assertEqual(self.cli("search", "aa", "--unique", "--limit", "1", code=2), b"")
+
     def test_preview_and_apply(self):
         self.file.chmod(0o751)
         original = self.file.read_bytes()

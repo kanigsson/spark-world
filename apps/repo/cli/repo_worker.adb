@@ -19,9 +19,9 @@ with Text_File_IO;
 procedure Repo_Worker is
    package S renames Git_Changes.Snapshots;
    use type S.Entry_Kind;
-   Repo                          : Repository;
-   Error                         : Error_Info;
-   Invalid, Stale, Limit_Reached : exception;
+   Repo                                             : Repository;
+   Error                                            : Error_Info;
+   Invalid, Stale, Limit_Reached, Cardinality_Error : exception;
 
    procedure Check is
    begin
@@ -122,6 +122,7 @@ procedure Repo_Worker is
    procedure Search
      (Pattern, Base, Target, Scope : String;
       Limit                        : Positive;
+      Require_One                  : Boolean;
       Paths                        : Pathspec_Array)
    is
       Changes : Change_Set;
@@ -289,9 +290,16 @@ procedure Repo_Worker is
             end loop;
          end;
       end if;
+      if Require_One and then Count = 0 then
+         raise Cardinality_Error with "no occurrence matches this search";
+      end if;
       Field ("complete");
    exception
       when Limit_Reached =>
+         if Require_One then
+            raise Cardinality_Error
+              with "ambiguous search: at least two occurrences match";
+         end if;
          Field ("truncated");
    end Search;
 
@@ -418,7 +426,8 @@ begin
       end;
    elsif Argument (1) = "search" then
       declare
-         Paths : Pathspec_Array (1 .. Argument_Count - 6);
+         Paths       : Pathspec_Array (1 .. Argument_Count - 6);
+         Require_One : constant Boolean := Argument (6) = "unique";
       begin
          for I in Paths'Range loop
             Paths (I) := To_Unbounded_String (Argument (6 + I));
@@ -428,7 +437,8 @@ begin
             Argument (3),
             Argument (4),
             Argument (5),
-            Positive'Value (Argument (6)),
+            (if Require_One then 1 else Positive'Value (Argument (6))),
+            Require_One,
             Paths);
       end;
    elsif Argument (1) in "show" | "show-ref" | "apply" | "preview" then
@@ -437,6 +447,10 @@ begin
       raise Invalid with "unknown operation";
    end if;
 exception
+   when E : Cardinality_Error =>
+      Ada.Text_IO.Put_Line
+        (Ada.Text_IO.Standard_Error, Ada.Exceptions.Exception_Message (E));
+      Set_Exit_Status (1);
    when E : Stale | Patch_Trees.Stale =>
       Ada.Text_IO.Put_Line
         (Ada.Text_IO.Standard_Error,
