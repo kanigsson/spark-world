@@ -8,6 +8,6 @@ build:
 test: build
 	python3 tests/test_repo.py
 prove:
-	$(GNATPROVE) -P repo_core.gpr --subdirs=repo-proof -u repo_text.adb repo_edits.adb --level=2 -j$(JOBS)
+	$(GNATPROVE) -P repo_core.gpr --subdirs=repo-proof -u repo_text.adb repo_edits.adb repo_search.adb --level=2 -j$(JOBS)
 flow:
-	$(GNATPROVE) -P repo_core.gpr --subdirs=repo-proof -u repo_text.adb repo_edits.adb --mode=flow -j$(JOBS)
+	$(GNATPROVE) -P repo_core.gpr --subdirs=repo-proof -u repo_text.adb repo_edits.adb repo_search.adb --mode=flow -j$(JOBS)

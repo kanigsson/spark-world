@@ -82,6 +82,22 @@ class Repository(unittest.TestCase):
         self.cli("show", "new", "--bytes", "0..1000", code=2)
         self.cli("show", "repo1.invalid", code=2)
 
+    def test_paged_changed_search_against_bytes(self):
+        # Enough overlapping hits for several core pages, across empty,
+        # unchanged, replaced, and unterminated lines.
+        f = self.root / "many"
+        old = b"prefix aa\nremoved aaa\nkeep aa\nend\n"
+        f.write_bytes(old)
+        self.git("add", "many")
+        self.git("commit", "-qm", "before")
+        new = old.replace(b"removed aaa", b"a" * 74) + b"aaaa"
+        f.write_bytes(new)
+        expected = [(i, 1 + new[:i].count(b"\n")) for i in range(len(new))
+                    if new[i:i + 2] == b"aa" and 1 + new[:i].count(b"\n") in (2, 5)]
+        records = self.rows("search", "aa", "--added", "--limit", "100")
+        self.assertEqual([(r["first"], r["line"]) for r in records[:-1]], expected)
+        self.assertFalse(records[-1]["truncated"])
+
     def test_preview_and_apply(self):
         self.file.chmod(0o751)
         original = self.file.read_bytes()

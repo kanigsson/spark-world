@@ -1,3 +1,4 @@
+with Repo_Search;
 with Repo_Edit_IO;
 with Patch_Trees;
 with Ada.Command_Line;      use Ada.Command_Line;
@@ -124,81 +125,66 @@ procedure Repo_Worker is
         (if Scope = "removed" then Old_Side else New_Side);
       Count   : Natural := 0;
 
-      procedure Scan (Text, Path, State, Version : String; File : Natural) is
-         Pos         : Offset := 0;
-         Line        : Positive := 1;
-         Span_Number : Positive := 1;
-         procedure Scan_Line (Last : Offset) is
-            Cursor : Offset := Pos;
-            Hit    : Hit_Array (1 .. 32);
-            Used   : Natural;
-            Next   : Offset;
-         begin
-            while Cursor < Last loop
-               Page (Text, Pattern, Cursor, Last, Hit, Used, Next);
-               for I in 1 .. Used loop
-                  if Count = Limit then
-                     raise Limit_Reached;
-                  end if;
-                  Count := Count + 1;
-                  declare
-                     Start : constant Offset :=
-                       Natural'Max (Pos, Hit (I) - 80);
-                  begin
-                     Location
-                       (State,
-                        Path,
-                        Version,
-                        "file",
-                        Hit (I),
-                        Hit (I) + Pattern'Length,
-                        Line,
-                        Text (Start + 1 .. Natural'Min (Last, Start + 240)));
-                  end;
-               end loop;
-               Cursor := Next;
+      function Selected_Lines (File : Natural) return Repo_Search.Line_Spans is
+      begin
+         if File = 0 then
+            return [1 => (1, Max_Bytes + 1)];
+         end if;
+         return
+            Ranges : Repo_Search.Line_Spans (1 .. Span_Count (Changes, File))
+         do
+            for I in Ranges'Range loop
+               declare
+                  R : constant Changed_Span := Span (Changes, File, I);
+               begin
+                  Ranges (I) :=
+                    (if Which = Old_Side
+                     then (R.Old_First, R.Old_Count)
+                     else (R.New_First, R.New_Count));
+               end;
             end loop;
-         end Scan_Line;
+         end return;
+      end Selected_Lines;
+
+      procedure Scan (Text, Path, State, Version : String; File : Natural) is
+         Ranges : constant Repo_Search.Line_Spans := Selected_Lines (File);
+         Pos    : Repo_Search.Cursor := Repo_Search.Start;
+         Hits   : Repo_Search.Results (1 .. 32);
+         Used   : Natural;
+         Resume : Repo_Search.Cursor;
       begin
          if (for some C of Text => C = ASCII.NUL) then
             return;
          end if;
-         while Pos < Text'Length loop
-            declare
-               Last     : constant Offset := Advance (Text, Pos, 1);
-               Selected : Boolean := File = 0;
-            begin
-               if File /= 0 then
-                  while Span_Number <= Span_Count (Changes, File) loop
-                     declare
-                        R     : constant Changed_Span :=
-                          Span (Changes, File, Span_Number);
-                        First : constant Natural :=
-                          (if Which = Old_Side
-                           then R.Old_First
-                           else R.New_First);
-                        N     : constant Natural :=
-                          (if Which = Old_Side
-                           then R.Old_Count
-                           else R.New_Count);
-                     begin
-                        if N > 0
-                          and then (Line < First or else Line - First < N)
-                        then
-                           Selected := Line >= First;
-                           exit;
-                        end if;
-                     end;
-                     Span_Number := Span_Number + 1;
-                  end loop;
-                  exit when Span_Number > Span_Count (Changes, File);
+         while Pos.Pos < Text'Length loop
+            Repo_Search.Page (Text, Pattern, Ranges, Pos, Hits, Used, Resume);
+            for I in 1 .. Used loop
+               if Count = Limit then
+                  raise Limit_Reached;
                end if;
-               if Selected then
-                  Scan_Line (Last - Boolean'Pos (Text (Last) = ASCII.LF));
-               end if;
-               Pos := Last;
-               Line := Line + 1;
-            end;
+               Count := Count + 1;
+               declare
+                  H      : constant Repo_Search.Cursor := Hits (I);
+                  Before : constant Offset :=
+                    Natural'Max (H.Beginning, H.Pos - 80);
+                  Last   : constant Offset :=
+                    Natural'Min (Text'Length, Before + 240);
+                  LF     : constant Natural :=
+                    Ada.Strings.Fixed.Index
+                      (Text (Before + 1 .. Last), String'(1 => ASCII.LF));
+               begin
+                  Location
+                    (State,
+                     Path,
+                     Version,
+                     "file",
+                     H.Pos,
+                     H.Pos + Pattern'Length,
+                     H.Line,
+                     Text (Before + 1 .. (if LF = 0 then Last else LF - 1)));
+               end;
+            end loop;
+            Pos := Resume;
          end loop;
       end Scan;
    begin
