@@ -295,26 +295,25 @@ package body Git_Changes.Backends is
    end Digest;
 
    function Git_Blob_Id (Object_Format, Content : String) return String is
-      Image : constant String := Natural'Image (Content'Length);
-      Input : constant String :=
-        "blob "
-        & Image (Image'First + 1 .. Image'Last)
-        & Character'Val (0)
-        & Content;
+      Image  : constant String := Natural'Image (Content'Length);
+      Header : constant String :=
+        "blob " & Image (Image'First + 1 .. Image'Last) & ASCII.NUL;
    begin
       if Object_Format = "sha256" then
          declare
-            Result : constant GNAT.SHA256.Message_Digest :=
-              GNAT.SHA256.Digest (Input);
+            C : GNAT.SHA256.Context := GNAT.SHA256.Initial_Context;
          begin
-            return Result;
+            GNAT.SHA256.Update (C, Header);
+            GNAT.SHA256.Update (C, Content);
+            return GNAT.SHA256.Digest (C);
          end;
       else
          declare
-            Result : constant GNAT.SHA1.Message_Digest :=
-              GNAT.SHA1.Digest (Input);
+            C : GNAT.SHA1.Context := GNAT.SHA1.Initial_Context;
          begin
-            return Result;
+            GNAT.SHA1.Update (C, Header);
+            GNAT.SHA1.Update (C, Content);
+            return GNAT.SHA1.Digest (C);
          end;
       end if;
    end Git_Blob_Id;

@@ -6,6 +6,32 @@ is
 
    NUL : constant Character := Character'Val (0);
 
+   function Entry_Blob
+     (Input, Path : String; Tree : Boolean; Width : Positive) return Slice
+   is
+      First : constant Positive := (if Tree then 13 else 8);
+      Last  : constant Positive := First + Width - 1;
+      Tab   : constant Positive := Last + (if Tree then 1 else 3);
+   begin
+      if Input'Last <= Tab
+        or else Input (1 .. 6) not in "100644" | "100755" | "120000"
+        or else (if Tree
+                 then Input (7 .. 12) /= " blob "
+                 else
+                   Input (7) /= ' '
+                   or else Input (Last + 1 .. Last + 2) /= " 0")
+        or else not Validation.Is_Hex_Object_Id (Input (First .. Last))
+        or else Input (Tab) /= ASCII.HT
+        or else Input (Input'Last) /= NUL
+        or else Path'Length = 0
+        or else (for some C of Path => C = NUL)
+        or else Input (Tab + 1 .. Input'Last - 1) /= Path
+      then
+         return (First => 1, Length => 0);
+      end if;
+      return (First, Width);
+   end Entry_Blob;
+
    procedure Find
      (Input    : String;
       From     : Positive;

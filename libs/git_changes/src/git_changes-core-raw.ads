@@ -24,6 +24,20 @@ is
        and then Item.First <= Input'Last
        and then Item.Length <= Input'Last - Item.First + 1;
 
+   --  One ls-tree or stage-zero ls-files record for exactly Path. A
+   --  nonempty result points to a full-width object ID of a file or link.
+   function Entry_Blob
+     (Input, Path : String; Tree : Boolean; Width : Positive) return Slice
+   with
+     Pre  => Input'First = 1 and then Width in 40 | 64,
+     Post =>
+       (if Entry_Blob'Result.Length > 0
+        then
+          Input'Length >= 6
+          and then Entry_Blob'Result.Length = Width
+          and then Entry_Blob'Result.First <= Input'Last - Width + 1
+          and then Input (1 .. 6) in "100644" | "100755" | "120000");
+
    type Raw_Status is
      (Status_Added,
       Status_Copied,

@@ -7,6 +7,7 @@ import hashlib
 import os
 import json
 import re
+import shutil
 import stat
 import subprocess
 import tempfile
@@ -234,6 +235,33 @@ def snapshot_scenario(tmp: Path) -> int:
     alone = text(run(SNAPSHOT_PROBE, root, "only.txt"))
     assert "parent=none" in alone and "matches= 0" in alone
     return 17
+
+
+def pinned_tree_scenario(tmp: Path) -> int:
+    repo = tmp / "pinned\n"
+    repo.mkdir()
+    init(repo)
+    write(repo, "entry", b"before\n")
+    git(repo, "add", ".")
+    git(repo, "commit", "-qm", "before")
+    git(repo, "branch", "moving")
+    write(repo, "entry", b"after\n")
+    git(repo, "commit", "-qam", "after")
+    # Move the input ref after resolution, immediately before the first diff.
+    wrapper = tmp / "git-wrapper"
+    wrapper.mkdir()
+    shim = wrapper / "git"
+    shim.write_text('#!/bin/sh\ncase " $* " in *" --raw "*) "$REAL_GIT" -C "$FIXTURE" update-ref refs/heads/moving HEAD;; esac\nexec "$REAL_GIT" "$@"\n')
+    shim.chmod(0o755)
+    env = dict(os.environ, REAL_GIT=shutil.which("git"), FIXTURE=str(repo),
+               PATH=str(wrapper) + os.pathsep + os.environ["PATH"])
+    p = subprocess.run([CLI, "--format=json", repo, "tree-tree", "moving", "HEAD"],
+                       env=env, check=True, capture_output=True)
+    result = json.loads(p.stdout)
+    assert result["repository"]["root"] == str(repo)
+    assert git(repo, "rev-parse", "moving").stdout == git(repo, "rev-parse", "HEAD").stdout
+    assert [f["new"]["path"] for f in result["files"]] == ["entry"]
+    return 3
 
 
 def tracking_scenario(tmp: Path) -> int:
@@ -465,6 +493,7 @@ def main() -> None:
 
         checks += snapshot_scenario(tmp)
         checks += tracking_scenario(tmp)
+        checks += pinned_tree_scenario(tmp)
 
         #  A query captures the command's output, not the caller's. Every
         #  line another task prints while queries run must still arrive: a

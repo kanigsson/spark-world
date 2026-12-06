@@ -55,6 +55,33 @@ procedure Test_Core is
          & Raw.Parse_Result'Image (Result));
    end Expect_Error;
 
+   procedure Test_Entry_Blob is
+      Name       : constant String := "a" & ASCII.HT & "b";
+      Index_Line : constant String :=
+        "100755 " & A40 & " 0" & ASCII.HT & Name & NUL;
+      Tree_Line  : constant String :=
+        "120000 blob " & B64 & ASCII.HT & Name & NUL;
+      Field      : constant Raw.Slice :=
+        Raw.Entry_Blob (Tree_Line, Name, True, 64);
+   begin
+      Check (Raw.Value (Tree_Line, Field) = B64, "tree entry blob");
+      Check
+        (Raw.Entry_Blob (Index_Line, Name, False, 40).Length = 40,
+         "stage zero");
+      Check
+        (Raw.Entry_Blob (Index_Line, "other", False, 40).Length = 0,
+         "wrong path");
+      Check
+        (Raw.Entry_Blob (Index_Line & Index_Line, Name, False, 40).Length = 0,
+         "multiple entries");
+      Check
+        (Raw.Entry_Blob
+           ("100644 " & A40 & " 2" & ASCII.HT & Name & NUL, Name, False, 40)
+           .Length
+         = 0,
+         "unmerged stage");
+   end Test_Entry_Blob;
+
    procedure Test_Raw is
       M        : constant String :=
         Raw_Image ("100644", "100755", A40, B40, "M", "a b" & NUL);
@@ -391,6 +418,7 @@ procedure Test_Core is
 begin
    Start ("test_core", Stop_On_Fail => True);
    Test_Validation;
+   Test_Entry_Blob;
    Test_Raw;
    Test_Hunks;
    Test_Correspondence;

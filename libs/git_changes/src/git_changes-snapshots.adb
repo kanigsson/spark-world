@@ -1,3 +1,4 @@
+with Git_Changes.Core.Raw;
 with GNAT.OS_Lib;
 with Git_Changes.Backends;
 with Interfaces.C;
@@ -333,23 +334,15 @@ package body Git_Changes.Snapshots is
             return;
          end if;
          declare
-            Text  : constant String := To_String (Entry_Data);
-            Tab   : constant Natural :=
-              Ada.Strings.Fixed.Index (Text, String'(1 => ASCII.HT));
-            First : constant Positive :=
-              (if Snapshot.Snapshot_Type = Tree_Endpoint then 13 else 8);
-            Last  : constant Integer :=
-              (if Snapshot.Snapshot_Type = Tree_Endpoint
-               then Tab - 1
-               else Tab - 3);
+            Text   : constant String := To_String (Entry_Data);
+            Object : constant Core.Raw.Slice :=
+              Core.Raw.Entry_Blob
+                (Text,
+                 Path,
+                 Snapshot.Snapshot_Type = Tree_Endpoint,
+                 (if Object_Format (Repository) = "sha256" then 64 else 40));
          begin
-            if Tab < First
-              or else Last < First
-              or else Text (Tab + 1 .. Text'Last) /= Path & NUL
-              or else (Snapshot.Snapshot_Type = Index_Endpoint
-                       and then Text (Tab - 2 .. Tab - 1) /= " 0")
-              or else Text (1 .. 6) not in "100644" | "100755" | "120000"
-            then
+            if Object.Length = 0 then
                Set_Error
                  (Error,
                   Content_Unavailable,
@@ -365,7 +358,7 @@ package body Git_Changes.Snapshots is
                [Literal,
                 Arg ("cat-file"),
                 Arg ("blob"),
-                Arg (Text (First .. Last))],
+                Arg (Core.Raw.Value (Text, Object))],
                Options.Max_Content_Bytes,
                "read observed blob",
                Content,

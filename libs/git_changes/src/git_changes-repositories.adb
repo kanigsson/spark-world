@@ -35,6 +35,18 @@ package body Git_Changes.Repositories is
          Error);
    end Query;
 
+   --  rev-parse emits exactly one LF after a path. The path itself can end
+   --  in LF or CR, so trimming arbitrary line endings changes its identity.
+   function Returned_Path (Output : Unbounded_String) return Unbounded_String
+   is
+      Text : constant String := To_String (Output);
+   begin
+      if Text'Length > 0 and then Text (Text'Last) = ASCII.LF then
+         return To_Unbounded_String (Text (Text'First .. Text'Last - 1));
+      end if;
+      return Output;
+   end Returned_Path;
+
    procedure Open
      (Path : String; Item : out Repository; Error : out Error_Info)
    is
@@ -106,11 +118,8 @@ package body Git_Changes.Repositories is
       Item :=
         (Opened             => True,
          Root               =>
-           To_Unbounded_String
-             (Git_Changes.Backends.Trim_Line_End (To_String (Output))),
-         Git_Dir            =>
-           To_Unbounded_String
-             (Git_Changes.Backends.Trim_Line_End (To_String (Git_Output))),
+           (if Bare then Output else Returned_Path (Output)),
+         Git_Dir            => Returned_Path (Git_Output),
          Object_Format_Name =>
            To_Unbounded_String
              (Git_Changes.Backends.Trim_Line_End (To_String (Format_Output))),
