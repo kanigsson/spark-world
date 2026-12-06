@@ -81,3 +81,9 @@ without following links and reject empty, dot, parent and Git metadata path
 components. Tree/index observations resolve the entry mode and blob together.
 Tree comparisons pin both named tree operands before assembling the inventory
 and hunks. `Revisions.Merge_Base` requires a unique best common ancestor.
+
+`Snapshots.Matching_Paths` returns candidate filenames without collecting all
+matching source lines. The overload of `Contents.Load` with
+`Require_Span_Coordinates` checks that a worktree read has the line numbering
+of the Git blob used for hunk extraction. Raw and CRLF-normalized identities
+are supported. A different representation is reported as `Unsupported_Delta`.

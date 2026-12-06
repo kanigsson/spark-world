@@ -78,6 +78,17 @@ package Git_Changes.Snapshots is
    function Text (Item : Match_List; Number : Positive) return Byte_String
    with Pre => Number <= Count (Item);
 
+   --  One tracked path per matching text file. The Git output budget is
+   --  spent on names alone, even for very long or frequently matching lines.
+   procedure Matching_Paths
+     (Repository : Git_Changes.Repository;
+      Snapshot   : Snapshots.Snapshot;
+      Pattern    : Byte_String;
+      Options    : Capture_Options := Default_Options;
+      Result     : out Inventory;
+      Error      : out Error_Info)
+   with Pre => Is_Open (Repository);
+
    procedure Search
      (Repository : Git_Changes.Repository;
       Snapshot   : Snapshots.Snapshot;

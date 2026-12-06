@@ -170,19 +170,20 @@ package body Git_Changes.Backends.Git_CLI is
       Present : out Boolean;
       Error   : out Error_Info)
    is
-      Content : Unbounded_String;
+      Is_Link : Boolean;
    begin
-      Snapshots.Load (Repo, Snapshots.Worktree, Name, Options, Content, Error);
+      Worktree_Entry
+        (Repo,
+         Name,
+         Blob_Fingerprint,
+         Options.Max_Content_Bytes,
+         Value,
+         Is_Link,
+         Error);
       Present := Success (Error);
-      if not Present and then Code (Error) /= Resource_Limit then
+      if not Present and then Code (Error) /= Content_Changed then
          Error := (others => <>);
       end if;
-      Value :=
-        (if Present
-         then
-           To_Unbounded_String
-             (Git_Blob_Id (Object_Format (Repo), To_String (Content)))
-         else Null_Unbounded_String);
    end Worktree_Fingerprint;
 
    procedure Start_Endpoints
@@ -570,6 +571,8 @@ package body Git_Changes.Backends.Git_CLI is
       Args.Clear;
       Base_File_Diff (Args, Compared, Options);
       Append (Args, "--unified=0");
+      Append (Args, "--inter-hunk-context=0");
+      Append (Args, "--full-index");
       if File.Delta_Kind = Copied then
          Append (Args, "--raw");
          Append (Args, "-z");
@@ -600,6 +603,21 @@ package body Git_Changes.Backends.Git_CLI is
          declare
             Patch : constant String := To_String (Patch_Output);
          begin
+            if Compared.Comparison_Type
+               in Tree_To_Worktree_Comparison | Index_To_Worktree_Comparison
+            then
+               declare
+                  Field : constant Raw.Slice :=
+                    Raw.Patch_Blob
+                      (Patch,
+                       (if Object_Format (Repo) = "sha256" then 64 else 40));
+               begin
+                  if Field.Length > 0 then
+                     File.Compared_Worktree_Blob :=
+                       To_Unbounded_String (Raw.Value (Patch, Field));
+                  end if;
+               end;
+            end if;
             while Cursor <= Patch'Last loop
                Hunks.Parse_Next (Patch, Cursor, Header, Result);
                exit when Result = Hunks.No_More_Hunks;

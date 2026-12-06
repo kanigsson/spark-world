@@ -1,9 +1,5 @@
 with Git_Changes.Core.Raw;
-with GNAT.OS_Lib;
 with Git_Changes.Backends;
-with Interfaces.C;
-with System;
-with Ada.Strings.Fixed;
 
 package body Git_Changes.Snapshots is
    use Ada.Strings.Unbounded;
@@ -48,10 +44,20 @@ package body Git_Changes.Snapshots is
    function Text (Item : Match_List; Number : Positive) return Byte_String
    is (To_String (Item.Matches (Number).Value));
 
+   function Without_Prefix (Name, Prefix : String) return String
+   is (if Prefix'Length > 0
+         and then Name'Length > Prefix'Length
+         and then Name (Name'First .. Name'First + Prefix'Length - 1) = Prefix
+       then Name (Name'First + Prefix'Length .. Name'Last)
+       else Name);
+
    --  Collect the NUL-terminated entries of a Git listing. A trailing
    --  unterminated remnant is dropped rather than guessed at.
    procedure Each_Entry
-     (Raw : String; Untracked : Boolean; Result : in out Inventory)
+     (Raw       : String;
+      Untracked : Boolean;
+      Result    : in out Inventory;
+      Prefix    : String := "")
    is
       First : Positive := Raw'First;
    begin
@@ -60,7 +66,9 @@ package body Git_Changes.Snapshots is
             if J > First then
                Result.Paths.Append
                  (Listed_Path'
-                    (Name      => To_Unbounded_String (Raw (First .. J - 1)),
+                    (Name      =>
+                       To_Unbounded_String
+                         (Without_Prefix (Raw (First .. J - 1), Prefix)),
                      Untracked => Untracked));
             end if;
             First := J + 1;
@@ -148,79 +156,17 @@ package body Git_Changes.Snapshots is
       File_Kind : out Entry_Kind;
       Error     : out Error_Info)
    is
-      use Interfaces.C;
-      use GNAT.OS_Lib;
-      function Open_Entry
-        (Root, Name : char_array;
-         Target     : System.Address;
-         Capacity   : size_t;
-         Length     : out int) return int
-      with Import, Convention => C, External_Name => "gc_open_entry";
-      Buffer      : String (1 .. 65536);
-      FD          : File_Descriptor;
-      Link_Length : int;
-      Count       : Integer;
+      Is_Link : Boolean;
    begin
-      Content := Null_Unbounded_String;
-      File_Kind := Regular_File;
-      Error := (others => <>);
-      if Is_Bare (Repo)
-        or else Ada.Strings.Fixed.Index (Path, String'(1 => NUL)) /= 0
-      then
-         Set_Error
-           (Error,
-            Content_Unavailable,
-            "load worktree",
-            "invalid worktree path");
-         return;
-      end if;
-      FD :=
-        File_Descriptor
-          (Open_Entry
-             (To_C (Root_Path (Repo)),
-              To_C (Path),
-              Buffer'Address,
-              Buffer'Length,
-              Link_Length));
-      if Link_Length >= 0 then
-         File_Kind := Symbolic_Link;
-         if Natural (Link_Length) <= Limit then
-            Content := Arg (Buffer (1 .. Natural (Link_Length)));
-         else
-            Set_Error
-              (Error, Resource_Limit, "load worktree", "link exceeds limit");
-         end if;
-      elsif FD = Invalid_FD then
-         Set_Error (Error, Filesystem_Error, "load worktree", Errno_Message);
-      else
-         begin
-            loop
-               Count := Read (FD, Buffer'Address, Buffer'Length);
-               exit when Count = 0;
-               if Count < 0 then
-                  Set_Error
-                    (Error, Filesystem_Error, "load worktree", Errno_Message);
-                  exit;
-               elsif Count > Limit - Length (Content) then
-                  Set_Error
-                    (Error,
-                     Resource_Limit,
-                     "load worktree",
-                     "content exceeds limit");
-                  exit;
-               end if;
-               Append (Content, Buffer (1 .. Count));
-            end loop;
-         exception
-            when others =>
-               Close (FD);
-               raise;
-         end;
-         Close (FD);
-         if not Success (Error) then
-            Content := Null_Unbounded_String;
-         end if;
-      end if;
+      Git_Changes.Backends.Worktree_Entry
+        (Repo,
+         Path,
+         Git_Changes.Backends.File_Bytes,
+         Limit,
+         Content,
+         Is_Link,
+         Error);
+      File_Kind := (if Is_Link then Symbolic_Link else Regular_File);
    end Read_Worktree;
 
    procedure Load
@@ -370,6 +316,91 @@ package body Git_Changes.Snapshots is
       end if;
    end Observe;
 
+   procedure Run_Search
+     (Repository : Git_Changes.Repository;
+      Snapshot   : Snapshots.Snapshot;
+      Pattern    : Byte_String;
+      Options    : Capture_Options;
+      Paths_Only : Boolean;
+      Output     : out Unbounded_String;
+      Error      : out Error_Info)
+   is
+      Head : constant Git_Changes.Backends.Argument_Array :=
+        [Literal,
+         Arg ("-c"),
+         Arg ("grep.column=false"),
+         Arg ("grep"),
+         Arg ("--no-textconv"),
+         Arg ("-I"),
+         Arg ((if Paths_Only then "-l" else "-n")),
+         Arg ("-z"),
+         Arg ("-F"),
+         Arg ("-e"),
+         Arg (Pattern)];
+      Stop : constant Git_Changes.Backends.Argument_Array := [1 => Arg ("--")];
+   begin
+      case Snapshot.Snapshot_Type is
+         when Tree_Endpoint     =>
+            Git_Changes.Backends.Run_Git
+              (Root_Path (Repository),
+               Head & [Snapshot.Named] & Stop,
+               Options.Max_Output_Bytes,
+               "search snapshot",
+               Output,
+               Error);
+
+         when Index_Endpoint    =>
+            Git_Changes.Backends.Run_Git
+              (Root_Path (Repository),
+               Head & [Arg ("--cached")] & Stop,
+               Options.Max_Output_Bytes,
+               "search snapshot",
+               Output,
+               Error);
+
+         when Worktree_Endpoint =>
+            Git_Changes.Backends.Run_Git
+              (Root_Path (Repository),
+               Head & Stop,
+               Options.Max_Output_Bytes,
+               "search snapshot",
+               Output,
+               Error);
+      end case;
+      --  git grep reports "no match" as exit status 1 with no output. That
+      --  is an answer, not a failure.
+      if Code (Error) = Git_Command_Failed
+        and then Exit_Status (Error) = 1
+        and then Length (Output) = 0
+      then
+         Error := (others => <>);
+         return;
+      end if;
+   end Run_Search;
+
+   procedure Matching_Paths
+     (Repository : Git_Changes.Repository;
+      Snapshot   : Snapshots.Snapshot;
+      Pattern    : Byte_String;
+      Options    : Capture_Options := Default_Options;
+      Result     : out Inventory;
+      Error      : out Error_Info)
+   is
+      Output : Unbounded_String;
+   begin
+      Result := (Paths => Path_Vectors.Empty_Vector);
+      Run_Search (Repository, Snapshot, Pattern, Options, True, Output, Error);
+      if Success (Error) then
+         Each_Entry
+           (To_String (Output),
+            False,
+            Result,
+            (if Snapshot.Snapshot_Type = Tree_Endpoint
+             then To_String (Snapshot.Named) & ":"
+             else ""));
+      end if;
+   end Matching_Paths;
+
    procedure Search
      (Repository : Git_Changes.Repository;
       Snapshot   : Snapshots.Snapshot;
@@ -385,57 +416,8 @@ package body Git_Changes.Snapshots is
          else "");
    begin
       Result := (Matches => Match_Vectors.Empty_Vector);
-      declare
-         Head : constant Git_Changes.Backends.Argument_Array :=
-           [Literal,
-            Arg ("grep"),
-            Arg ("-I"),
-            Arg ("-n"),
-            Arg ("-z"),
-            Arg ("-F"),
-            Arg ("-e"),
-            Arg (Pattern)];
-         Stop : constant Git_Changes.Backends.Argument_Array :=
-           [1 => Arg ("--")];
-      begin
-         case Snapshot.Snapshot_Type is
-            when Tree_Endpoint     =>
-               Git_Changes.Backends.Run_Git
-                 (Root_Path (Repository),
-                  Head & [Snapshot.Named] & Stop,
-                  Options.Max_Output_Bytes,
-                  "search snapshot",
-                  Output,
-                  Error);
-
-            when Index_Endpoint    =>
-               Git_Changes.Backends.Run_Git
-                 (Root_Path (Repository),
-                  Head & [Arg ("--cached")] & Stop,
-                  Options.Max_Output_Bytes,
-                  "search snapshot",
-                  Output,
-                  Error);
-
-            when Worktree_Endpoint =>
-               Git_Changes.Backends.Run_Git
-                 (Root_Path (Repository),
-                  Head & Stop,
-                  Options.Max_Output_Bytes,
-                  "search snapshot",
-                  Output,
-                  Error);
-         end case;
-      end;
-      --  git grep reports "no match" as exit status 1 with no output. That
-      --  is an answer, not a failure.
-      if Code (Error) = Git_Command_Failed
-        and then Exit_Status (Error) = 1
-        and then Length (Output) = 0
-      then
-         Error := (others => <>);
-         return;
-      end if;
+      Run_Search
+        (Repository, Snapshot, Pattern, Options, False, Output, Error);
       if not Success (Error) then
          return;
       end if;
@@ -488,18 +470,7 @@ package body Git_Changes.Snapshots is
                        (Located_Match'
                           (Name   =>
                              To_Unbounded_String
-                               (if Prefix'Length > 0
-                                  and then Name'Length > Prefix'Length
-                                  and then Name
-                                             (Name'First
-                                              .. Name'First
-                                                 + Prefix'Length
-                                                 - 1)
-                                           = Prefix
-                                then
-                                  Name
-                                    (Name'First + Prefix'Length .. Name'Last)
-                                else Name),
+                               (Without_Prefix (Name, Prefix)),
                            Number => Number,
                            Value  =>
                              To_Unbounded_String

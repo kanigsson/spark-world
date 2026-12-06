@@ -44,7 +44,7 @@ two-digit image and not a minimal-width one.
 
 `scripts/prove.sh` names `Git_Changes.Core.Validation`, `.Core.Raw`,
 `.Core.Hunks`, `.Core.Blame` and `.Core.Correspondence` explicitly and proves
-those to Silver (`--level=2`, 265 checks). "All proved" here means those five
+those to Silver (`--level=2`, 290 checks). "All proved" here means those five
 — not the whole library, and not a functional-correctness claim about Git's
 formats. The correspondence carries one functional contract, that no regions
 map every line to itself; the rest of what it answers is pinned by

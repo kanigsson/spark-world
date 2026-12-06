@@ -251,29 +251,30 @@ private
         Element_Type => Stored_Span);
 
    type Stored_File is record
-      Identifier           : UString;
-      Delta_Kind           : Change_Kind := Modified;
-      Old_Path             : UString;
-      New_Path             : UString;
-      Old_Path_Present     : Boolean := False;
-      New_Path_Present     : Boolean := False;
-      Old_Mode             : UString;
-      New_Mode             : UString;
-      Old_Mode_Present     : Boolean := False;
-      New_Mode_Present     : Boolean := False;
-      Old_Object           : UString;
-      New_Object           : UString;
-      Old_Object_Present   : Boolean := False;
-      New_Object_Present   : Boolean := False;
-      Score                : Natural range 0 .. 100 := 0;
-      Score_Present        : Boolean := False;
-      Binary               : Boolean := False;
-      Submodule            : Boolean := False;
-      Old_Content          : Boolean := False;
-      New_Content          : Boolean := False;
-      Diagnostic           : UString;
-      Worktree_Fingerprint : UString;
-      Spans                : Span_Vectors.Vector;
+      Identifier             : UString;
+      Delta_Kind             : Change_Kind := Modified;
+      Old_Path               : UString;
+      New_Path               : UString;
+      Old_Path_Present       : Boolean := False;
+      New_Path_Present       : Boolean := False;
+      Old_Mode               : UString;
+      New_Mode               : UString;
+      Old_Mode_Present       : Boolean := False;
+      New_Mode_Present       : Boolean := False;
+      Old_Object             : UString;
+      New_Object             : UString;
+      Old_Object_Present     : Boolean := False;
+      New_Object_Present     : Boolean := False;
+      Score                  : Natural range 0 .. 100 := 0;
+      Score_Present          : Boolean := False;
+      Binary                 : Boolean := False;
+      Submodule              : Boolean := False;
+      Old_Content            : Boolean := False;
+      New_Content            : Boolean := False;
+      Diagnostic             : UString;
+      Worktree_Fingerprint   : UString;
+      Compared_Worktree_Blob : UString;
+      Spans                  : Span_Vectors.Vector;
    end record;
    package File_Vectors is new
      Ada.Containers.Vectors

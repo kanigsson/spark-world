@@ -32,6 +32,22 @@ is
       return (First, Width);
    end Entry_Blob;
 
+   function Patch_Blob (Input : String; Width : Positive) return Slice is
+   begin
+      for I in Input'Range loop
+         if (I = 1 or else Input (I - 1) = ASCII.LF)
+           and then Input'Last - I >= 7 + 2 * Width
+           and then Input (I .. I + 5) = "index "
+           and then Input (I + 6 + Width .. I + 7 + Width) = ".."
+           and then Validation.Is_Hex_Object_Id
+                      (Input (I + 8 + Width .. I + 7 + 2 * Width))
+         then
+            return (I + 8 + Width, Width);
+         end if;
+      end loop;
+      return (First => 1, Length => 0);
+   end Patch_Blob;
+
    procedure Find
      (Input    : String;
       From     : Positive;

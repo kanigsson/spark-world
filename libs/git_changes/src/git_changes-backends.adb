@@ -4,6 +4,8 @@ with Ada.Strings.Unbounded;
 with Ada.Streams;
 with Ada.Streams.Stream_IO;
 with GNAT.OS_Lib;
+with Interfaces.C;
+with System;
 with GNAT.SHA1;
 with GNAT.SHA256;
 with Ore.Images;
@@ -90,6 +92,140 @@ package body Git_Changes.Backends is
          end if;
          Set_Error (Error, Filesystem_Error, "read", "cannot read: " & Name);
    end Read_File;
+
+   procedure Worktree_Entry
+     (Repo    : Repository;
+      Path    : String;
+      Mode    : Read_Mode;
+      Limit   : Positive;
+      Output  : out Backend_String;
+      Is_Link : out Boolean;
+      Error   : out Error_Info)
+   is
+      use Interfaces.C;
+      use GNAT.OS_Lib;
+      function Open_Entry
+        (Root, Name : char_array;
+         Target     : System.Address;
+         Capacity   : size_t;
+         Length     : out int) return int
+      with Import, Convention => C, External_Name => "gc_open_entry";
+
+      FD              : File_Descriptor;
+      Buffer          : String (1 .. 65536);
+      Link_Length     : int;
+      Count           : Integer;
+      Expected, Total : Large_File_Size := 0;
+      Wide            : constant Boolean := Object_Format (Repo) = "sha256";
+      SHA1            : GNAT.SHA1.Context := GNAT.SHA1.Initial_Context;
+      SHA256          : GNAT.SHA256.Context := GNAT.SHA256.Initial_Context;
+
+      procedure Hash (Data : String) is
+      begin
+         if Wide then
+            GNAT.SHA256.Update (SHA256, Data);
+         else
+            GNAT.SHA1.Update (SHA1, Data);
+         end if;
+      end Hash;
+   begin
+      Output := Null_Unbounded_String;
+      Is_Link := False;
+      Error := (others => <>);
+      if Is_Bare (Repo) or else (for some C of Path => C = ASCII.NUL) then
+         Set_Error
+           (Error,
+            Content_Unavailable,
+            "load worktree",
+            "invalid worktree path");
+         return;
+      end if;
+      FD :=
+        File_Descriptor
+          (Open_Entry
+             (To_C (Root_Path (Repo)),
+              To_C (Path),
+              Buffer'Address,
+              Buffer'Length,
+              Link_Length));
+      if Link_Length >= 0 then
+         Is_Link := True;
+         if Mode = Blob_Fingerprint then
+            Output :=
+              To_Unbounded_String
+                (Git_Blob_Id
+                   (Object_Format (Repo),
+                    Buffer (1 .. Natural (Link_Length))));
+         elsif Natural (Link_Length) <= Limit then
+            Output :=
+              To_Unbounded_String (Buffer (1 .. Natural (Link_Length)));
+         else
+            Set_Error
+              (Error, Resource_Limit, "load worktree", "link exceeds limit");
+         end if;
+         return;
+      elsif FD = Invalid_FD then
+         Set_Error (Error, Filesystem_Error, "load worktree", Errno_Message);
+         return;
+      end if;
+
+      begin
+         if Mode = Blob_Fingerprint then
+            Expected := File_Length64 (FD);
+            declare
+               Size : constant String := Expected'Image;
+            begin
+               Hash ("blob " & Size (Size'First + 1 .. Size'Last) & ASCII.NUL);
+            end;
+         end if;
+         loop
+            Count := Read (FD, Buffer'Address, Buffer'Length);
+            exit when Count = 0;
+            if Count < 0 then
+               Set_Error
+                 (Error, Filesystem_Error, "load worktree", Errno_Message);
+               exit;
+            elsif Mode = Blob_Fingerprint then
+               if Large_File_Size (Count) > Expected - Total then
+                  Set_Error
+                    (Error,
+                     Content_Changed,
+                     "fingerprint",
+                     "file grew during read");
+                  exit;
+               end if;
+               Hash (Buffer (1 .. Count));
+               Total := Total + Large_File_Size (Count);
+            elsif Count > Limit - Length (Output) then
+               Set_Error
+                 (Error,
+                  Resource_Limit,
+                  "load worktree",
+                  "content exceeds limit");
+               exit;
+            else
+               Append (Output, Buffer (1 .. Count));
+            end if;
+         end loop;
+      exception
+         when others =>
+            Close (FD);
+            raise;
+      end;
+      Close (FD);
+      if not Success (Error) then
+         Output := Null_Unbounded_String;
+      elsif Mode = Blob_Fingerprint then
+         if Total /= Expected then
+            Set_Error
+              (Error, Content_Changed, "fingerprint", "file size changed");
+         elsif Wide then
+            Output := To_Unbounded_String (GNAT.SHA256.Digest (SHA256));
+         else
+            Output := To_Unbounded_String (GNAT.SHA1.Digest (SHA1));
+         end if;
+      end if;
+   end Worktree_Entry;
 
    --  Capture files live in the temporary directory, never in the working
    --  tree: a repository under inspection must not gain untracked files
