@@ -200,7 +200,7 @@ is
                      P,
                      Sizes,
                      I - 1,
-                     Output (1 .. Sizes (I - 1).Bytes)))
+                     Output (Output'First .. Sizes (I - 1).Bytes)))
    with
      Ghost,
      Subprogram_Variant => (Decreases => I),
@@ -244,6 +244,37 @@ is
        and then Output'First = 1
        and then Output'Last = Sizes (Sizes'Last).Bytes,
      Post => Rendered (Base, Left, Right, P, Sizes, Output);
+
+   --  A client can pick any region of the completed output, including one
+   --  adjacent to a conflict. Selecting a unilateral edit recovers the
+   --  changed side exactly; identical replacements contribute one copy.
+   procedure Lemma_Region
+     (Base, Left, Right : String;
+      P                 : Path;
+      Sizes             : Layout;
+      Output            : String;
+      I                 : Positive)
+   with
+     Ghost,
+     Pre  =>
+       Supported (Base)
+       and then Supported (Left)
+       and then Supported (Right)
+       and then Covers (P, (Base'Length, Left'Length, Right'Length))
+       and then Sized (Base, Left, Right, P, Sizes)
+       and then Rendered (Base, Left, Right, P, Sizes, Output)
+       and then I <= P'Last,
+     Post =>
+       (declare
+          B     : constant String := Slice (Base, P (I - 1).B, P (I).B);
+          L     : constant String := Slice (Left, P (I - 1).L, P (I).L);
+          R     : constant String := Slice (Right, P (I - 1).R, P (I).R);
+          Bytes : constant String :=
+            Output (Sizes (I - 1).Bytes + 1 .. Sizes (I).Bytes);
+        begin
+          (if L = B then Bytes = R)
+          and then (if R = B or else L = R then Bytes = L)
+          and then Bytes = Image (B, L, R, Sizes (I - 1).At_BOL));
 
    type Merge_Result (Length : Natural) is record
       Conflicted : Boolean;

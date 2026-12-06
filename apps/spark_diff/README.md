@@ -97,7 +97,8 @@ buffer. The public contracts establish all of the following.
 - `Matches_Plan` relates the returned bytes and conflict flag to that path.
   Every output byte belongs to the specified rendering of its region. A
   conflict occurs exactly where all three slices differ pairwise. A one-sided
-  edit survives verbatim even if another region conflicts.
+  edit survives verbatim even if another region conflicts. `Lemma_Region`
+  exposes that guarantee for any individual output slice.
 
 Alignment uses the existing Myers search through 64 edits and Hirschberg
 beyond that depth. The latter can take quadratic time. The algorithm keeps
