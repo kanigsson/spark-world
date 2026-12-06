@@ -13,7 +13,9 @@ is
       for C of Key loop
          Hash := (Hash xor Unsigned_32 (Character'Pos (C))) * 16_777_619;
       end loop;
-      return 1 + Natural (Hash mod Unsigned_32 (Capacity));
+      return
+        1
+        + Natural (Long_Long_Integer (Hash) mod Long_Long_Integer (Capacity));
    end Bucket;
 
    procedure Equal_Through (Key, A, B : String)

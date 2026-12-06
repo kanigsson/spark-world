@@ -34,22 +34,24 @@ is
    end Line_Count;
 
    procedure Split (Text : String; Ends : out Boundaries) is
-      P : Natural := Text'First - 1;
    begin
-      Ends := [others => P];
+      Ends := [others => Text'First - 1];
       for I in 1 .. Ends'Last loop
+         pragma Assert (Remaining (Text, Ends (I - 1)) = Ends'Last - I + 1);
+         pragma Assert (Ends (I - 1) < Text'Last);
+         Ends (I) := Next_End (Text, Ends (I - 1));
+         pragma Loop_Invariant (Ends (0) = Text'First - 1);
          pragma
            Loop_Invariant
-             (P in Text'First - 1 .. Text'First - 1 + Text'Length);
-         pragma Loop_Invariant (Remaining (Text, P) = Ends'Last - (I - 1));
-         pragma Loop_Invariant (Ends (I - 1) = P);
+             (Ends (I) in Text'First - 1 .. Text'First - 1 + Text'Length);
+         pragma Loop_Invariant (Remaining (Text, Ends (I)) = Ends'Last - I);
          pragma
            Loop_Invariant
-             (for all J in 1 .. I - 1 =>
-                Ends (J - 1) in Text'First - 1 .. Text'Last - 1
-                and then Ends (J) = Next_End (Text, Ends (J - 1)));
-         P := Next_End (Text, P);
-         Ends (I) := P;
+             (for all J in 0 .. I - 1 =>
+                Ends (J) in Text'First - 1 .. Text'Last - 1);
+         pragma
+           Loop_Invariant
+             (for all J in 1 .. I => Ends (J) = Next_End (Text, Ends (J - 1)));
       end loop;
    end Split;
 end Text_Lines;
