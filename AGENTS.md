@@ -98,6 +98,12 @@ the command — `-XMODE=debug` for a test build, a bounded `-j` for a proof whos
 provers are near their memory limit. The `Makefile` is where that reasoning
 survives; a README line does not stop someone passing `-j0`.
 
+For new tools and substantial new functionality, aim for full functional
+correctness of the computational core. State the result a caller relies on
+and prove that the implementation produces it. Document the boundary for
+external commands, filesystem access and presentation. Existing adapters
+such as `git_changes` retain their documented Silver scope.
+
 Proof level and switches are a per-project decision — they vary on purpose,
 from `--level=2` to `--level=4`.
 
