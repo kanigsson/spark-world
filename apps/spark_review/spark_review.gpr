@@ -1,0 +1,16 @@
+with "review_core.gpr";
+with "../../libs/git_changes/git_changes.gpr";
+with "../../libs/tui_term/tui_term.gpr";
+with "../../apps/spark_diff/diff_io.gpr";
+project Spark_Review is
+   for Source_Dirs use ("cli");
+   for Object_Dir use "obj/cli";
+   for Exec_Dir use "bin";
+   for Main use ("spark_review_main.adb");
+   package Builder is
+      for Executable ("spark_review_main.adb") use "spark-review";
+   end Builder;
+   package Compiler is
+      for Default_Switches ("Ada") use ("-gnat2022", "-O2", "-gnatwa");
+   end Compiler;
+end Spark_Review;

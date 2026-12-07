@@ -7,6 +7,7 @@ at various stages of completion. A more or less complete list:
 
 - apps/fuzzy: A fuzzy matcher that can be used as a replacement for fzf
 - apps/git_view: a git history viewer
+- [spark-review](apps/spark_review/README.md) is a pager-style Git diff viewer with proved histogram comparison and syntax highlighting.
 - [repo](apps/repo/README.md) searches changed lines and edits versioned byte ranges.
 - apps/spark_re: A regex implementation with tools spark-rg and spark-grep
 - [spark_diff](apps/spark_diff/README.md) ships unified diff generation, strict single-file and directory patch application, and three-way text merge. Its SPARK core proves byte-level reconstruction.
@@ -29,6 +30,7 @@ at various stages of completion. A more or less complete list:
 - json: json parser
 - ore: grab-bag utilities
 - tui: TUI helpers
+- [source_syntax](libs/source_syntax/README.md): shared lexical highlighting for Ada/SPARK, Python and OCaml
 - unicode_text: A unicode string library
 - ion: Binary Amazon Ion 1.0 codec and text writer, with SPARK Silver proofs
 - command_protocol: Shared structured help and quantified Ion command contracts

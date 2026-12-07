@@ -1,0 +1,108 @@
+with Ada.Strings.Unbounded; use Ada.Strings.Unbounded;
+with Git_Changes.Repositories;
+with Git_Changes.Contents;
+
+package body Review_Repository
+  with SPARK_Mode => Off
+is
+   use Git_Changes;
+   procedure Check (Error : Error_Info) is
+   begin
+      if not Success (Error) then
+         raise Constraint_Error with Operation (Error) & ": " & Detail (Error);
+      end if;
+   end Check;
+   procedure Load
+     (Root       : String;
+      Comparison : Git_Changes.Comparison;
+      Paths      : Git_Changes.Pathspec_Array;
+      Context    : Natural;
+      D          : in out Review_Documents.Document)
+   is
+      Repo    : Git_Changes.Repository;
+      Changes : Change_Set;
+      Error   : Error_Info;
+      Options : Capture_Options := Default_Options;
+   begin
+      Git_Changes.Repositories.Open (Root, Repo, Error);
+      Check (Error);
+      Options.Max_Content_Bytes := 8 * 1024 * 1024;
+      Options.Staleness := Fail_If_Stale;
+      Capture (Repo, Comparison, Paths, Options, Changes, Error);
+      Check (Error);
+      for F in 1 .. File_Count (Changes) loop
+         declare
+            Old, New_Text, Old_Path, New_Path, Extra : Unbounded_String;
+         begin
+            Old_Path :=
+              To_Unbounded_String
+                ((if Has_Path (Changes, F, Old_Side)
+                  then Path (Changes, F, Old_Side)
+                  else "/dev/null"));
+            New_Path :=
+              To_Unbounded_String
+                ((if Has_Path (Changes, F, New_Side)
+                  then Path (Changes, F, New_Side)
+                  else "/dev/null"));
+            Extra :=
+              To_Unbounded_String (Change_Kind'Image (File_Kind (Changes, F)));
+            if Has_Mode (Changes, F, Old_Side) then
+               Append (Extra, "  old mode " & Mode (Changes, F, Old_Side));
+            end if;
+            if Has_Mode (Changes, F, New_Side) then
+               Append (Extra, "  new mode " & Mode (Changes, F, New_Side));
+            end if;
+            if Is_Submodule (Changes, F)
+              or else File_Kind (Changes, F) = Unmerged
+            then
+               Review_Documents.Append
+                 (D,
+                  "file: " & Review_Documents.Safe (To_String (New_Path)),
+                  File_Start => True,
+                  Metadata   => True);
+               Review_Documents.Append
+                 (D,
+                  Review_Documents.Safe
+                    (To_String (Extra) & "  " & File_Diagnostic (Changes, F)),
+                  Metadata => True);
+            elsif Is_Binary (Changes, F) then
+               Review_Documents.Add_File
+                 (D,
+                  "",
+                  "",
+                  To_String (Old_Path),
+                  To_String (New_Path),
+                  Context,
+                  Force_Header => True,
+                  Binary       => True,
+                  Extra        => To_String (Extra));
+            else
+               if Has_Path (Changes, F, Old_Side) then
+                  if not Content_Available (Changes, F, Old_Side) then
+                     raise Constraint_Error with File_Diagnostic (Changes, F);
+                  end if;
+                  Git_Changes.Contents.Load (Changes, F, Old_Side, Old, Error);
+                  Check (Error);
+               end if;
+               if Has_Path (Changes, F, New_Side) then
+                  if not Content_Available (Changes, F, New_Side) then
+                     raise Constraint_Error with File_Diagnostic (Changes, F);
+                  end if;
+                  Git_Changes.Contents.Load
+                    (Changes, F, New_Side, New_Text, Error);
+                  Check (Error);
+               end if;
+               Review_Documents.Add_File
+                 (D,
+                  To_String (Old),
+                  To_String (New_Text),
+                  To_String (Old_Path),
+                  To_String (New_Path),
+                  Context,
+                  Force_Header => True,
+                  Extra        => To_String (Extra));
+            end if;
+         end;
+      end loop;
+   end Load;
+end Review_Repository;
