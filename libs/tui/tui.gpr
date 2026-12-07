@@ -31,12 +31,12 @@ library project Tui is
       case Mode is
          when "debug" =>
             for Default_Switches ("Ada") use
-              ("-gnat2012",   --  contracts, quantifiers, expression functions
+              ("-gnat2022",   --  contracts, quantifiers, expression functions
                "-gnatwa",     --  all warnings
                "-gnata",      --  enable assertions/contracts at run time
                "-g", "-O0");
          when "release" =>
-            for Default_Switches ("Ada") use ("-gnat2012", "-gnatwa", "-O2");
+            for Default_Switches ("Ada") use ("-gnat2022", "-gnatwa", "-O2");
       end case;
    end Compiler;
 

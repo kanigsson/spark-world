@@ -167,12 +167,37 @@ is
    --  Binary search over a sorted interval table
    ---------------------------------------------------------------------------
 
-   function In_Table (T : Interval_Table; CP : Code_Point) return Boolean is
+   function Wide_Model (CP : Code_Point) return Boolean
+   is (for some I in Wide'Range => CP in Wide (I).Lo .. Wide (I).Hi);
+   function Zero_Model (CP : Code_Point) return Boolean
+   is (for some I in Zero'Range => CP in Zero (I).Lo .. Zero (I).Hi);
+
+   function In_Table (T : Interval_Table; CP : Code_Point) return Boolean
+   with
+     Pre  =>
+       (for all I in T'Range =>
+          T (I).Lo <= T (I).Hi
+          and then (for all J in T'Range =>
+                      (if I < J then T (I).Hi < T (J).Lo))),
+     Post =>
+       In_Table'Result = (for some I in T'Range => CP in T (I).Lo .. T (I).Hi)
+   is
       Lo : Integer := T'First;
       Hi : Integer := T'Last;
    begin
       while Lo <= Hi loop
-         pragma Loop_Invariant (Lo >= T'First and then Hi <= T'Last);
+         pragma
+           Loop_Invariant
+             (Lo in T'First .. T'Last + 1
+                and then Hi in T'First - 1 .. T'Last
+                and then Lo <= Hi + 1);
+         pragma
+           Loop_Invariant
+             (for all I in T'First .. Lo - 1 =>
+                CP not in T (I).Lo .. T (I).Hi);
+         pragma
+           Loop_Invariant
+             (for all I in Hi + 1 .. T'Last => CP not in T (I).Lo .. T (I).Hi);
          pragma Loop_Variant (Decreases => Hi - Lo);
          declare
             Mid : constant Integer := Lo + (Hi - Lo) / 2;
@@ -182,6 +207,7 @@ is
             elsif CP > T (Mid).Hi then
                Lo := Mid + 1;
             else
+               pragma Assert (CP in T (Mid).Lo .. T (Mid).Hi);
                return True;
             end if;
          end;

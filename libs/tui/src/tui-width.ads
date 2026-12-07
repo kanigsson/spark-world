@@ -49,13 +49,20 @@ is
    is (CP <= 16#1F# or else (CP in 16#7F# .. 16#9F#))
    with Global => null;
 
+   --  Explicit membership in the shipped tables. These models state the
+   --  table policy; they do not assert conformance to every Unicode release.
+   function Wide_Model (CP : Code_Point) return Boolean
+   with Ghost;
+   function Zero_Model (CP : Code_Point) return Boolean
+   with Ghost;
+
    --  East-Asian wide / fullwidth: occupies 2 columns.
    function Is_Wide (CP : Code_Point) return Boolean
-   with Global => null;
+   with Global => null, Post => Is_Wide'Result = Wide_Model (CP);
 
    --  Combining mark or otherwise zero-width: occupies 0 columns.
    function Is_Zero_Width (CP : Code_Point) return Boolean
-   with Global => null;
+   with Global => null, Post => Is_Zero_Width'Result = Zero_Model (CP);
 
    --  Diagnostic: True iff the internal interval tables are sorted and
    --  non-overlapping — the precondition the binary search relies on. Exposed so

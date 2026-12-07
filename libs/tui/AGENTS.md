@@ -62,6 +62,13 @@ operators now belong to `Tui`, so `use Tui.Text;` alone no longer makes `=` on
 `To_String`), which six tests and demos had each written. A library whose whole
 input is a `Buffer` should say how to build one.
 
+## Functional proof boundaries
+
+`UTF8.Decode` proves both the decoded scalar and byte length against the strict
+sequence classifier, including the replacement policy. `Width` proves binary
+search membership in the shipped interval tables. Table completeness against
+Unicode is outside this claim; keep their documented provenance and scope.
+
 ## What the proofs do not cover
 
 The proofs say the code cannot crash, cannot read out of bounds, terminates,

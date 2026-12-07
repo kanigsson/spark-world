@@ -122,6 +122,14 @@ is
        Len <= 4
        and then Len <= Avail
        and then (if Sequence_Length (B0, B1, B2, B3, Avail) = 0
-                 then CP = Replacement and then Len = 1);
+                 then CP = Replacement and then Len = 1
+                 else
+                   Len = Sequence_Length (B0, B1, B2, B3, Avail)
+                   and then CP
+                            = (case Sequence_Length (B0, B1, B2, B3, Avail) is
+                                 when 1      => Natural (B0),
+                                 when 2      => Scalar_2 (B0, B1),
+                                 when 3      => Scalar_3 (B0, B1, B2),
+                                 when others => Scalar_4 (B0, B1, B2, B3)));
 
 end Tui.UTF8;
