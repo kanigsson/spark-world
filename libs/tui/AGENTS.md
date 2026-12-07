@@ -41,6 +41,10 @@ gprbuild  -P tests/tests.gpr && (cd tests && for t in test_width test_text \
 ../../tools/gnatprove -P tui.gpr -u tui-width.adb  # one unit, seconds
 ```
 
+Object and library directories include the build mode. Keep them separate:
+otherwise timestamp-only client builds can reuse an assertion-enabled archive
+for a release executable, making recursive ghost models execute at runtime.
+
 `demo/` is throwaway, one program per layer, and is **not** SPARK. It exists to
 look at a layer by hand; it is not a test and nothing depends on it.
 
