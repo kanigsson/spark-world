@@ -23,12 +23,7 @@ is
 
    function Value
      (B0, B1, B2, B3 : Tui.Byte; Avail : Positive) return Tui.Code_Point
-   is (case Tui.UTF8.Sequence_Length (B0, B1, B2, B3, Avail) is
-         when 0      => Tui.UTF8.Replacement,
-         when 1      => Natural (B0),
-         when 2      => Tui.UTF8.Scalar_2 (B0, B1),
-         when 3      => Tui.UTF8.Scalar_3 (B0, B1, B2),
-         when others => Tui.UTF8.Scalar_4 (B0, B1, B2, B3));
+   renames Tui.UTF8.Value;
 
    function Decoded
      (Text : Tui.Text.Buffer; Pos, Col : Natural; Tab : Tab_Width; D : Unit)

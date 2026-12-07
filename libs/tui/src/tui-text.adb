@@ -9,18 +9,31 @@ is
    ---------------
 
    function To_Buffer (Item : String) return Buffer is
-      Result : Buffer (1 .. Item'Length) := (others => 0);
    begin
-      for I in Item'Range loop
-         Result (1 + (I - Item'First)) := Byte (Character'Pos (Item (I)));
+      return Result : Buffer (1 .. Item'Length) := (others => 0) do
+         for I in Item'Range loop
+            Result (1 + (I - Item'First)) := Byte (Character'Pos (Item (I)));
 
+            pragma
+              Loop_Invariant
+                (for all J in 1 .. 1 + (I - Item'First) =>
+                   Result (J)
+                   = Byte (Character'Pos (Item (Item'First + (J - 1)))));
+         end loop;
+      end return;
+   end To_Buffer;
+
+   procedure To_Buffer (Item : String; Result : out Buffer) is
+   begin
+      Result := (others => 0);
+      for I in Result'Range loop
+         Result (I) := Byte (Character'Pos (Item (Item'First + (I - 1))));
          pragma
            Loop_Invariant
-             (for all J in 1 .. 1 + (I - Item'First) =>
+             (for all J in 1 .. I =>
                 Result (J)
                 = Byte (Character'Pos (Item (Item'First + (J - 1)))));
       end loop;
-      return Result;
    end To_Buffer;
 
    ---------------
@@ -28,18 +41,19 @@ is
    ---------------
 
    function To_String (Item : Buffer) return String is
-      Result : String (1 .. Item'Length) := (others => ' ');
    begin
-      for I in Item'Range loop
-         Result (1 + (I - Item'First)) := Character'Val (Integer (Item (I)));
+      return Result : String (1 .. Item'Length) := (others => ' ') do
+         for I in Item'Range loop
+            Result (1 + (I - Item'First)) :=
+              Character'Val (Integer (Item (I)));
 
-         pragma
-           Loop_Invariant
-             (for all J in 1 .. 1 + (I - Item'First) =>
-                Result (J)
-                = Character'Val (Integer (Item (Item'First + (J - 1)))));
-      end loop;
-      return Result;
+            pragma
+              Loop_Invariant
+                (for all J in 1 .. 1 + (I - Item'First) =>
+                   Result (J)
+                   = Character'Val (Integer (Item (Item'First + (J - 1)))));
+         end loop;
+      end return;
    end To_String;
 
    ----------
@@ -234,7 +248,14 @@ is
       Seal (Idx, Buf);
    end Build;
 
-   procedure Index_All (D : in out Document) with Global => null is
+   procedure Index_All (D : in out Document)
+   with
+     Global => null,
+     Post   =>
+       D.Bytes = D.Bytes'Old
+       and then Correct (D.Idx, D.Bytes)
+       and then (if not Truncated (D.Idx) then Scanned_Bytes (D.Idx) = D.Size)
+   is
    begin
       Build (D.Idx, D.Bytes);
    end Index_All;

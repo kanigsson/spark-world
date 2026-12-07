@@ -104,6 +104,47 @@ is
        and then (if Sequence_Length'Result > 0
                  then Sequence_Length'Result <= Avail);
 
+   function Value
+     (B0, B1, B2, B3 : Tui.Byte; Avail : Positive) return Tui.Code_Point
+   is (case Sequence_Length (B0, B1, B2, B3, Avail) is
+         when 0      => Replacement,
+         when 1      => Natural (B0),
+         when 2      => Scalar_2 (B0, B1),
+         when 3      => Scalar_3 (B0, B1, B2),
+         when others => Scalar_4 (B0, B1, B2, B3));
+
+   function String_Byte (Text : String; N : Positive) return Tui.Byte
+   is (if N <= Text'Length then Tui.Byte (Character'Pos (Text (N))) else 0)
+   with Pre => Text'First = 1 and then Text'Last = Text'Length and then N <= 4;
+
+   function Normalized (G : Wide_Wide_Character) return Tui.Code_Point
+   is (if Wide_Wide_Character'Pos (G) > 16#10_FFFF#
+         or else Wide_Wide_Character'Pos (G) in 16#D800# .. 16#DFFF#
+       then Replacement
+       else Wide_Wide_Character'Pos (G));
+
+   --  Strict UTF-8 encoding, including rejection-by-replacement of surrogates.
+   function Encode (G : Wide_Wide_Character) return String
+   with
+     Post =>
+       Encode'Result'First = 1
+       and then Encode'Result'Last = Encode'Result'Length
+       and then Encode'Result'Length in 1 .. 4
+       and then Sequence_Length
+                  (String_Byte (Encode'Result, 1),
+                   String_Byte (Encode'Result, 2),
+                   String_Byte (Encode'Result, 3),
+                   String_Byte (Encode'Result, 4),
+                   Encode'Result'Length)
+                = Encode'Result'Length
+       and then Value
+                  (String_Byte (Encode'Result, 1),
+                   String_Byte (Encode'Result, 2),
+                   String_Byte (Encode'Result, 3),
+                   String_Byte (Encode'Result, 4),
+                   Encode'Result'Length)
+                = Normalized (G);
+
    --  Decode the one code point that starts at B0, given Avail (>= 1) bytes
    --  available from B0 onward and the next three bytes B1 .. B3 (or 0 where
    --  Avail says they are absent). On a well-formed sequence CP is its scalar

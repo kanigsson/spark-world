@@ -9,7 +9,7 @@ build:
 # ghost pixel models for every case is deliberately reserved for focused tests.
 test:
 	$(GPRBUILD) -p -P tests/tests.gpr -XMODE=release -j$(JOBS)
-	@for suite in width text surface input engine pager app_kit panes pager_layout; do tests/test_$$suite || exit $$?; done
+	@for suite in width text surface input engine pager app_kit panes pager_layout utf8; do tests/test_$$suite || exit $$?; done
 test-contracts:
 	$(GPRBUILD) -p -P tests/tests.gpr -XMODE=debug -j$(JOBS)
 	@for suite in width text surface input engine pager app_kit panes; do tests/test_$$suite || exit $$?; done

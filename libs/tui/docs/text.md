@@ -50,7 +50,11 @@ an optional nonempty final tail. The `Correct` predicate specifies each exact
 span, strips CR only before LF, and rules out gaps, overlaps and embedded LF
 bytes. If capacity is exhausted, `Truncated` is true and the retained prefix
 still satisfies the same specification. Otherwise every input byte is covered.
-`Line` proves its exact source slice, bounds and length.
+`Line` proves its exact source slice, bounds and length. `New_Document`
+returns the original bytes with a correct index. The `To_Buffer` procedure
+accepts caller-provided storage for large documents; it avoids an array-valued
+intermediate on a fixed process stack. Both conversion interfaces prove the
+same exact byte mapping.
 
 `Scan` and `Seal` retain their incremental API. Their functional guarantees are
 conditional on the old index describing the supplied buffer's prefix. `Scan`

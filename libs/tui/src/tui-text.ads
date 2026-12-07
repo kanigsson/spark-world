@@ -59,15 +59,30 @@ is
    with
      Pre  => Item'Length <= Max_Bytes,
      Post =>
-       To_Buffer'Result'Length = Item'Length
+       To_Buffer'Result'First = 1
+       and then To_Buffer'Result'Last = Item'Length
+       and then To_Buffer'Result'Length = Item'Length
        and then (for all I in 1 .. Item'Length =>
                    To_Buffer'Result (I)
                    = Byte (Character'Pos (Item (Item'First + (I - 1)))));
 
+   --  Caller-provided storage avoids an array-valued intermediate for large
+   --  documents. Same byte mapping as the convenience function.
+   procedure To_Buffer (Item : String; Result : out Buffer)
+   with
+     Pre  =>
+       Item'Length <= Max_Bytes
+       and then Result'First = 1
+       and then Result'Last = Item'Length,
+     Post =>
+       (for all I in Result'Range =>
+          Result (I) = Byte (Character'Pos (Item (Item'First + (I - 1)))));
+
    function To_String (Item : Buffer) return String
    with
      Post =>
-       To_String'Result'Length = Item'Length
+       To_String'Result'Last = Item'Length
+       and then To_String'Result'Length = Item'Length
        and then To_String'Result'First = 1
        and then (for all I in 1 .. Item'Length =>
                    To_String'Result (I)
@@ -249,7 +264,14 @@ is
    with
      Global => null,
      Pre    => Content'First = 1,
-     Post   => New_Document'Result /= null;
+     Post   =>
+       New_Document'Result /= null
+       and then New_Document'Result.Size = Content'Length
+       and then New_Document'Result.Bytes = Content
+       and then Correct (New_Document'Result.Idx, New_Document'Result.Bytes)
+       and then (if not Truncated (New_Document'Result.Idx)
+                 then
+                   Scanned_Bytes (New_Document'Result.Idx) = Content'Length);
 
    --  Reclaim a Document. No-op on null; leaves R null.
    procedure Free (R : in out Doc_Ref)

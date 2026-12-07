@@ -1,3 +1,5 @@
+with Tui.Width;
+
 --  Tui.Surface — an in-memory grid of styled character cells.
 --
 --  This is the ecosystem's central data type: the lingua franca between
@@ -59,10 +61,9 @@ is
 
    Plain : constant Style := (others => False);
 
-   --  One display column. Wide (e.g. CJK) glyphs and grapheme clusters are a
-   --  later concern owned by a separate width crate; when that lands, a wide
-   --  glyph will occupy a head cell plus a continuation cell. For now a Cell
-   --  is exactly one column holding one code point.
+   --  One display column. The pager represents a wide glyph by a head cell
+   --  followed by a blank continuation cell; the terminal driver consumes the
+   --  pair together. Combining marks follow the pager layout policy.
    type Cell is record
       Glyph      : Wide_Wide_Character := ' ';
       Foreground : Color := Default_Color;
@@ -124,6 +125,14 @@ is
          (for all C in Col_Index range 1 .. S.Cols =>
             not Get (S, R, C).Attributes.Inverse))
    with Ghost;
+
+   function Is_Wide_Glyph (Glyph : Wide_Wide_Character) return Boolean
+   is (Wide_Wide_Character'Pos (Glyph) <= Tui.Code_Point'Last
+       and then Tui.Width.Char_Width (Wide_Wide_Character'Pos (Glyph)) = 2);
+   function Has_Wide (S : Surface) return Boolean
+   is (for some R in Row_Index range 1 .. S.Rows =>
+         (for some C in Col_Index range 1 .. S.Cols =>
+            Is_Wide_Glyph (Get (S, R, C).Glyph)));
 
    procedure Clear (S : out Surface; To : Cell := Blank_Cell)
    with

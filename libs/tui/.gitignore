@@ -27,3 +27,5 @@ lib/
 *.ali
 
 tests/test_pager_layout
+
+tests/test_utf8
