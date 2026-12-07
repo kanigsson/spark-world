@@ -226,8 +226,7 @@ begin
             & To_String (Paths (2))
             & " differ");
       else
-         Diff_Text.Intern (Old, Symbols, A);
-         Diff_Text.Intern (Target, Symbols, B);
+         Diff_Text.Intern_Pair (Old, Target, Symbols, A, B);
          Budget := Natural'Min (Budget, A'Length + B'Length);
          S := new Script (1 .. A'Length + B'Length);
          case Selected is

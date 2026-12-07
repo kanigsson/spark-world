@@ -1,4 +1,6 @@
+with Ada.Unchecked_Deallocation;
 with Text_Lines;
+with Line_Interning;
 with Unified_Rows;
 with Unified_Syntax;
 
@@ -6,29 +8,43 @@ package body Diff_Text is
    use Ada.Strings.Unbounded;
    use Spark_Diffs;
 
-   procedure Intern
-     (Text : String; Symbols : in out Dictionary; Result : out Sequence_Access)
+   procedure Intern_Pair
+     (Old, New_Text : String;
+      Symbols       : out Dictionary;
+      A, B          : out Sequence_Access)
    is
-      Before : Natural := 0;
+      type Ends_Access is access Text_Lines.Boundaries;
+      procedure Free_Ends is new
+        Ada.Unchecked_Deallocation (Text_Lines.Boundaries, Ends_Access);
+      procedure Free_Names is new
+        Ada.Unchecked_Deallocation (Sequence, Sequence_Access);
+      EA    : Ends_Access :=
+        new Text_Lines.Boundaries (0 .. Text_Lines.Line_Count (Old));
+      EB    : Ends_Access :=
+        new Text_Lines.Boundaries (0 .. Text_Lines.Line_Count (New_Text));
+      Names : Sequence_Access := new Sequence (1 .. EA'Last + EB'Last);
    begin
-      Result := new Sequence (1 .. Text_Lines.Line_Count (Text));
-      for I in Result'Range loop
-         declare
-            Last     : constant Positive := Text_Lines.Next_End (Text, Before);
-            Key      : String renames Text (Before + 1 .. Last);
-            Position : constant Id_Maps.Cursor := Symbols.Ids.Find (Key);
-         begin
-            if Id_Maps.Has_Element (Position) then
-               Result (I) := Id_Maps.Element (Position);
-            else
-               Symbols.Values.Append (To_Unbounded_String (Key));
-               Result (I) := Symbols.Values.Last_Index;
-               Symbols.Ids.Insert (Key, Result (I));
-            end if;
-            Before := Last;
-         end;
+      Text_Lines.Split (Old, EA.all);
+      Text_Lines.Split (New_Text, EB.all);
+      Line_Interning.Intern (Old, New_Text, EA.all, EB.all, Names.all);
+      A := new Sequence'(Names (1 .. EA'Last));
+      B := new Sequence (1 .. EB'Last);
+      for I in B'Range loop
+         B (I) := Names (EA'Last + I);
       end loop;
-   end Intern;
+      Symbols.Values.Clear;
+      for I in 1 .. EA'Last loop
+         Symbols.Values.Append
+           (To_Unbounded_String (Old (EA (I - 1) + 1 .. EA (I))));
+      end loop;
+      for I in 1 .. EB'Last loop
+         Symbols.Values.Append
+           (To_Unbounded_String (New_Text (EB (I - 1) + 1 .. EB (I))));
+      end loop;
+      Free_Ends (EA);
+      Free_Ends (EB);
+      Free_Names (Names);
+   end Intern_Pair;
 
    function Proposal
      (S                    : Script;

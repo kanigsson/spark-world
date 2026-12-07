@@ -47,8 +47,12 @@ and permits ties when repeated lines admit several longest alignments.
 
 ## Where SPARK stops
 
-File I/O, option handling, line interning and proposing compact hunks live in
-`cli/`. The final renderer in `src/` checks every proposal against both file
+`Text_Lines` splits byte lines, and `Line_Interning` proves that names are equal
+if and only if the full line bytes are equal, including their terminators.
+Its representative is the first occurrence across old then new lines. Hash
+collisions are covered by the proof and forced by `test_interning`.
+
+File I/O, option handling, allocation and proposing compact hunks live in `cli/`. The final renderer in `src/` checks every proposal against both file
 buffers. Keep the independent grammar in `Unified_Rules` and the actual calls
 to `Render` and `Apply` in `Lemma_Roundtrip`. An invalid layout exercises
 the proved whole-file replacement. Test that path by feeding the renderer a

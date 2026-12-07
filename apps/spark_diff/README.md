@@ -217,9 +217,13 @@ The engine is a natural-number instance of the
 [generic sequence diff library](../../experiments/sequence_diff/).
 Import `spark_diff.gpr` and `with Spark_Diffs`. A sequence contains natural-number
 symbols: assign equal IDs **if and only if the underlying elements are equal**.
-The same API can compare interned lines, tokens, or byte values. The CLI interns
-complete line bytes in a dictionary, checking string equality even when hashes
-collide. The dictionary is ordinary Ada and outside the proof boundary.
+The same API can compare interned lines, tokens, or byte values.
+`Line_Interning.Intern` classifies complete lines across both inputs. Its
+functional postcondition proves ID equality if and only if the complete byte
+slices are equal, including LF, CRLF and missing final terminators. Hashes only
+select a bucket; all collisions are resolved by byte comparisons. Names identify
+the first occurrence in old-then-new order. The CLI allocates the arrays and
+copies the proved names; allocation and OS I/O remain outside the proof.
 
 ```ada
 A : constant Sequence := [10, 20, 30];
