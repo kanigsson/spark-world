@@ -10,16 +10,16 @@ library project Tui_Term is
    for Library_Name use "tui_term";
    for Library_Kind use "static";
    for Source_Dirs use ("src");
-   for Object_Dir use "obj";
-   for Library_Dir use "lib";
+   for Object_Dir use "obj/" & Tui.Mode;
+   for Library_Dir use "lib/" & Tui.Mode;
 
    package Compiler is
       case Tui.Mode is
          when "debug" =>
             for Default_Switches ("Ada") use
-              ("-gnat2012", "-gnatwa", "-gnata", "-g", "-O0");
+              ("-gnat2022", "-gnatwa", "-gnata", "-g", "-O0");
          when "release" =>
-            for Default_Switches ("Ada") use ("-gnat2012", "-gnatwa", "-O2");
+            for Default_Switches ("Ada") use ("-gnat2022", "-gnatwa", "-O2");
       end case;
    end Compiler;
 

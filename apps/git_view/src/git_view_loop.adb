@@ -74,7 +74,7 @@ is
                      Git_View_Explorer.Paint (Current);
                      Tui.Surface.Diff.Compute
                        (Previous, Current, Changes, Count);
-                     Tui.Term.Output.Apply (Changes, Count);
+                     Tui.Term.Output.Apply (Changes, Count, Current);
                      Previous := Current;
                   end if;
                end loop;

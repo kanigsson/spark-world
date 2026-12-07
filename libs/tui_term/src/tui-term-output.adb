@@ -1,5 +1,6 @@
 with Tui.Term.Sys;
 with Tui.Width;
+with Tui.UTF8;
 
 package body Tui.Term.Output
   with SPARK_Mode => On, Refined_State => (Color_Config => Depth)
@@ -88,37 +89,7 @@ is
    --  reaches further) becomes the replacement character rather than bytes
    --  no terminal accepts.
    function Utf8 (G : Wide_Wide_Character) return String
-   with Post => Utf8'Result'First = 1 and then Utf8'Result'Length in 1 .. 4;
-
-   function Utf8 (G : Wide_Wide_Character) return String is
-      Replacement : constant := 16#FFFD#;
-
-      function B (V : Natural) return Character
-      is (Character'Val (V))
-      with Pre => V <= 255;
-
-      P : constant Natural :=
-        (if Wide_Wide_Character'Pos (G) <= 16#10_FFFF#
-         then Wide_Wide_Character'Pos (G)
-         else Replacement);
-   begin
-      if P < 16#80# then
-         return (1 => B (P));
-      elsif P < 16#800# then
-         return (B (16#C0# + P / 2**6), B (16#80# + P mod 2**6));
-      elsif P < 16#1_0000# then
-         return
-           (B (16#E0# + P / 2**12),
-            B (16#80# + (P / 2**6) mod 2**6),
-            B (16#80# + P mod 2**6));
-      else
-         return
-           (B (16#F0# + P / 2**18),
-            B (16#80# + (P / 2**12) mod 2**6),
-            B (16#80# + (P / 2**6) mod 2**6),
-            B (16#80# + P mod 2**6));
-      end if;
-   end Utf8;
+   renames Tui.UTF8.Encode;
 
    ---------------------------------------------------------------------------
    --  The staging buffer: frame assembly in fixed memory
@@ -218,9 +189,9 @@ is
    end Pal_To_RGB;
 
    function Dist (A, B : RGB_Triple) return Natural is
-      DR : constant Integer := Integer (A.R) - Integer (B.R);
-      DG : constant Integer := Integer (A.G) - Integer (B.G);
-      DB : constant Integer := Integer (A.B) - Integer (B.B);
+      DR : constant Natural := abs (Integer (A.R) - Integer (B.R));
+      DG : constant Natural := abs (Integer (A.G) - Integer (B.G));
+      DB : constant Natural := abs (Integer (A.B) - Integer (B.B));
    begin
       return DR * DR + DG * DG + DB * DB;
    end Dist;
@@ -461,26 +432,48 @@ is
 
    procedure Blit (S : Tui.Surface.Surface) is
       use Tui.Surface;
-      B        : Stage;
-      Here     : SGR_Params;
-      Last_SGR : SGR_Params;
-      First    : Boolean := True;
+      B                : Stage;
+      Here             : SGR_Params;
+      Last_SGR         : SGR_Params;
+      First            : Boolean := True;
+      Skip, Reposition : Boolean;
    begin
       Begin_Sync (B);
       for R in Row_Index range 1 .. S.Rows loop
          Emit (B, Move_Str (Positive (R), 1));
+         Skip := False;
+         Reposition := False;
          for C in Col_Index range 1 .. S.Cols loop
-            declare
-               Cell_Here : constant Cell := Get (S, R, C);
-            begin
-               Cell_SGR (Cell_Here, Here);
-               if First or else not Same (Here, Last_SGR) then
-                  Emit_SGR (B, Here);
-                  Last_SGR := Here;
-                  First := False;
+            if Skip then
+               Skip := False;
+            else
+               if Reposition then
+                  Emit (B, Move_Str (Positive (R), Positive (C)));
                end if;
-               Emit (B, Utf8 (Cell_Here.Glyph));
-            end;
+               declare
+                  Cell_Here : constant Cell := Get (S, R, C);
+               begin
+                  Cell_SGR (Cell_Here, Here);
+                  if First or else not Same (Here, Last_SGR) then
+                     Emit_SGR (B, Here);
+                     Last_SGR := Here;
+                     First := False;
+                  end if;
+                  if Is_Wide_Glyph (Cell_Here.Glyph) and then C = S.Cols then
+                     Emit
+                       (B,
+                        Utf8 (Wide_Wide_Character'Val (Tui.UTF8.Replacement)));
+                  else
+                     Emit (B, Utf8 (Cell_Here.Glyph));
+                  end if;
+                  Skip :=
+                    Is_Wide_Glyph (Cell_Here.Glyph)
+                    and then C < S.Cols
+                    and then Get (S, R, C + 1).Glyph = ' ';
+                  Reposition :=
+                    Is_Wide_Glyph (Cell_Here.Glyph) and then not Skip;
+               end;
+            end if;
          end loop;
       end loop;
       Emit (B, ESC & "[0m");
@@ -552,6 +545,21 @@ is
       Emit (B, ESC & "[0m");
       End_Sync (B);
       Flush (B);
+   end Apply;
+
+   procedure Apply
+     (Changes : Tui.Surface.Diff.Change_Array;
+      Count   : Natural;
+      After   : Tui.Surface.Surface) is
+   begin
+      if Count = 0 then
+         return;
+      end if;
+      if Tui.Surface.Has_Wide (After) then
+         Blit (After);
+      else
+         Apply (Changes, Count);
+      end if;
    end Apply;
 
 end Tui.Term.Output;

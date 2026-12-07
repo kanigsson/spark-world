@@ -6,18 +6,17 @@ proved `Tui.Input` decoder, resize and quit signals, and an optional event
 loop. Six child packages under `Tui.Term`, plus `Tui.Term.Sys` for the raw
 bindings.
 
-## SPARK_Mode is Off here, deliberately
+## Proof boundary
 
-This is the only project in the repository that is `SPARK_Mode => Off` on
-purpose, and the reason is containment, not difficulty: it owns the syscalls,
-the controlled types and the interrupt handlers, so that everything above it
-can be proved and can truthfully say it performs no I/O. There are no proofs
-here and none are wanted.
-
-The corollary binds in both directions. **Nothing that could live in `tui`
-belongs here.** The clipboard is the worked example: the OSC 52 encoding is
-pure and lives in `Tui.Panes.Clip`, and only the write is here. When adding a
-feature, split it the same way and leave the computable half above.
+Session setup, signals, callbacks and OS bindings are deliberately outside
+SPARK. `Tui.Term.Output` is SPARK and proves safety, buffer bounds and termination
+against the syscall shim. `make prove` checks that unit with the pinned prover;
+this is not a functional theorem about terminal behavior or successful writes.
+`make test` checks exact emitted bytes without a terminal. Pure reusable
+algorithms belong above this boundary in `tui`. UTF-8 encoding is shared with
+`Tui.UTF8` and has its own full functional contract. Use the after-image
+`Output.Apply` overload for wide frames; it prevents continuation writes from
+erasing unchanged heads.
 
 ## Guaranteed restore is the load-bearing property
 
@@ -46,11 +45,13 @@ there. `demo/` is throwaway and nothing depends on it.
 ## Assumptions that are not portability bugs
 
 Hardcoded ANSI/xterm sequences and no terminfo; Linux/x86-64 `termios` and
-`ioctl` constants written out literally (`TCSAFLUSH`, `TIOCGWINSZ`); a wide
-glyph emitted as one cell; one process, one terminal, with the read-side byte
+`ioctl` constants written out literally (`TCSAFLUSH`, `TIOCGWINSZ`); the documented wide-head/continuation projection; one process, one terminal, with the read-side byte
 buffer process-wide and not task-safe because a single host loop owns the read.
 All are recorded in the README as v1 assumptions and are revisitable — but they
 are decisions, so change them deliberately rather than as a fix.
+
+Build artifacts are separated by `Tui.Mode`, matching tui. Preserve that
+separation so a release client cannot reuse the assertion-enabled debug archive.
 
 ## Dependencies and clients
 

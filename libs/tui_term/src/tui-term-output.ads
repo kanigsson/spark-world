@@ -26,12 +26,11 @@
 --  terminal that understands it presents the frame in one go instead of as it
 --  arrives. That is what keeps a large repaint from being seen half drawn.
 --
---  v1 limitation (documented, shared with the rest of the stack): a wide (CJK)
---  glyph is emitted as a single cell. Surfaces currently store one code point
---  per cell, so column drift from a double-width glyph is possible within a row;
---  Blit re-homes the cursor every row, and Apply only carries the cursor across
---  a glyph one column wide, positioning the next change outright otherwise,
---  which bounds the effect. Full wide-glyph cells are future work.
+--  A wide head consumes its following blank continuation cell. A head at
+--  the right edge becomes U+FFFD to prevent autowrap. Use Apply's after-image
+--  overload for wide surfaces: it repaints the coherent frame, including an
+--  unchanged head whose continuation changed. The change-list-only overload
+--  retains the narrow-cell fast path.
 
 with Tui.Surface;
 with Tui.Surface.Diff;
@@ -103,6 +102,14 @@ is
    --  stale previous frame being on screen contiguously. Leaves the SGR
    --  state reset. Emits nothing at all for an empty change set.
    procedure Apply (Changes : Tui.Surface.Diff.Change_Array; Count : Natural)
+   with Global => (Input => Color_Config), Pre => Count <= Changes'Length;
+   --  Use this overload when a complete after-image is available. Frames
+   --  containing wide glyphs repaint together, so continuation cells cannot
+   --  erase a head that was unchanged and absent from the change list.
+   procedure Apply
+     (Changes : Tui.Surface.Diff.Change_Array;
+      Count   : Natural;
+      After   : Tui.Surface.Surface)
    with Global => (Input => Color_Config), Pre => Count <= Changes'Length;
 
 end Tui.Term.Output;

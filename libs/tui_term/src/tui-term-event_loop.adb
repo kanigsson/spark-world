@@ -82,7 +82,7 @@ package body Tui.Term.Event_Loop is
                            Clear (Cur);          --  blank, then repaint
                            Paint (Cur);
                            Tui.Surface.Diff.Compute (Prev, Cur, Buf, Cnt);
-                           Tui.Term.Output.Apply (Buf, Cnt);
+                           Tui.Term.Output.Apply (Buf, Cnt, Cur);
                            Prev := Cur;
                         end if;
 

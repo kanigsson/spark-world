@@ -6,6 +6,7 @@ the OS. It puts the terminal into raw / alternate-screen mode, turns a
 `Tui.Input` decoder, and notices resizes — and it **always** hands the terminal
 back, even on an exception or an external `kill`.
 
+Session and OS work stay here; the output encoder has a SPARK safety proof.
 Everything above it stays pure: the pager engine fills a surface, this crate is
 where "rendering is data" finally becomes an effect. `SPARK_Mode` is **Off**
 here — this is the deliberate, isolated home of the syscalls, controlled types,
@@ -77,10 +78,11 @@ design called `Tui.Term.Out` / `.In` / `.Loop` are spelled
 
 - Hardcoded ANSI/xterm sequences; **no terminfo**, by design. Linux/
   x86-64 `termios`/`ioctl` constants are hardcoded (`TCSAFLUSH`, `TIOCGWINSZ`).
-- A wide (CJK) glyph is emitted as a single cell — surfaces currently store one
-  code point per cell. `Blit` re-homes the cursor every row and `Apply`
-  positions every change absolutely, which bounds any column drift. Full
-  wide-glyph cells are future work shared with the rest of the stack.
+- Wide heads with a following blank continuation are emitted once. The
+  after-image overload of `Apply` repaints wide frames together, so a changed
+  continuation cannot erase an unchanged head. A wide head clipped at the last
+  terminal column becomes U+FFFD. Use the after-image overload from hosts that
+  can display wide text; the change-list-only overload is the narrow-cell path.
 - One process, one terminal: the read-side byte buffer in `Tui.Term.Input` is
   process-wide and not task-safe by design (a single host loop owns the read).
 

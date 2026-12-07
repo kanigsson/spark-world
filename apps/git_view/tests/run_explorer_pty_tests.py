@@ -11,6 +11,9 @@ import subprocess
 import tempfile
 import termios
 import time
+import sys
+sys.path.insert(0, str(Path(__file__).resolve().parents[3] / "tools"))
+from terminal_screen import Screen as Terminal_Screen
 
 GV = Path(__file__).resolve().parents[1] / "git_view"
 ENV = dict(os.environ, GIT_AUTHOR_NAME="test", GIT_AUTHOR_EMAIL="test@example.org",
@@ -68,72 +71,7 @@ class Session:
         assert self.proc.returncode == 0
 
 
-class Screen:
-    """Just enough terminal to see what the incremental repaint left behind.
-
-    The viewer paints by sending only the cells that changed since the last
-    frame, so a frame that goes missing shows up here and nowhere else: a
-    full repaint (which is what Session.frame does, by resizing) would hide
-    it. Cursor moves, SGR and erase are all these frames use.
-    """
-
-    def __init__(self, rows, cols):
-        self.rows, self.cols = rows, cols
-        self.glyph = [[" "] * cols for _ in range(rows)]
-        self.inverse = [[False] * cols for _ in range(rows)]
-        self.row = self.col = 0
-        self.inv = False
-
-    def feed(self, data):
-        i = 0
-        while i < len(data):
-            byte = data[i]
-            if byte == 0x1B:
-                match = re.match(rb"\x1b\[([0-9;?]*)([@-~])", data[i:])
-                if match:
-                    self.control(match.group(1).decode(), match.group(2).decode())
-                    i += match.end()
-                    continue
-                i += 1
-                continue
-            if byte == 0x0D:
-                self.col = 0
-                i += 1
-                continue
-            if byte == 0x0A:
-                self.row = min(self.row + 1, self.rows - 1)
-                i += 1
-                continue
-            width = 1 if byte < 0x80 else 2 if byte < 0xE0 else 3 if byte < 0xF0 else 4
-            try:
-                glyph = data[i:i + width].decode()
-            except UnicodeDecodeError:
-                glyph = "?"
-            if self.row < self.rows and self.col < self.cols:
-                self.glyph[self.row][self.col] = glyph
-                self.inverse[self.row][self.col] = self.inv
-            self.col = min(self.col + 1, self.cols - 1)
-            i += width
-
-    def control(self, params, final):
-        if "?" in params:
-            return
-        values = [int(p) if p else 0 for p in params.split(";")] if params else [0]
-        if final in "Hf":
-            self.row = max(0, min((values[0] or 1) - 1, self.rows - 1))
-            second = values[1] if len(values) > 1 else 1
-            self.col = max(0, min((second or 1) - 1, self.cols - 1))
-        elif final == "m":
-            for value in values:
-                if value in (0, 27):
-                    self.inv = False
-                elif value == 7:
-                    self.inv = True
-        elif final == "J" and values[0] == 2:
-            self.glyph = [[" "] * self.cols for _ in range(self.rows)]
-            self.inverse = [[False] * self.cols for _ in range(self.rows)]
-            self.row = self.col = 0
-
+class Screen(Terminal_Screen):
     def separators(self):
         return [c for c in range(self.cols) if self.glyph[0][c] in ("\u258c", "\u2590")]
 

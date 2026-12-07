@@ -8,6 +8,6 @@ project Tests is
    for Main use ("test_output.adb");
 
    package Compiler is
-      for Default_Switches ("Ada") use ("-gnat2012", "-gnata", "-g", "-O0");
+      for Default_Switches ("Ada") use ("-gnat2022", "-gnata", "-g", "-O0");
    end Compiler;
 end Tests;

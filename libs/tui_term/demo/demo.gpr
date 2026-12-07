@@ -7,6 +7,6 @@ project Demo is
    for Main use ("main.adb");
 
    package Compiler is
-      for Default_Switches ("Ada") use ("-gnat2012", "-g", "-O0");
+      for Default_Switches ("Ada") use ("-gnat2022", "-g", "-O0");
    end Compiler;
 end Demo;

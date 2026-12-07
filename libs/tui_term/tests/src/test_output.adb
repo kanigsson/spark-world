@@ -182,5 +182,66 @@ begin
       end;
    end;
 
+   --  Continuation cells must not erase a wide head, including when a
+   --  change list contains only the tail and the head is unchanged.
+   declare
+      S       : Surface := Blank (1, 4);
+      Wide    : constant String :=
+        Character'Val (16#E4#)
+        & Character'Val (16#B8#)
+        & Character'Val (16#80#);
+      Changes : Tui.Surface.Diff.Change_Array (1 .. 1);
+   begin
+      Set
+        (S, 1, 1, (Glyph => Wide_Wide_Character'Val (16#4E00#), others => <>));
+      Set (S, 1, 3, (Glyph => 'x', others => <>));
+      Changes (1) := (Row => 1, Column => 2, Value => Blank_Cell);
+      Begin_Capture;
+      Blit (S);
+      declare
+         Got : constant String := End_Capture;
+      begin
+         Check
+           (Contains (Got, Wide & "x"), "Blit skips wide continuation blanks");
+      end;
+      Begin_Capture;
+      Apply (Changes, 1, S);
+      declare
+         Got : constant String := End_Capture;
+      begin
+         Check
+           (Contains (Got, Wide & "x"),
+            "after-image Apply preserves unchanged wide heads");
+      end;
+      Begin_Capture;
+      Apply (Changes, 0, S);
+      declare
+         Got : constant String := End_Capture;
+      begin
+         Check (Got = "", "empty changes remain silent");
+      end;
+   end;
+   declare
+      Replacement : constant String :=
+        Character'Val (16#EF#)
+        & Character'Val (16#BF#)
+        & Character'Val (16#BD#);
+   begin
+      Check
+        (Contains
+           (Blit_One
+              ((Glyph => Wide_Wide_Character'Val (16#D800#), others => <>),
+               Truecolor),
+            Replacement),
+         "surrogate is replaced by strict UTF-8 encoder");
+      Check
+        (Contains
+           (Blit_One
+              ((Glyph => Wide_Wide_Character'Val (16#4E00#), others => <>),
+               Truecolor),
+            Replacement),
+         "wide glyph clipped at right edge is visibly replaced");
+   end;
+
    Report;
 end Test_Output;
