@@ -1,4 +1,5 @@
 with Interfaces;
+with Ada.Unchecked_Deallocation;
 
 package body Line_Interning
   with SPARK_Mode
@@ -147,8 +148,11 @@ is
       N        : constant Natural := A'Last + B'Last;
       Capacity : constant Positive :=
         Natural'Max (1, Natural'Min (N, Bucket_Limit));
-      Heads    : Sequence (1 .. Capacity) := [others => 0];
-      Previous : Sequence (Names'Range) := [others => 0];
+      type Sequence_Ref is access Sequence;
+      procedure Free is new
+        Ada.Unchecked_Deallocation (Sequence, Sequence_Ref);
+      Heads    : Sequence_Ref := new Sequence'(1 .. Capacity => 0);
+      Previous : Sequence_Ref := new Sequence'(Names'Range => 0);
       function Text (I : Positive) return String
       is (Key (Old, New_Text, A, B, I))
       with
@@ -358,5 +362,7 @@ is
       end loop;
       Export_Canonical;
       Prove_Equivalent (Old, New_Text, A, B, Id);
+      Free (Previous);
+      Free (Heads);
    end Intern;
 end Line_Interning;

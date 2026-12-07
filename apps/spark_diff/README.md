@@ -320,3 +320,10 @@ Interoperability tests apply generated diffs with
 The applicator suite also consumes GNU `diff` output and hand-authored malformed patches. Core tests
 exhaust short sequences and all relevant budgets, compare against an independent
 minimum-edit oracle, replay scripts independently, and reject malformed scripts.
+
+`Text_Diffs.Compare` composes byte splitting, collision-safe interning and the
+readable diff engine. Its contract connects the selected histogram policy to
+an ordered path through the original byte strings: every keep compares equal
+complete byte lines, and the path consumes both files. Caller-owned arrays
+make storage limits explicit; the interner owns and releases its scratch
+arrays on the heap. This theorem does not assert global shortestness.

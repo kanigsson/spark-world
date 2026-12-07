@@ -63,8 +63,9 @@ to `Render` and `Apply` in `Lemma_Roundtrip`. An invalid layout exercises
 the proved whole-file replacement. Test that path by feeding the renderer a
 malformed patch or a valid patch for the wrong target.
 
-The library performs no I/O and uses no access types. The CLI heap-allocates
-its line and script buffers and the default engine's bounded search workspace.
+The library performs no I/O. Line interning owns and frees its SPARK scratch
+arrays on the heap so its line count does not consume the process stack.
+The CLI heap-allocates its line and script buffers and the default engine's bounded search workspace.
 Exact Myers also uses local arrays for its rolling search and traceback.
 
 Directory application plans every file with the same strict applicator before
