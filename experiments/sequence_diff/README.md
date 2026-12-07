@@ -25,7 +25,7 @@ D.Shortest.Myers (A, B, S, Last);
 | `Shortest.Myers` | A replayable script with the minimum number of insertions and deletions. |
 | `LCS.Hirschberg` | Increasing pairs of equal elements, as long as any common subsequence. |
 | `Readable.Diff`, `Anchors.Patience` | A replayable script retaining a longest ordered chain of mutually unique anchors in each untrimmed region. |
-| `Readable.Diff`, `Anchors.Histogram` | A replayable script anchored on a longest matching run through the selected rare element. |
+| `Readable.Diff`, `Anchors.Histogram` | A replayable script anchored on a longest matching run through any minimum-frequency seed in each untrimmed region. |
 | `Bit_Vectors.Compile`, `Distance` | A reusable multiword pattern and its exact unit-cost Levenshtein distance to each target. |
 | `Distances.Ukkonen` | The exact Levenshtein distance through the given limit, or `Limit + 1` above it. |
 | `Alignments.Align`, `Needleman_Wunsch` | A maximum-scoring global path between the full input endpoints. |
@@ -67,12 +67,13 @@ storage, especially on dissimilar inputs.
   common suffix, then recurse between anchors. Patience classifies equal elements,
   finds pairs unique on both sides, and selects a longest increasing chain with
   binary searches. Its pile numbers bound the length of every competing chain.
-  Histogram selects the earliest target position with the lowest positive
-  source frequency, up to 64. It chooses a longest contiguous match through
-  that target position across all matching source positions. On equal spans
-  it prefers the last source occurrence if that occurrence attains the
-  maximum, otherwise the first maximum. Anchorless gaps use an optimal script
-  with a 64-edit Myers search budget and linear-space fallback. Both modes
+  Histogram considers every matching seed pair at the lowest positive source
+  frequency, up to 64. It chooses a longest contiguous match through those
+  seeds. On equal spans it prefers the earliest target seed. For that seed,
+  the last source occurrence wins if it attains the maximum length. Otherwise,
+  the first maximum wins. It reuses the last matching run on each
+  alignment diagonal when a seed falls inside it. Anchorless gaps use an optimal
+  script with a 64-edit Myers search budget and linear-space fallback. Both modes
   expose their keeps through `Readable.Match` and `Chosen_Matches`. Exact
   hunk placement can differ from Git. [Git Patience](https://github.com/git/git/blob/master/xdiff/xpatience.c) · [Git Histogram](https://github.com/git/git/blob/master/xdiff/xhistogram.c)
 * **Myers bit vectors** propagate horizontal score differences across 64-bit

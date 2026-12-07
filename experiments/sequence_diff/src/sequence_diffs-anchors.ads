@@ -49,11 +49,7 @@ package Sequence_Diffs.Anchors with SPARK_Mode, Pure is
                    (if Frequency (Text, 0, N, Text (J)) > 0
                     then
                       Frequency (Text, 0, N, Text (Y))
-                      <= Frequency (Text, 0, N, Text (J))
-                      and then (if J < Y
-                                then
-                                  Frequency (Text, 0, N, Text (Y))
-                                  < Frequency (Text, 0, N, Text (J))))))
+                      <= Frequency (Text, 0, N, Text (J)))))
    with Ghost, Pre => Fits (Text, N);
 
    function Span_Length
@@ -75,12 +71,14 @@ package Sequence_Diffs.Anchors with SPARK_Mode, Pure is
        else
          (for some K in List'Range =>
             List (K).Y <= Text'Length - N
-            and then Rare (Text, N, N + List (K).Y)
-            and then (for all I in 1 .. N =>
-                        (if Text (I) = Text (N + List (K).Y)
-                         then
-                           Span_Length (Text, N, I, N + List (K).Y)
-                           <= List'Length))))
+            and then Rare (Text, N, N + List (K).Y))
+         and then (for all J in N + 1 .. Text'Last =>
+                     (if Rare (Text, N, J)
+                      then
+                        (for all I in 1 .. N =>
+                           (if Text (I) = Text (J)
+                            then
+                              Span_Length (Text, N, I, J) <= List'Length)))))
    with Ghost, Pre => Fits (Text, N);
 
    function Patience_Length (Text : Sequence; N : Count) return Natural

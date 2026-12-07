@@ -40,16 +40,23 @@ def anchors(a, b, method):
     candidates = [(counts[c], j) for j, c in enumerate(b) if 0 < counts[c] <= 64]
     if not candidates:
         return []
-    _, j = min(candidates)
-    def run(i):
+    rarity = min(count for count, _ in candidates)
+
+    def run(i, j):
         x, y, n = i, j, 1
         while x and y and a[x-1] == b[y-1]:
             x, y, n = x-1, y-1, n+1
         while x+n < len(a) and y+n < len(b) and a[x+n] == b[y+n]:
             n += 1
         return [(x+k, y+k) for k in range(n)]
-    starts = [i for i, c in enumerate(a) if c == b[j]]
-    return max((run(i) for i in [starts[-1], *starts]), key=len)
+    def runs():
+        for count, j in candidates:
+            if count == rarity:
+                starts = [i for i, c in enumerate(a) if c == b[j]]
+                for i in [starts[-1], *starts[:-1]]:
+                    yield run(i, j)
+
+    return max(runs(), key=len)
 
 
 def verify(a, b, pairs, method):
@@ -97,6 +104,11 @@ def main():
                 ("abbbbc", "dbbbbe"), ("abCddEfg", "zbCxxEfy"),
                 ("aabaaz", "cabaae")]
     cases = fixtures + [("axxxb", "bxxxa"), ("q"+"x"*65+"p", "r"+"x"*65+"s")]
+    # An early rare seed can lose to a longer run. Separate runs can also
+    # share a diagonal, with the later run extending farther.
+    cases.extend([("abcde", "eabcd"), ("abXcdeY", "ZabWcde")])
+    # The last source occurrence can lose to a run found at two earlier ones.
+    cases.append(("baXbaYbqaR", "ZbaW"))
     # Exercise both sides of the histogram occurrence cap and a gap whose
     # insertion/deletion distance exceeds the short Myers traceback budget.
     cases.extend([("p"+"x"*64+"q", "s"+"x"*64+"r"), ("a"*70+"b"*70, "b"*70+"a"*70)])

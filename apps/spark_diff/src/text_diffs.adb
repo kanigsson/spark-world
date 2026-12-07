@@ -1,3 +1,5 @@
+with Line_Shortest_Scripts;
+
 package body Text_Diffs
   with SPARK_Mode
 is
@@ -61,8 +63,7 @@ is
       Names, Old_IDs, New_IDs : out Sequence;
       S                       : out Script;
       Last                    : out Natural;
-      Method                  : Line_Readable_Diffs.Anchors.Style :=
-        Line_Readable_Diffs.Anchors.Histogram)
+      Method                  : Algorithm := Histogram)
    is
       pragma
         Annotate (GNATprove, Hide_Info, "Expression_Function_Body", Frames);
@@ -130,7 +131,19 @@ is
            Loop_Invariant
              (for all K in 1 .. I => New_IDs (K) = Names (A'Last + K));
       end loop;
-      Line_Readable_Diffs.Readable.Diff (Old_IDs, New_IDs, Method, S, Last);
+      if Method = Myers then
+         --  Match spark-diff's default trace depth for shortest scripts.
+         Line_Shortest_Scripts.Optimal_Script (Old_IDs, New_IDs, 256, S, Last);
+      else
+         Line_Readable_Diffs.Readable.Diff
+           (Old_IDs,
+            New_IDs,
+            (if Method = Patience
+             then Line_Readable_Diffs.Anchors.Patience
+             else Line_Readable_Diffs.Anchors.Histogram),
+            S,
+            Last);
+      end if;
       Prove_Bytes;
    end Compare;
 end Text_Diffs;

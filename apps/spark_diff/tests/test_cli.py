@@ -76,7 +76,7 @@ with tempfile.TemporaryDirectory(prefix='spark-diff-test-') as tmp:
     b = b'a\nc\na\nb\nb\nc\n'
     for flag, body in [
         ('--patience', b'+a\n c\n-c\n a\n b\n-c\n+b\n c\n'),
-        ('--histogram', b'-c\n-c\n a\n-b\n c\n+a\n+b\n+b\n c\n'),
+        ('--histogram', b'-c\n+a\n c\n a\n b\n-c\n+b\n c\n'),
     ]:
         p = compare(a, b, [flag])
         check(p.stdout.endswith(body), (flag, p.stdout))

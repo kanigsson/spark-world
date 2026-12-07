@@ -83,12 +83,21 @@ def file_tests(tmp):
             pos = rng.randrange(len(new) + 1)
             new[pos:pos + rng.randrange(3)] = [rng.choice([b'x\n', b'a\n', b'\n'])]
         a.write_bytes(b''.join(old)); b.write_bytes(b''.join(new))
-        output = run(['-U' + str(i % 5), *args], tmp)
+        method = ('histogram', 'patience', 'myers')[i % 3]
+        output = run(['--diff=' + method, '-U' + str(i % 5), *args], tmp)
         patch = tmp / 'change.patch'; patch.write_bytes(output)
         applied = tmp / 'applied'
         p = subprocess.run(['patch', '--batch', '--fuzz=0', '-o', applied, a, patch],
                            capture_output=True, timeout=10)
         checks.ok(p.returncode == 0 and applied.read_bytes() == b.read_bytes(), (p.stdout, p.stderr, output))
+
+    repeated = b'common\n' * 4
+    a.write_bytes(repeated + b'moved\n')
+    b.write_bytes(b'moved\n' + repeated)
+    patience = run(['--diff=patience', '-U0', *args], tmp)
+    myers = run(['--diff=myers', '-U0', *args], tmp)
+    checks.ok(b'+common\n' in patience and b'+moved\n' in myers,
+              'Patience keeps the unique anchor and Myers keeps the repeated block')
 
     a.write_bytes(b'old\x1b[31m\r\nlast'); b.write_bytes(b'new\x1b]52;bad\r\nlast\n')
     plain = run(args, tmp)
@@ -117,6 +126,7 @@ def file_tests(tmp):
     checks.ok(source_color(out, b'def new')[0] == b'\x1b[38;2;204;153;255m', 'new revision keyword state')
     for args_bad in [['-U-1'], ['--context', '10001'], ['--color=bad'], ['--no-index', a], ['--pager=always'], ['--bad']]:
         run(args_bad, tmp, code=2)
+    run(['--diff=unknown', *args], tmp, code=2)
     checks.ok(run(['--help'], tmp).startswith(b'Usage:'), 'help outside Git')
     huge = tmp / 'too-large.adb'
     with huge.open('wb') as f: f.truncate(8 * 1024 * 1024 + 1)
@@ -162,6 +172,18 @@ def repository_tests(tmp):
     checks.ok(b'--- a/renamed.adb' in run(['--repo', repo]), 'file deletion')
     (repo / 'renamed.adb').write_bytes(b'procedure P is\nbegin\n   null;\nend P;\n')
     git(repo, 'add', 'renamed.adb'); git(repo, 'commit', '-qm', 'restore')
+    # The first rare target line moved across a longer unchanged block.
+    (repo / 'reordered.txt').write_bytes(b'a\nb\nc\nd\nmoved\n')
+    git(repo, 'add', 'reordered.txt')
+    (repo / 'reordered.txt').write_bytes(b'moved\na\nb\nc\nd\n')
+    args = ['-U0', '--', 'reordered.txt']
+    histogram = run(['--diff=histogram', *args], repo)
+    checks.ok(run(args, repo) == histogram, 'histogram is the default')
+    for method in ('histogram', 'patience', 'myers'):
+        out = run(['--diff=' + method, *args], repo)
+        edits = [line for line in out.splitlines()
+                 if line.startswith((b'+', b'-')) and not line.startswith((b'+++ ', b'--- '))]
+        checks.ok(edits == [b'+moved', b'-moved'], (method, edits))
     # Multiple files and hunks for pager navigation.
     for name in ('one.py', 'two.ml'):
         (repo / name).write_text(''.join(f'line_{i:02d}\n' for i in range(70)))

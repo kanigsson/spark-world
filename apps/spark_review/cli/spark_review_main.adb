@@ -12,6 +12,7 @@ with Review_Documents;
 with Review_Repository;
 with Review_Display;
 with Review_Style;
+with Text_Diffs;
 with Text_File_IO;
 
 procedure Spark_Review_Main with SPARK_Mode => Off is
@@ -26,6 +27,8 @@ procedure Spark_Review_Main with SPARK_Mode => Off is
    Scheme                                     : Review_Style.Theme :=
      Review_Style.Light;
    Context                                    : Natural := 3;
+   Method                                     : Text_Diffs.Algorithm :=
+     Text_Diffs.Histogram;
    Staged, No_Index, After_Options, Exit_Code : Boolean := False;
    I                                          : Positive := 1;
    D                                          : Review_Documents.Document;
@@ -73,15 +76,16 @@ procedure Spark_Review_Main with SPARK_Mode => Off is
       use Ada.Text_IO;
    begin
       Put_Line ("Usage: spark-review [OPTIONS] [OLD [NEW]] [-- PATH...]");
-      Put_Line ("       spark-review --no-index OLD_FILE NEW_FILE");
-      Put_Line
-        ("Read Git changes with native histogram diff and syntax colours.");
+      Put_Line ("       spark-review [OPTIONS] --no-index OLD_FILE NEW_FILE");
+      Put_Line ("Read Git changes with syntax colours.");
       Put_Line
         ("No revisions: index vs tracked worktree. One: revision vs worktree.");
       Put_Line
         ("Two: revision vs revision. --staged [REV]: revision (HEAD) vs index.");
       Put_Line
         ("  --repo DIR             repository (default current directory)");
+      Put_Line
+        ("  --diff=patience|histogram|myers  diff algorithm (default histogram)");
       Put_Line
         ("  -U N, -UN, --context N context lines (default 3, maximum 10000)");
       Put_Line
@@ -129,6 +133,12 @@ begin
             Pager_Mode := Never;
          elsif Arg = "--exit-code" then
             Exit_Code := True;
+         elsif Arg = "--diff=patience" then
+            Method := Text_Diffs.Patience;
+         elsif Arg = "--diff=histogram" then
+            Method := Text_Diffs.Histogram;
+         elsif Arg = "--diff=myers" then
+            Method := Text_Diffs.Myers;
          elsif Arg = "-U" or else Arg = "--context" then
             Context := Number (Next);
          elsif Arg'Length > 2 and then Arg (Arg'First .. Arg'First + 1) = "-U"
@@ -171,7 +181,7 @@ begin
              (Operands (2), 8 * 1024 * 1024, Allow_Nul => True);
       begin
          Review_Documents.Add_File
-           (D, Old, New_Text, Operands (1), Operands (2), Context);
+           (D, Old, New_Text, Operands (1), Operands (2), Context, Method);
       end;
    else
       if Operands.Length > 2 or else (Staged and then Operands.Length > 1) then
@@ -219,7 +229,7 @@ begin
             Comparison := Tree_To_Tree (Operands (1), Operands (2));
          end if;
          Review_Repository.Load
-           (To_String (Root), Comparison, Specs, Context, D);
+           (To_String (Root), Comparison, Specs, Context, Method, D);
       end;
    end if;
    Review_Display.Show

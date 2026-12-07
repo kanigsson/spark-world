@@ -1,6 +1,6 @@
 # spark-review
 
-A local, pager-style Git diff viewer. It computes histogram diffs in SPARK and
+A local, pager-style Git diff viewer. It computes line diffs in SPARK and
 shows Ada/SPARK, Python and OCaml syntax in the foreground, with subtle red and
 green backgrounds for removed and added lines. Dark and light palettes keep
 syntax and change polarity independent. It is a separate executable from
@@ -11,11 +11,17 @@ make build
 bin/spark-review                       # index against tracked working files
 bin/spark-review --staged              # HEAD against index, including unborn HEAD
 bin/spark-review HEAD                  # HEAD against working files
+bin/spark-review HEAD~2 HEAD~1 --diff=myers
 bin/spark-review OLD NEW -- src        # two revisions, restricted paths
 bin/spark-review --repo /path/to/repo
 bin/spark-review --no-index old.adb new.adb
 bin/spark-review --no-pager --color=always | less -R
 ```
+
+`--diff=patience|histogram|myers` selects the line diff algorithm for any
+comparison. Histogram is the default and anchors on rare matching lines.
+Patience anchors on an ordered chain of unique matches. Myers computes a shortest
+edit script, using linear-space Hirschberg beyond its traceback budget.
 
 The native pager starts automatically when stdin and stdout are terminals.
 `--no-pager` prints to stdout; `--color=auto|always|never` controls ANSI styling.
@@ -59,7 +65,7 @@ suppressed checks:
 | Component | Guarantee |
 | --- | --- |
 | `Text_Lines`, `Line_Interning` | Exact byte-line boundaries and ID equality iff complete line bytes are equal, including terminators; hash collisions are covered. |
-| `Text_Diffs.Compare` | A complete ordered path through both byte buffers, equality of every kept byte line, and retention of the chosen recursive histogram policy. |
+| `Text_Diffs.Compare` | A complete ordered path through both byte buffers, equality of every kept byte line, retention of the selected Histogram or Patience anchors, and minimum insertions plus deletions in Myers mode. |
 | `Diff_Hunks` | Exactly the requested context around edits, partitioned into maximal ordered runs, without lost or repeated rows. |
 | `Review_Text` | Exact control-byte escaping and source-row images, including prefix and final-newline status. |
 | `Review_Navigation` | Exact scrolling and structural jumps; nearest literal match, including repeated-search exclusion and complete failure results. |
@@ -67,9 +73,9 @@ suppressed checks:
 | `Tui.Text`, `Tui.UTF8`, `Tui.Width`, `Tui.Pager` | Exact line partition and owned-document construction, strict UTF-8 decoding/encoding, width-table membership, viewport motion, literal search and every rendered cell. |
 | `Tui.Input`, `Tui.Surface.Diff` | Exact key-decoder transitions and flush behavior; complete, unique row-major frame changes. |
 
-Histogram is a readability policy, not a globally shortest-script theorem, and
-its tie placement can differ from Git. Width correctness is relative to the
-shipped tables, not every version of Unicode. The remaining app-kit/pane APIs
+Histogram and Patience prioritize anchors and can produce more edits than
+Myers. Their anchor choices can differ from Git's. Width correctness is relative
+to the shipped tables. The remaining app-kit/pane APIs
 are outside this viewer's computational path and retain their documented scope.
 
 The adapter boundary is explicit: Git processes and formats retain

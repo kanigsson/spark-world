@@ -2,6 +2,7 @@ with Ada.Containers.Vectors;
 with Ada.Strings.Unbounded;
 with Source_Syntax.Lexing;
 with Review_Style;
+with Text_Diffs;
 
 package Review_Documents
   with SPARK_Mode => Off
@@ -33,6 +34,7 @@ is
      (D                                 : in out Document;
       Old, New_Text, Old_Name, New_Name : String;
       Context                           : Natural;
+      Method                            : Text_Diffs.Algorithm;
       Force_Header                      : Boolean := False;
       Binary                            : Boolean := False;
       Extra                             : String := "");

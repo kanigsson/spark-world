@@ -17,6 +17,7 @@ is
       Comparison : Git_Changes.Comparison;
       Paths      : Git_Changes.Pathspec_Array;
       Context    : Natural;
+      Method     : Text_Diffs.Algorithm;
       D          : in out Review_Documents.Document)
    is
       Repo    : Git_Changes.Repository;
@@ -73,6 +74,7 @@ is
                   To_String (Old_Path),
                   To_String (New_Path),
                   Context,
+                  Method,
                   Force_Header => True,
                   Binary       => True,
                   Extra        => To_String (Extra));
@@ -99,6 +101,7 @@ is
                   To_String (Old_Path),
                   To_String (New_Path),
                   Context,
+                  Method,
                   Force_Header => True,
                   Extra        => To_String (Extra));
             end if;

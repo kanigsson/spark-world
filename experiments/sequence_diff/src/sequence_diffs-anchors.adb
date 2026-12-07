@@ -254,9 +254,73 @@ is
       return Best;
    end Pick;
 
+   function Last_Occurrence
+     (Id : Numbers; Class_Id : Positive; Stop, Last : Natural) return Boolean
+   is (Last <= Stop
+       and then (Last = 0 or else Id (Last) = Class_Id)
+       and then (for all K in Last + 1 .. Stop => Id (K) /= Class_Id))
+   with
+     Ghost,
+     Pre => Id'First = 1 and then Stop <= Id'Last and then Stop <= Max_Length;
+
+   procedure Link_Occurrences
+     (Id : Numbers; N : Count; Heads, Previous : out Numbers)
+   with
+     Pre  =>
+       Id'First = 1
+       and then N <= Id'Last
+       and then Heads'First = 1
+       and then Heads'Last = Id'Last
+       and then Previous'First = 1
+       and then Previous'Last = N
+       and then (for all I in Id'Range => Id (I) in 1 .. I),
+     Post =>
+       (for all C in Heads'Range => Last_Occurrence (Id, C, N, Heads (C)))
+       and then (for all I in Previous'Range =>
+                   Last_Occurrence (Id, Id (I), I - 1, Previous (I)))
+   is
+   begin
+      Heads := [others => 0];
+      Previous := [others => 0];
+      for I in 1 .. N loop
+         Previous (I) := Heads (Id (I));
+         Heads (Id (I)) := I;
+         pragma
+           Loop_Invariant
+             (for all C in Heads'Range =>
+                Last_Occurrence (Id, C, I, Heads (C)));
+         pragma
+           Loop_Invariant
+             (for all K in 1 .. I =>
+                Last_Occurrence (Id, Id (K), K - 1, Previous (K)));
+      end loop;
+   end Link_Occurrences;
+
    type Run is record
       First, Last, Shift : Natural;
    end record;
+
+   function Length (R : Run) return Positive
+   is (R.Last - R.First + 1)
+   with Pre => R.First in 1 .. R.Last;
+
+   function Run_Bounds (Text : Sequence; N : Count; R : Run) return Boolean
+   is (R.First in 1 .. R.Last
+       and then R.Last <= N
+       and then R.Shift <= Text'Last - R.Last
+       and then R.First + R.Shift > N)
+   with Ghost, Pre => Fits (Text, N);
+
+   function Maximal_Run (Text : Sequence; N : Count; R : Run) return Boolean
+   is ((for all K in R.First .. R.Last => Text (K) = Text (K + R.Shift))
+       and then (if R.First > 1 and then R.First + R.Shift > N + 1
+                 then Text (R.First - 1) /= Text (R.First - 1 + R.Shift))
+       and then (if R.Last < N and then R.Last + R.Shift < Text'Last
+                 then Text (R.Last + 1) /= Text (R.Last + 1 + R.Shift)))
+   with
+     Ghost,
+     Pre      => Fits (Text, N) and then Run_Bounds (Text, N, R),
+     Annotate => (GNATprove, Hide_Info, "Expression_Function_Body");
 
    function Expand (Text : Sequence; N : Count; X, Y : Positive) return Run
    with
@@ -266,25 +330,14 @@ is
        and then Y in N + 1 .. Text'Last
        and then Text (X) = Text (Y),
      Post =>
-       Expand'Result.First in 1 .. X
-       and then Expand'Result.Last in X .. N
+       Run_Bounds (Text, N, Expand'Result)
+       and then Maximal_Run (Text, N, Expand'Result)
+       and then X in Expand'Result.First .. Expand'Result.Last
        and then Expand'Result.Shift = Y - X
-       and then Expand'Result.First + Expand'Result.Shift > N
-       and then Expand'Result.Last + Expand'Result.Shift <= Text'Last
-       and then (for all K in Expand'Result.First .. Expand'Result.Last =>
-                   Text (K) = Text (K + Expand'Result.Shift))
-       and then (if Expand'Result.First > 1
-                   and then Expand'Result.First + Expand'Result.Shift > N + 1
-                 then
-                   Text (Expand'Result.First - 1)
-                   /= Text (Expand'Result.First - 1 + Expand'Result.Shift))
-       and then (if Expand'Result.Last < N
-                   and then Expand'Result.Last + Expand'Result.Shift
-                            < Text'Last
-                 then
-                   Text (Expand'Result.Last + 1)
-                   /= Text (Expand'Result.Last + 1 + Expand'Result.Shift))
    is
+      pragma
+        Annotate
+          (GNATprove, Unhide_Info, "Expression_Function_Body", Maximal_Run);
       S    : constant Positive := Y - X;
       F, L : Positive := X;
    begin
@@ -313,7 +366,118 @@ is
 
    function Span_Length
      (Text : Sequence; N : Count; X, Y : Positive) return Positive
-   is (Expand (Text, N, X, Y).Last - Expand (Text, N, X, Y).First + 1);
+   is (Length (Expand (Text, N, X, Y)));
+
+   procedure Same_Run (Text : Sequence; N : Count; A, B : Run; X : Positive)
+   with
+     Ghost,
+     Pre  =>
+       Fits (Text, N)
+       and then Run_Bounds (Text, N, A)
+       and then Run_Bounds (Text, N, B)
+       and then Maximal_Run (Text, N, A)
+       and then Maximal_Run (Text, N, B)
+       and then A.Shift = B.Shift
+       and then X in A.First .. A.Last
+       and then X in B.First .. B.Last,
+     Post => A = B
+   is
+      pragma
+        Annotate
+          (GNATprove, Unhide_Info, "Expression_Function_Body", Maximal_Run);
+   begin
+      if A.First < B.First then
+         pragma Assert (B.First - 1 in A.First .. A.Last);
+         pragma Assert (B.First + B.Shift > N + 1);
+         pragma Assert (Text (B.First - 1) = Text (B.First - 1 + B.Shift));
+      elsif B.First < A.First then
+         pragma Assert (A.First - 1 in B.First .. B.Last);
+         pragma Assert (A.First + A.Shift > N + 1);
+         pragma Assert (Text (A.First - 1) = Text (A.First - 1 + A.Shift));
+      end if;
+      if A.Last < B.Last then
+         pragma Assert (A.Last + 1 in B.First .. B.Last);
+         pragma Assert (A.Last + A.Shift < Text'Last);
+         pragma Assert (Text (A.Last + 1) = Text (A.Last + 1 + A.Shift));
+      elsif B.Last < A.Last then
+         pragma Assert (B.Last + 1 in A.First .. A.Last);
+         pragma Assert (B.Last + B.Shift < Text'Last);
+         pragma Assert (Text (B.Last + 1) = Text (B.Last + 1 + B.Shift));
+      end if;
+   end Same_Run;
+
+   --  One maximal run per alignment diagonal, indexed by Y - X.
+   type Runs is array (Positive range <>) of Run;
+
+   function Valid_Cache
+     (Text : Sequence; N : Count; Cache : Runs) return Boolean
+   is (for all D in Cache'Range =>
+         (if Cache (D).Last /= 0
+          then
+            Cache (D).Shift = D
+            and then Run_Bounds (Text, N, Cache (D))
+            and then Maximal_Run (Text, N, Cache (D))))
+   with
+     Ghost,
+     Pre      => Fits (Text, N),
+     Annotate => (GNATprove, Hide_Info, "Expression_Function_Body");
+
+   procedure Reset_Cache (Text : Sequence; N : Count; Cache : out Runs)
+   with Pre => Fits (Text, N), Post => Valid_Cache (Text, N, Cache)
+   is
+      pragma
+        Annotate
+          (GNATprove, Unhide_Info, "Expression_Function_Body", Valid_Cache);
+   begin
+      Cache := [others => (0, 0, 0)];
+   end Reset_Cache;
+
+   procedure Candidate_Run
+     (Text  : Sequence;
+      N     : Count;
+      X, Y  : Positive;
+      Cache : in out Runs;
+      R     : out Run)
+   with
+     Pre  =>
+       Fits (Text, N)
+       and then X <= N
+       and then Y in N + 1 .. Text'Last
+       and then Text (X) = Text (Y)
+       and then Cache'First = 1
+       and then Cache'Last = Text'Last
+       and then Valid_Cache (Text, N, Cache),
+     Post =>
+       Valid_Cache (Text, N, Cache)
+       and then Run_Bounds (Text, N, R)
+       and then Maximal_Run (Text, N, R)
+       and then X in R.First .. R.Last
+       and then R.Shift = Y - X
+       and then Length (R) = Span_Length (Text, N, X, Y)
+   is
+      pragma
+        Annotate
+          (GNATprove, Unhide_Info, "Expression_Function_Body", Valid_Cache);
+      D : constant Positive := Y - X;
+   begin
+      if X in Cache (D).First .. Cache (D).Last then
+         R := Cache (D);
+         Same_Run (Text, N, R, Expand (Text, N, X, Y), X);
+      else
+         R := Expand (Text, N, X, Y);
+         Cache (D) := R;
+      end if;
+   end Candidate_Run;
+
+   function Column_Bounded
+     (Text : Sequence; N : Count; Y : Positive; After, Bound : Natural)
+      return Boolean
+   is (for all I in After + 1 .. N =>
+         (if Text (I) = Text (Y) then Span_Length (Text, N, I, Y) <= Bound))
+   with
+     Ghost,
+     Pre =>
+       Fits (Text, N) and then Y in N + 1 .. Text'Last and then After <= N;
 
    procedure Show_Seed
      (Text : Sequence; N : Count; List : Matches; K : Positive)
@@ -324,11 +488,9 @@ is
        and then K in List'Range
        and then List (K).Y <= Text'Length - N
        and then Rare (Text, N, N + List (K).Y)
-       and then (for all J in 1 .. N =>
-                   (if Text (J) = Text (N + List (K).Y)
-                    then
-                      Span_Length (Text, N, J, N + List (K).Y)
-                      <= List'Length)),
+       and then (for all J in N + 1 .. Text'Last =>
+                   (if Rare (Text, N, J)
+                    then Column_Bounded (Text, N, J, 0, List'Length))),
      Post => Histogram_Choice (Text, N, List)
    is
    begin
@@ -339,12 +501,8 @@ is
    with
      Pre  =>
        Fits (Text, N)
-       and then R.First in 1 .. R.Last
-       and then R.Last <= N
-       and then R.Shift <= Text'Last - R.Last
-       and then R.First + R.Shift > N
-       and then (for all I in R.First .. R.Last =>
-                   Text (I) = Text (I + R.Shift)),
+       and then Run_Bounds (Text, N, R)
+       and then Maximal_Run (Text, N, R),
      Post =>
        Run_Pairs'Result'First = 1
        and then Run_Pairs'Result'Last = R.Last - R.First + 1
@@ -353,6 +511,9 @@ is
                    Run_Pairs'Result (K)
                    = (R.First + K - 1, R.First + K - 1 + R.Shift - N))
    is
+      pragma
+        Annotate
+          (GNATprove, Unhide_Info, "Expression_Function_Body", Maximal_Run);
       L : constant Matches (1 .. R.Last - R.First + 1) :=
         [for K in 1 .. R.Last - R.First + 1 =>
            (R.First + K - 1, R.First + K - 1 + R.Shift - N)];
@@ -382,9 +543,72 @@ is
                    and then Histogram_Run'Result (K).Y
                             = Histogram_Run'Result (K - 1).Y + 1)
    is
-      Id : Numbers (Text'Range);
-      L  : Entries (Text'Range);
-      S  : Seed;
+      Id, Heads : Numbers (Text'Range);
+      Previous  : Numbers (1 .. N);
+      L         : Entries (Text'Range);
+      S         : Seed;
+
+      procedure Best_Through
+        (Y      : Positive;
+         Cache  : in out Runs;
+         Winner : out Positive;
+         Best   : out Run)
+      with
+        Pre  =>
+          Fits (Text, N)
+          and then Classes.Equivalent (Text, Id)
+          and then Y in N + 1 .. Text'Last
+          and then Heads (Id (Y)) > 0
+          and then Last_Occurrence (Id, Id (Y), N, Heads (Id (Y)))
+          and then (for all I in Previous'Range =>
+                      Last_Occurrence (Id, Id (I), I - 1, Previous (I)))
+          and then Cache'First = 1
+          and then Cache'Last = Text'Last
+          and then Valid_Cache (Text, N, Cache),
+        Post =>
+          Valid_Cache (Text, N, Cache)
+          and then Run_Bounds (Text, N, Best)
+          and then Maximal_Run (Text, N, Best)
+          and then Winner in Best.First .. Best.Last
+          and then Best.Shift = Y - Winner
+          and then Column_Bounded (Text, N, Y, 0, Length (Best))
+      is
+         Head : constant Positive := Heads (Id (Y));
+         I    : Natural := Head;
+      begin
+         Winner := I;
+         Candidate_Run (Text, N, I, Y, Cache, Best);
+         while I > 0 loop
+            pragma Loop_Variant (Decreases => I);
+            pragma Loop_Invariant (I <= N);
+            pragma Loop_Invariant (Id (I) = Id (Y));
+            pragma Loop_Invariant (Valid_Cache (Text, N, Cache));
+            pragma
+              Loop_Invariant
+                (Run_Bounds (Text, N, Best)
+                   and then Maximal_Run (Text, N, Best)
+                   and then Winner in Best.First .. Best.Last
+                   and then Best.Shift = Y - Winner);
+            pragma
+              Loop_Invariant (Column_Bounded (Text, N, Y, I, Length (Best)));
+            declare
+               R : Run;
+            begin
+               Candidate_Run (Text, N, I, Y, Cache, R);
+               --  The last occurrence wins a tie. Otherwise, keep walking
+               --  backward to the first occurrence of a maximum-length run.
+               if Length (R) > Length (Best)
+                 or else (Length (R) = Length (Best) and then Winner /= Head)
+               then
+                  Best := R;
+                  Winner := I;
+               end if;
+               pragma
+                 Assert (Column_Bounded (Text, N, Y, I - 1, Length (Best)));
+            end;
+            I := Previous (I);
+         end loop;
+      end Best_Through;
    begin
       Classes.Classify (Text, Id);
       Tally (Text, Id, 0, N, L);
@@ -396,31 +620,40 @@ is
                 Frequency (Text, 0, N, Text (J)) not in 1 .. Max_Occurrences);
          return [];
       end if;
+      Link_Occurrences (Id, N, Heads, Previous);
       declare
-         Winner : Positive := S.X;
-         Best   : Run := Expand (Text, N, S.X, S.Y);
+         Cache : Runs (Text'Range);
+         X     : Positive := S.X;
+         Y     : Positive := S.Y;
+         Best  : Run;
       begin
-         for I in 1 .. N loop
+         Reset_Cache (Text, N, Cache);
+         Candidate_Run (Text, N, X, Y, Cache, Best);
+         for J in N + 1 .. Text'Last loop
+            pragma Loop_Invariant (Valid_Cache (Text, N, Cache));
             pragma
               Loop_Invariant
-                (Winner <= N
-                   and then Text (Winner) = Text (S.Y)
-                   and then Best = Expand (Text, N, Winner, S.Y));
+                (Run_Bounds (Text, N, Best)
+                   and then Maximal_Run (Text, N, Best)
+                   and then X in Best.First .. Best.Last
+                   and then Rare (Text, N, Y)
+                   and then Best.Shift = Y - X);
             pragma
               Loop_Invariant
-                (for all K in 1 .. I - 1 =>
-                   (if Text (K) = Text (S.Y)
-                    then
-                      Span_Length (Text, N, K, S.Y)
-                      <= Best.Last - Best.First + 1));
-            if Text (I) = Text (S.Y) then
+                (for all K in N + 1 .. J - 1 =>
+                   (if Rare (Text, N, K)
+                    then Column_Bounded (Text, N, K, 0, Length (Best))));
+            if L (Id (J)).Count = S.Rarity then
                declare
-                  Candidate : constant Run := Expand (Text, N, I, S.Y);
+                  I : Positive;
+                  R : Run;
                begin
-                  if Candidate.Last - Candidate.First > Best.Last - Best.First
-                  then
-                     Winner := I;
-                     Best := Candidate;
+                  pragma Assert (Id (L (Id (J)).Last) = Id (J));
+                  Best_Through (J, Cache, I, R);
+                  if Length (R) > Length (Best) then
+                     Best := R;
+                     X := I;
+                     Y := J;
                   end if;
                end;
             end if;
@@ -428,8 +661,8 @@ is
          declare
             List : constant Matches := Run_Pairs (Text, N, Best);
          begin
-            pragma Assert (N + List (Winner - Best.First + 1).Y = S.Y);
-            Show_Seed (Text, N, List, Winner - Best.First + 1);
+            pragma Assert (N + List (X - Best.First + 1).Y = Y);
+            Show_Seed (Text, N, List, X - Best.First + 1);
             return List;
          end;
       end;

@@ -3,7 +3,6 @@ with Ada.Unchecked_Deallocation;
 with Review_Text;
 with Source_Syntax;
 with Text_Lines;
-with Text_Diffs;
 with Spark_Diffs;
 with Diff_Hunks;
 with Unified_Syntax;
@@ -71,6 +70,7 @@ is
      (D                                 : in out Document;
       Old, New_Text, Old_Name, New_Name : String;
       Context                           : Natural;
+      Method                            : Text_Diffs.Algorithm;
       Force_Header                      : Boolean := False;
       Binary                            : Boolean := False;
       Extra                             : String := "")
@@ -212,7 +212,8 @@ is
                   Old_IDs.all,
                   New_IDs.all,
                   S.all,
-                  Last);
+                  Last,
+                  Method);
             end Run;
          end Worker;
       begin

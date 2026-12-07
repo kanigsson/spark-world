@@ -1,11 +1,14 @@
 with Spark_Diffs; use Spark_Diffs;
 with Text_Lines;  use Text_Lines;
 with Line_Interning;
+with Line_Distances;
 with Line_Readable_Diffs;
 
 package Text_Diffs
   with SPARK_Mode, Always_Terminates
 is
+   type Algorithm is (Histogram, Patience, Myers);
+
    function Byte_Path
      (Old, New_Text : String; A, B : Boundaries; S : Script) return Boolean
    is (Line_Interning.Indexed (Old, A)
@@ -50,8 +53,7 @@ is
       Names, Old_IDs, New_IDs : out Sequence;
       S                       : out Script;
       Last                    : out Natural;
-      Method                  : Line_Readable_Diffs.Anchors.Style :=
-        Line_Readable_Diffs.Anchors.Histogram)
+      Method                  : Algorithm := Histogram)
    with
      Pre  =>
        Old'First = 1
@@ -81,9 +83,23 @@ is
        and then (for all I in New_IDs'Range =>
                    New_IDs (I) = Names (A'Last + I))
        and then Describes (Old_IDs, New_IDs, S (1 .. Last))
-       and then Retains
-                  (S (1 .. Last),
-                   Line_Readable_Diffs.Readable.Chosen_Matches
-                     (Old_IDs, New_IDs, Method))
+       and then (if Method = Myers
+                 then
+                   Edit_Cost (S (1 .. Last))
+                   = Line_Distances.Optimum
+                       (Old_IDs,
+                        New_IDs,
+                        A'Last,
+                        B'Last,
+                        Line_Distances.Insert_Delete)
+                 else
+                   Retains
+                     (S (1 .. Last),
+                      Line_Readable_Diffs.Readable.Chosen_Matches
+                        (Old_IDs,
+                         New_IDs,
+                         (if Method = Patience
+                          then Line_Readable_Diffs.Anchors.Patience
+                          else Line_Readable_Diffs.Anchors.Histogram))))
        and then Byte_Path (Old, New_Text, A, B, S (1 .. Last));
 end Text_Diffs;
