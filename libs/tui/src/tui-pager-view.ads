@@ -35,38 +35,102 @@ is
      Post   =>
        V.Height = Height
        and then V.Width = Width
-       and then V.Top <= Max_Top (Total, Height);
+       and then V.Top = Natural'Min (V.Top'Old, Max_Top (Total, Height))
+       and then V.Left = V.Left'Old;
 
    procedure Scroll_Down
      (V : in out Viewport; Total : Line_Total; By : Dimension)
-   with Global => null, Post => V.Top <= Max_Top (Total, V.Height);
+   with
+     Global => null,
+     Post   =>
+       V
+       = (V'Old
+          with delta
+            Top =>
+              Natural'Min (V.Top'Old + By, Max_Top (Total, V.Height'Old)));
 
    procedure Scroll_Up (V : in out Viewport; By : Dimension)
-   with Global => null;
+   with
+     Global => null,
+     Post   =>
+       V
+       = (V'Old
+          with delta Top => (if V.Top'Old > By then V.Top'Old - By else 1));
 
    procedure Page_Down (V : in out Viewport; Total : Line_Total)
-   with Global => null, Post => V.Top <= Max_Top (Total, V.Height);
+   with
+     Global => null,
+     Post   =>
+       V
+       = (V'Old
+          with delta
+            Top =>
+              Natural'Min
+                (V.Top'Old + V.Height'Old, Max_Top (Total, V.Height'Old)));
 
    procedure Page_Up (V : in out Viewport)
-   with Global => null;
+   with
+     Global => null,
+     Post   =>
+       V
+       = (V'Old
+          with delta
+            Top =>
+              (if V.Top'Old > V.Height'Old
+               then V.Top'Old - V.Height'Old
+               else 1));
 
    procedure Half_Page_Down (V : in out Viewport; Total : Line_Total)
-   with Global => null, Post => V.Top <= Max_Top (Total, V.Height);
+   with
+     Global => null,
+     Post   =>
+       V
+       = (V'Old
+          with delta
+            Top =>
+              Natural'Min
+                (V.Top'Old
+                 + (if V.Height'Old = 0
+                    then 0
+                    else Natural'Max (1, V.Height'Old / 2)),
+                 Max_Top (Total, V.Height'Old)));
 
    procedure Half_Page_Up (V : in out Viewport)
-   with Global => null;
+   with
+     Global => null,
+     Post   =>
+       V
+       = (V'Old
+          with delta
+            Top =>
+              Natural'Max
+                (1,
+                 Integer (V.Top'Old)
+                 - (if V.Height'Old = 0
+                    then 0
+                    else Natural'Max (1, V.Height'Old / 2))));
 
    procedure Go_Top (V : in out Viewport)
-   with Global => null, Post => V.Top = 1;
+   with Global => null, Post => V = (V'Old with delta Top => 1);
 
    procedure Go_Bottom (V : in out Viewport; Total : Line_Total)
-   with Global => null, Post => V.Top = Max_Top (Total, V.Height);
+   with
+     Global => null,
+     Post   => V = (V'Old with delta Top => Max_Top (Total, V.Height'Old));
 
    procedure Scroll_Right (V : in out Viewport; By : Dimension)
-   with Global => null;
+   with
+     Global => null,
+     Post   =>
+       V = (V'Old with delta Left => Natural'Min (V.Left'Old + By, Max_Dim));
 
    procedure Scroll_Left (V : in out Viewport; By : Dimension)
-   with Global => null;
+   with
+     Global => null,
+     Post   =>
+       V
+       = (V'Old
+          with delta Left => (if V.Left'Old > By then V.Left'Old - By else 0));
 
    --  The last content line currently visible (0 if the document is empty or
    --  the viewport has no height). Stated as a value, not just a range: what

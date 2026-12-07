@@ -12,6 +12,6 @@ project Tests is
                  "test_app_kit.adb", "test_panes.adb");
 
    package Compiler is
-      for Default_Switches ("Ada") use ("-gnat2012", "-gnata", "-g", "-O0");
+      for Default_Switches ("Ada") use ("-gnat2022", "-gnata", "-g", "-O0");
    end Compiler;
 end Tests;

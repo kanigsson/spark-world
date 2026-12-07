@@ -116,7 +116,62 @@ is
        N <= Line_Count (Idx)
        and then Buf'First = 1
        and then Buf'Last >= Scanned_Bytes (Idx),
-     Post => Line'Result'Length = Line_Span (Idx, N).Length;
+     Post =>
+       Line'Result'First = Line_Span (Idx, N).Start
+       and then Line'Result'Length = Line_Span (Idx, N).Length
+       and then Line'Result'Last
+                = Line_Span (Idx, N).Start + Line_Span (Idx, N).Length - 1
+       and then Line'Result
+                = Buf
+                    (Line_Span (Idx, N).Start
+                     .. Line_Span (Idx, N).Start
+                        + Line_Span (Idx, N).Length
+                        - 1);
+
+   --  A record consumes precisely one LF-terminated line (stripping CRLF
+   --  for display), or the nonempty unterminated tail at EOF.
+   function Valid_Line
+     (Buf : Buffer; S : Span; Stop : Byte_Count) return Boolean
+   is (Buf'First = 1
+       and then S.Start <= Stop
+       and then Stop <= Buf'Last
+       and then (Stop = Buf'Last or else Buf (Stop) = 10)
+       and then (for all P in S.Start .. Stop - 1 => Buf (P) /= 10)
+       and then S.Length
+                = (if Buf (Stop) /= 10
+                   then Stop - S.Start + 1
+                   elsif Stop > S.Start and then Buf (Stop - 1) = 13
+                   then Stop - S.Start - 1
+                   else Stop - S.Start))
+   with Ghost;
+
+   function Prefix
+     (Idx : Index; Buf : Buffer; N : Line_Total; Stop : Byte_Count)
+      return Boolean
+   is (if N = 0
+       then Stop = 0
+       else
+         Valid_Line (Buf, Line_Span (Idx, N), Stop)
+         and then Prefix (Idx, Buf, N - 1, Line_Span (Idx, N).Start - 1))
+   with
+     Ghost,
+     Pre                => N <= Line_Count (Idx),
+     Subprogram_Variant => (Decreases => N);
+
+   function Correct (Idx : Index; Buf : Buffer) return Boolean
+   is (Prefix (Idx, Buf, Line_Count (Idx), Scanned_Bytes (Idx)))
+   with Ghost;
+
+   --  Fresh immutable-document entry point. Complete coverage unless the
+   --  caller-provided line capacity is exhausted; truncation is explicit.
+   procedure Build (Idx : out Index; Buf : Buffer)
+   with
+     Global => null,
+     Pre    => Buf'First = 1 and then Buf'Last >= 0,
+     Post   =>
+       Correct (Idx, Buf)
+       and then Scanned_Bytes (Idx) <= Buf'Last
+       and then (if not Truncated (Idx) then Scanned_Bytes (Idx) = Buf'Last);
 
    ---------------------------------------------------------------------------
    --  Building the index
@@ -129,7 +184,16 @@ is
    with
      Global => null,
      Pre    => Buf'First = 1 and then Buf'Last >= Scanned_Bytes (Idx),
-     Post   => Scanned_Bytes (Idx) <= Buf'Last;
+     Post   =>
+       Scanned_Bytes (Idx) <= Buf'Last
+       and then (if Truncated (Idx)
+                 then
+                   Truncated (Idx'Old) or else Line_Count (Idx) = Idx.Capacity)
+       and then (if Correct (Idx'Old, Buf) then Correct (Idx, Buf))
+       and then (if not Truncated (Idx)
+                 then
+                   (for all P in Scanned_Bytes (Idx) + 1 .. Buf'Last =>
+                      Buf (P) /= 10));
 
    --  Finalise a trailing partial line (bytes after the last LF) as the last
    --  line. Use at end-of-input. No-op if there is no pending tail.
@@ -137,7 +201,17 @@ is
    with
      Global => null,
      Pre    => Buf'First = 1 and then Buf'Last >= Scanned_Bytes (Idx),
-     Post   => Scanned_Bytes (Idx) <= Buf'Last;
+     Post   =>
+       Scanned_Bytes (Idx) <= Buf'Last
+       and then (if Correct (Idx'Old, Buf)
+                   and then (Line_Count (Idx'Old) = Idx.Capacity
+                             or else (for all P in
+                                        Scanned_Bytes (Idx'Old)
+                                        + 1
+                                        .. Buf'Last =>
+                                        Buf (P) /= 10))
+                 then Correct (Idx, Buf))
+       and then (if not Truncated (Idx) then Scanned_Bytes (Idx) = Buf'Last);
 
    ---------------------------------------------------------------------------
    --  Document — a buffer bundled with the index built over it

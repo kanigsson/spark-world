@@ -8,8 +8,67 @@ with Tui.Text;               use Tui.Text;
 
 procedure Test_Text is
 
+   procedure Compare (Input : String; Capacity : Line_Total) is
+      B     : constant Buffer := To_Buffer (Input);
+      Idx   : Index (Capacity);
+      Count : Line_Total := 0;
+      First : Positive := 1;
+      Stop  : Natural := 0;
+      Lost  : Boolean := False;
+   begin
+      Build (Idx, B);
+      for P in Input'Range loop
+         if Input (P) = LF or else P = Input'Last then
+            if Count = Capacity then
+               Lost := True;
+               exit;
+            end if;
+            Count := Count + 1;
+            declare
+               Last : Natural := P;
+            begin
+               if Input (P) = LF then
+                  Last := P - 1;
+                  if Last >= First and then Input (Last) = CR then
+                     Last := Last - 1;
+                  end if;
+               end if;
+               Check
+                 (To_String (Line (Idx, B, Count)) = Input (First .. Last),
+                  "independent split");
+            end;
+            Stop := P;
+            First := P + 1;
+         end if;
+      end loop;
+      Check
+        (Line_Count (Idx) = Count
+         and then Scanned_Bytes (Idx) = Stop
+         and then Truncated (Idx) = Lost,
+         "coverage and truncation");
+   end Compare;
+
+   function Decode (Code, N : Natural) return String is
+      R        : String (1 .. N);
+      K        : Natural := Code;
+      Alphabet : constant String := "a" & CR & LF;
+   begin
+      for I in R'Range loop
+         R (I) := Alphabet (K mod 3 + 1);
+         K := K / 3;
+      end loop;
+      return R;
+   end Decode;
+
 begin
-   Start ("test_text", Echo_Passes => True);
+   Start ("test_text");
+   for N in 0 .. 6 loop
+      for Code in 0 .. 3**N - 1 loop
+         for Capacity in 0 .. N + 1 loop
+            Compare (Decode (Code, N), Capacity);
+         end loop;
+      end loop;
+   end loop;
    --  Three LF-terminated lines.
    declare
       B   : constant Buffer := To_Buffer ("a" & LF & "bb" & LF & "ccc" & LF);

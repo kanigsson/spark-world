@@ -69,6 +69,12 @@ sequence classifier, including the replacement policy. `Width` proves binary
 search membership in the shipped interval tables. Table completeness against
 Unicode is outside this claim; keep their documented provenance and scope.
 
+`Text.Build` proves exact line partitioning (including CRLF, EOF and explicit
+truncation). Preserve the conditional incremental contracts of `Scan` and
+`Seal`: an offsets-only index cannot detect mutation of previously scanned
+bytes. `Pager.View` states exact motion and frame conditions; `Pager.Search`
+states literal membership and the nearest match in either direction.
+
 ## What the proofs do not cover
 
 The proofs say the code cannot crash, cannot read out of bounds, terminates,

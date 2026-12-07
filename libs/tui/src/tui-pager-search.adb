@@ -10,35 +10,9 @@ is
      (Content : Tui.Text.Buffer;
       Index   : Tui.Text.Index;
       Pattern : Tui.Text.Buffer;
-      N       : Line_Number) return Boolean
-   is
-      S    : constant Tui.Text.Span := Tui.Text.Line_Span (Index, N);
-      PLen : constant Natural := Pattern'Length;
+      N       : Line_Number) return Boolean is
    begin
-      --  An empty pattern, or one longer than the line, cannot match.
-      if PLen = 0 or else PLen > S.Length then
-         return False;
-      end if;
-
-      --  Slide the pattern across every start offset that still fits. Line_Span
-      --  guarantees S.Start + S.Length <= Scanned_Bytes + 1 <= Content'Last + 1,
-      --  so every byte read below is provably in range.
-      for O in 0 .. S.Length - PLen loop
-         declare
-            Matched : Boolean := True;
-         begin
-            for K in 0 .. PLen - 1 loop
-               if Content (S.Start + O + K) /= Pattern (Pattern'First + K) then
-                  Matched := False;
-                  exit;
-               end if;
-            end loop;
-            if Matched then
-               return True;
-            end if;
-         end;
-      end loop;
-      return False;
+      return Contains (Content, Pattern, Tui.Text.Line_Span (Index, N));
    end Line_Matches;
 
    ----------
@@ -66,6 +40,10 @@ is
                Line := L;
                return;
             end if;
+            pragma
+              Loop_Invariant
+                (for all N in From .. L =>
+                   not Line_Matches (Content, Index, Pattern, N));
          end loop;
       else
          for L in reverse 1 .. From loop
@@ -74,6 +52,10 @@ is
                Line := L;
                return;
             end if;
+            pragma
+              Loop_Invariant
+                (for all N in L .. From =>
+                   not Line_Matches (Content, Index, Pattern, N));
          end loop;
       end if;
    end Find;

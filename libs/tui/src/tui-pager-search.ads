@@ -20,6 +20,17 @@ with Tui.Text;
 package Tui.Pager.Search
   with SPARK_Mode => On
 is
+   use type Tui.Text.Buffer;
+
+   function Contains
+     (Text, Pattern : Tui.Text.Buffer; S : Tui.Text.Span) return Boolean
+   is (Pattern'Length > 0
+       and then Pattern'Length <= S.Length
+       and then (for some O in 0 .. S.Length - Pattern'Length =>
+                   Text (S.Start + O .. S.Start + O + Pattern'Length - 1)
+                   = Pattern))
+   with
+     Pre => S.Start >= Text'First and then S.Start + S.Length <= Text'Last + 1;
 
    --  True when line N's bytes contain Pattern as a contiguous substring. An
    --  empty pattern never matches (the engine never searches with one), which
@@ -35,7 +46,10 @@ is
        Content'First = 1
        and then Content'Last >= Tui.Text.Scanned_Bytes (Index)
        and then Pattern'First = 1
-       and then N <= Tui.Text.Line_Count (Index);
+       and then N <= Tui.Text.Line_Count (Index),
+     Post   =>
+       Line_Matches'Result
+       = Contains (Content, Pattern, Tui.Text.Line_Span (Index, N));
 
    --  Scan for a matching line, starting at From (inclusive) and moving toward
    --  the end (Forward) or the start. On success Found is True and Line is the
@@ -56,6 +70,30 @@ is
        and then Pattern'First = 1
        and then Tui.Text.Line_Count (Index) >= 1
        and then From <= Tui.Text.Line_Count (Index),
-     Post   => (if Found then Line <= Tui.Text.Line_Count (Index));
+     Post   =>
+       (if Found
+        then
+          Line <= Tui.Text.Line_Count (Index)
+          and then Line_Matches (Content, Index, Pattern, Line)
+          and then (if Forward
+                    then
+                      Line >= From
+                      and then (for all N in From .. Line - 1 =>
+                                  not Line_Matches
+                                        (Content, Index, Pattern, N))
+                    else
+                      Line <= From
+                      and then (for all N in Line + 1 .. From =>
+                                  not Line_Matches
+                                        (Content, Index, Pattern, N)))
+        else
+          Line = From
+          and then (if Forward
+                    then
+                      (for all N in From .. Tui.Text.Line_Count (Index) =>
+                         not Line_Matches (Content, Index, Pattern, N))
+                    else
+                      (for all N in 1 .. From =>
+                         not Line_Matches (Content, Index, Pattern, N))));
 
 end Tui.Pager.Search;

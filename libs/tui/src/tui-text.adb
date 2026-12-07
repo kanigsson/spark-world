@@ -55,6 +55,38 @@ is
       return Buf (S.Start .. S.Start + S.Length - 1);
    end Line;
 
+   procedure Same_Prefix
+     (A, B : Index; Buf : Buffer; N : Line_Total; Stop : Byte_Count)
+   with
+     Ghost,
+     Pre                =>
+       N <= A.Count
+       and then N <= B.Count
+       and then (for all I in 1 .. N => A.Spans (I) = B.Spans (I)),
+     Post               => Prefix (A, Buf, N, Stop) = Prefix (B, Buf, N, Stop),
+     Subprogram_Variant => (Decreases => N)
+   is
+   begin
+      if N > 0 then
+         Same_Prefix (A, B, Buf, N - 1, A.Spans (N).Start - 1);
+      end if;
+   end Same_Prefix;
+
+   procedure Mark_Truncated (Idx : in out Index; Buf : Buffer)
+   with
+     Post =>
+       Idx.Count = Idx.Count'Old
+       and then Idx.Scanned = Idx.Scanned'Old
+       and then Idx.Truncated
+       and then Correct (Idx, Buf) = Correct (Idx'Old, Buf)
+   is
+      Saved : constant Index := Idx
+      with Ghost;
+   begin
+      Idx.Truncated := True;
+      Same_Prefix (Saved, Idx, Buf, Saved.Count, Saved.Scanned);
+   end Mark_Truncated;
+
    --  A line record is appended in an order that keeps the index predicate true
    --  after every single statement: write the new span at the as-yet-unindexed
    --  slot Count+1, then advance Scanned, then bump Count to admit it. (A
@@ -63,22 +95,37 @@ is
      (Idx    : in out Index;
       Start  : Byte_Index;
       Length : Byte_Count;
-      Upto   : Byte_Count)
+      Upto   : Byte_Count;
+      Buf    : Buffer)
    with
      Pre  =>
        Idx.Count < Idx.Capacity
        and then Start + Length <= Upto + 1
        and then Upto >= Idx.Scanned,
-     Post => Idx.Count = Idx.Count'Old + 1 and then Idx.Scanned = Upto;
+     Post =>
+       Idx.Count = Idx.Count'Old + 1
+       and then Idx.Scanned = Upto
+       and then Idx.Truncated = Idx.Truncated'Old
+       and then (for all I in 1 .. Idx.Count'Old =>
+                   Idx.Spans (I) = Idx.Spans'Old (I))
+       and then (if Correct (Idx'Old, Buf)
+                   and then Start = Idx.Scanned'Old + 1
+                   and then Valid_Line (Buf, (Start, Length), Upto)
+                 then Correct (Idx, Buf));
    procedure Append
      (Idx    : in out Index;
       Start  : Byte_Index;
       Length : Byte_Count;
-      Upto   : Byte_Count) is
+      Upto   : Byte_Count;
+      Buf    : Buffer)
+   is
+      Saved : constant Index := Idx
+      with Ghost;
    begin
       Idx.Spans (Idx.Count + 1) := (Start => Start, Length => Length);
       Idx.Scanned := Upto;
       Idx.Count := Idx.Count + 1;
+      Same_Prefix (Saved, Idx, Buf, Saved.Count, Saved.Scanned);
    end Append;
 
    ----------
@@ -86,7 +133,11 @@ is
    ----------
 
    procedure Scan (Idx : in out Index; Buf : Buffer) is
-      Line_Start : Start_Range;
+      Was_Truncated : constant Boolean := Idx.Truncated
+      with Ghost;
+      Line_Start    : Start_Range;
+      Was_Correct   : constant Boolean := Correct (Idx, Buf)
+      with Ghost;
    begin
       if Idx.Scanned >= Buf'Last then
          return;                          --  nothing new to scan
@@ -100,7 +151,7 @@ is
 
          if Buf (P) = LF then
             if Idx.Count = Idx.Capacity then
-               Idx.Truncated := True;
+               Mark_Truncated (Idx, Buf);
                return;                     --  out of room; keep cursor put
 
             end if;
@@ -117,13 +168,18 @@ is
                  (Idx,
                   Start  => Line_Start,
                   Length => (CE + 1) - Line_Start,
-                  Upto   => P);
+                  Upto   => P,
+                  Buf    => Buf);
             end;
 
             Line_Start := P + 1;           --  next line begins after the LF
 
          end if;
 
+         pragma Loop_Invariant (Idx.Truncated = Was_Truncated);
+         pragma Loop_Invariant (if Was_Correct then Correct (Idx, Buf));
+         pragma
+           Loop_Invariant (for all Q in Idx.Scanned + 1 .. P => Buf (Q) /= LF);
          pragma Loop_Invariant (Idx.Count <= Idx.Capacity);
          pragma Loop_Invariant (Idx.Scanned <= P);
          pragma Loop_Invariant (Line_Start = Idx.Scanned + 1);
@@ -145,7 +201,7 @@ is
 
       end if;
       if Idx.Count = Idx.Capacity then
-         Idx.Truncated := True;
+         Mark_Truncated (Idx, Buf);
          return;
       end if;
 
@@ -154,7 +210,8 @@ is
         (Idx,
          Start  => Idx.Scanned + 1,
          Length => (Buf'Last + 1) - (Idx.Scanned + 1),
-         Upto   => Buf'Last);
+         Upto   => Buf'Last,
+         Buf    => Buf);
    end Seal;
 
    ------------------
@@ -165,10 +222,21 @@ is
    --  Scanned_Bytes (Idx) <= Size = Bytes'Last hold from the predicate, so
    --  Scan's/Seal's preconditions are met; their postconditions re-establish
    --  the predicate on the way out.
+   procedure Build (Idx : out Index; Buf : Buffer) is
+   begin
+      Idx :=
+        (Capacity  => Idx.Capacity,
+         Spans     => (others => (1, 0)),
+         Count     => 0,
+         Scanned   => 0,
+         Truncated => False);
+      Scan (Idx, Buf);
+      Seal (Idx, Buf);
+   end Build;
+
    procedure Index_All (D : in out Document) with Global => null is
    begin
-      Scan (D.Idx, D.Bytes);
-      Seal (D.Idx, D.Bytes);
+      Build (D.Idx, D.Bytes);
    end Index_All;
 
    procedure Dealloc is new Ada.Unchecked_Deallocation (Document, Doc_Ref);

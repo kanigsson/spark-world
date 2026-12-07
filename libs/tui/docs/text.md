@@ -45,34 +45,23 @@ Bytes := Line (Idx, Buf, 1);   --  a slice of Buf, no copy
 
 ## Proof status
 
-```
-gnatprove -P tui.gpr -u tui-text.adb   ->   Success: all checks proved (114 checks)
-```
+`Build` proves that the index partitions the input into complete LF lines and
+an optional nonempty final tail. The `Correct` predicate specifies each exact
+span, strips CR only before LF, and rules out gaps, overlaps and embedded LF
+bytes. If capacity is exhausted, `Truncated` is true and the retained prefix
+still satisfies the same specification. Otherwise every input byte is covered.
+`Line` proves its exact source slice, bounds and length.
 
-What is proved:
+`Scan` and `Seal` retain their incremental API. Their functional guarantees are
+conditional on the old index describing the supplied buffer's prefix. `Scan`
+also proves that a nontruncated pending tail has no LF; `Seal` uses that fact to
+finalize it. The index stores offsets, so it cannot detect changed historical
+bytes. Use `Build` for a fresh immutable document, and keep the documented
+append-only discipline for incremental input.
 
-- **No run-time errors** for all inputs — no overflow, no out-of-range index, no
-  range violation (SPARK "silver"). This includes the offset arithmetic
-  (CR-stripping, empty lines, line starts that sit one past the buffer end).
-- **A safety invariant on the index**: every recorded span lies within the
-  scanned prefix (`Start + Length <= Scanned + 1`). This is the contract that
-  makes slicing a line out of the buffer provably in-bounds — so `Line` cannot
-  read outside the buffer.
-- **`Line`'s length contract**: the returned slice's length equals the span's
-  length.
-
-What is **not** proved:
-
-- That lines are split at the *right* places — correct CRLF handling, correct
-  empty-line and unterminated-tail behaviour. There is no functional contract
-  describing the splitting, so gnatprove does not check it; that behavioural
-  correctness is pinned by the tests in `tests/`.
-- The **append-only usage contract** (between `Scan` calls the already-scanned
-  prefix must be unchanged) is documented, not machine-checked. Violating it
-  affects correctness, not safety.
-
-In short: the proofs say it **cannot crash and cannot slice out of bounds**; the
-tests say it **splits lines correctly**.
+The native suite independently enumerates short strings over printable bytes,
+CR and LF with capacities including zero and checks spans, coverage and
+truncation. `make prove` treats every unproved check as an error.
 
 ## Notes
 
