@@ -8,17 +8,19 @@ twice.
 
 ## Dependencies
 
-Three other projects in this repository:
+Shared projects in this repository:
 
 - `../../libs/tui` — the proved, I/O-free half: surfaces, panes, the pager
   engine.
 - `../../libs/tui_term` — the terminal driver, the one place syscalls are
   allowed.
+- `../../libs/source_syntax` — shared syntax policy, with `Git_View_Syntax`
+  retained as a compatibility name.
 - `../../libs/git_changes` — every repository query; this app issues no git
   commands itself.
 
-It is the only project here with three library dependencies, so it is what a
-change to any of them gets checked against.
+It exercises the shared terminal and syntax libraries, so keep its native and
+PTY fixtures passing when changing those interfaces.
 
 Don't work around bugs or shortcomings of those libraries here. Fix them
 directly in the library and report it. They are in this repository, so the fix

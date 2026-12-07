@@ -2,7 +2,7 @@ with Tui;
 with Tui.UTF8;
 with Tui.Width;
 
-package body Git_View_Syntax
+package body Source_Syntax
   with SPARK_Mode => On
 is
 
@@ -239,7 +239,7 @@ is
      Pre =>
        From in Line'Range
        and then To in From .. Line'Last
-       and then Word'Length in 1 .. 16
+       and then Word'Length in 1 .. 32
    is
       Off : Natural := 0;
    begin
@@ -274,30 +274,106 @@ is
       case Lang is
          when Ada_Lang         =>
             return
-              Same_Word (Line, From, To, "procedure", Fold)
-              or else Same_Word (Line, From, To, "function", Fold)
-              or else Same_Word (Line, From, To, "package", Fold)
+              Same_Word (Line, From, To, "abort", Fold)
+              or else Same_Word (Line, From, To, "abs", Fold)
+              or else Same_Word (Line, From, To, "abstract", Fold)
+              or else Same_Word (Line, From, To, "accept", Fold)
+              or else Same_Word (Line, From, To, "access", Fold)
+              or else Same_Word (Line, From, To, "aliased", Fold)
+              or else Same_Word (Line, From, To, "all", Fold)
+              or else Same_Word (Line, From, To, "and", Fold)
+              or else Same_Word (Line, From, To, "array", Fold)
+              or else Same_Word (Line, From, To, "at", Fold)
               or else Same_Word (Line, From, To, "begin", Fold)
-              or else Same_Word (Line, From, To, "end", Fold)
-              or else Same_Word (Line, From, To, "is", Fold)
-              or else Same_Word (Line, From, To, "type", Fold)
-              or else Same_Word (Line, From, To, "subtype", Fold)
-              or else Same_Word (Line, From, To, "record", Fold)
-              or else Same_Word (Line, From, To, "with", Fold)
-              or else Same_Word (Line, From, To, "use", Fold)
-              or else Same_Word (Line, From, To, "if", Fold)
-              or else Same_Word (Line, From, To, "then", Fold)
+              or else Same_Word (Line, From, To, "body", Fold)
+              or else Same_Word (Line, From, To, "case", Fold)
+              or else Same_Word (Line, From, To, "constant", Fold)
+              or else Same_Word (Line, From, To, "declare", Fold)
+              or else Same_Word (Line, From, To, "delay", Fold)
+              or else Same_Word (Line, From, To, "delta", Fold)
+              or else Same_Word (Line, From, To, "digits", Fold)
+              or else Same_Word (Line, From, To, "do", Fold)
               or else Same_Word (Line, From, To, "else", Fold)
               or else Same_Word (Line, From, To, "elsif", Fold)
-              or else Same_Word (Line, From, To, "loop", Fold)
+              or else Same_Word (Line, From, To, "end", Fold)
+              or else Same_Word (Line, From, To, "entry", Fold)
+              or else Same_Word (Line, From, To, "exception", Fold)
+              or else Same_Word (Line, From, To, "exit", Fold)
               or else Same_Word (Line, From, To, "for", Fold)
-              or else Same_Word (Line, From, To, "while", Fold)
-              or else Same_Word (Line, From, To, "return", Fold)
-              or else Same_Word (Line, From, To, "declare", Fold)
-              or else Same_Word (Line, From, To, "constant", Fold)
+              or else Same_Word (Line, From, To, "function", Fold)
+              or else Same_Word (Line, From, To, "generic", Fold)
+              or else Same_Word (Line, From, To, "goto", Fold)
+              or else Same_Word (Line, From, To, "if", Fold)
+              or else Same_Word (Line, From, To, "in", Fold)
+              or else Same_Word (Line, From, To, "interface", Fold)
+              or else Same_Word (Line, From, To, "is", Fold)
+              or else Same_Word (Line, From, To, "limited", Fold)
+              or else Same_Word (Line, From, To, "loop", Fold)
+              or else Same_Word (Line, From, To, "mod", Fold)
+              or else Same_Word (Line, From, To, "new", Fold)
+              or else Same_Word (Line, From, To, "not", Fold)
+              or else Same_Word (Line, From, To, "null", Fold)
+              or else Same_Word (Line, From, To, "of", Fold)
+              or else Same_Word (Line, From, To, "or", Fold)
+              or else Same_Word (Line, From, To, "others", Fold)
+              or else Same_Word (Line, From, To, "out", Fold)
+              or else Same_Word (Line, From, To, "overriding", Fold)
+              or else Same_Word (Line, From, To, "package", Fold)
+              or else Same_Word (Line, From, To, "parallel", Fold)
+              or else Same_Word (Line, From, To, "pragma", Fold)
               or else Same_Word (Line, From, To, "private", Fold)
-              or else Same_Word (Line, From, To, "body", Fold)
-              or else Same_Word (Line, From, To, "null", Fold);
+              or else Same_Word (Line, From, To, "procedure", Fold)
+              or else Same_Word (Line, From, To, "protected", Fold)
+              or else Same_Word (Line, From, To, "raise", Fold)
+              or else Same_Word (Line, From, To, "range", Fold)
+              or else Same_Word (Line, From, To, "record", Fold)
+              or else Same_Word (Line, From, To, "rem", Fold)
+              or else Same_Word (Line, From, To, "renames", Fold)
+              or else Same_Word (Line, From, To, "requeue", Fold)
+              or else Same_Word (Line, From, To, "return", Fold)
+              or else Same_Word (Line, From, To, "reverse", Fold)
+              or else Same_Word (Line, From, To, "select", Fold)
+              or else Same_Word (Line, From, To, "separate", Fold)
+              or else Same_Word (Line, From, To, "some", Fold)
+              or else Same_Word (Line, From, To, "subtype", Fold)
+              or else Same_Word (Line, From, To, "synchronized", Fold)
+              or else Same_Word (Line, From, To, "tagged", Fold)
+              or else Same_Word (Line, From, To, "task", Fold)
+              or else Same_Word (Line, From, To, "terminate", Fold)
+              or else Same_Word (Line, From, To, "then", Fold)
+              or else Same_Word (Line, From, To, "type", Fold)
+              or else Same_Word (Line, From, To, "until", Fold)
+              or else Same_Word (Line, From, To, "use", Fold)
+              or else Same_Word (Line, From, To, "when", Fold)
+              or else Same_Word (Line, From, To, "while", Fold)
+              or else Same_Word (Line, From, To, "with", Fold)
+              or else Same_Word (Line, From, To, "xor", Fold)
+              or else Same_Word (Line, From, To, "pre", Fold)
+              or else Same_Word (Line, From, To, "post", Fold)
+              or else Same_Word (Line, From, To, "pre_class", Fold)
+              or else Same_Word (Line, From, To, "post_class", Fold)
+              or else Same_Word (Line, From, To, "global", Fold)
+              or else Same_Word (Line, From, To, "depends", Fold)
+              or else Same_Word (Line, From, To, "ghost", Fold)
+              or else Same_Word (Line, From, To, "spark_mode", Fold)
+              or else Same_Word (Line, From, To, "abstract_state", Fold)
+              or else Same_Word (Line, From, To, "initializes", Fold)
+              or else Same_Word (Line, From, To, "refined_state", Fold)
+              or else Same_Word (Line, From, To, "refined_global", Fold)
+              or else Same_Word (Line, From, To, "refined_depends", Fold)
+              or else Same_Word (Line, From, To, "refined_post", Fold)
+              or else Same_Word (Line, From, To, "contract_cases", Fold)
+              or else Same_Word (Line, From, To, "loop_invariant", Fold)
+              or else Same_Word (Line, From, To, "loop_variant", Fold)
+              or else Same_Word (Line, From, To, "subprogram_variant", Fold)
+              or else Same_Word (Line, From, To, "always_terminates", Fold)
+              or else Same_Word (Line, From, To, "exceptional_cases", Fold)
+              or else Same_Word (Line, From, To, "no_return", Fold)
+              or else Same_Word
+                        (Line, From, To, "default_initial_condition", Fold)
+              or else Same_Word (Line, From, To, "type_invariant", Fold)
+              or else Same_Word (Line, From, To, "dynamic_predicate", Fold)
+              or else Same_Word (Line, From, To, "static_predicate", Fold);
 
          when C_Family         =>
             return
@@ -512,4 +588,4 @@ is
       end;
    end Display_Column;
 
-end Git_View_Syntax;
+end Source_Syntax;
