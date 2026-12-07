@@ -23,6 +23,12 @@ and literal, includes overlapping occurrences, and skips binary data and links.
 An explicit worktree path can name an untracked file. A final symlink can be
 inspected as link text.
 
+A path view starts with lines 1–40. If more lines follow, the footer gives the
+total and the next `--lines` range. For an explicit selection or a reference,
+a partial-view footer reports the lines actually displayed, including context.
+`changes` reports insertions at their new line number, deletions at their old
+line number, and replacements with both ranges.
+
 Use `search --path PATH` to restrict results to a repository-relative file or
 directory. Repeat it to search several locations in one pass. Names are literal,
 including glob characters. An added-line search uses the new path of a rename;

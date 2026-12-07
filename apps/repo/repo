@@ -13,6 +13,7 @@ import sys
 WORKER = Path(__file__).resolve().with_name("repo_worker")
 PREFIX = "repo1."
 MAX_BYTES = 64 * 1024 * 1024
+SHOW_PAGE_LINES = 40
 
 
 def reference(parts):
@@ -51,7 +52,24 @@ def json_bytes(name, data):
         return {name: None, name + "_base64": base64.b64encode(data).decode("ascii")}
 
 
-def emit_locations(blob, args):
+def line_range(first, count):
+    if count == 1:
+        return f"line {first}"
+    return f"lines {first}–{first + count - 1}"
+
+
+def describe_span(span):
+    old, new = span["old"], span["new"]
+    if old and new:
+        return (f"Replaced old {line_range(old['first'], old['count'])} "
+                f"with new {line_range(new['first'], new['count'])}")
+    side = old or new
+    count = side["count"]
+    action = "deleted" if old else "inserted"
+    return f"{count} {'line' if count == 1 else 'lines'} {action} at line {side['first']}"
+
+
+def emit_locations(blob, args, default_view=False):
     fields = iter(blob.split(b"\0"))
     for tag in fields:
         if not tag:
@@ -62,7 +80,10 @@ def emit_locations(blob, args):
             elif tag == b"truncated":
                 print("More matches available. Increase --limit.", file=sys.stderr)
             continue
-        if tag != b"location":
+        total_lines = None
+        if tag == b"partial-view":
+            total_lines = int(next(fields))
+        elif tag != b"location":
             raise ValueError("invalid worker response")
         parts = [next(fields) for _ in range(8)]
         line, text = int(next(fields)), next(fields)
@@ -81,6 +102,16 @@ def emit_locations(blob, args):
                 rows.pop()
             for number, row in enumerate(rows, line):
                 print(f"{number:>5}  {escaped(row)}")
+            if total_lines is not None:
+                if not rows:
+                    print(f"Showing 0 of {total_lines} lines (at end of file).")
+                    continue
+                footer = f"Showing {line_range(line, len(rows))} of {total_lines}."
+                if default_view:
+                    next_line = line + len(rows)
+                    stop = min(total_lines, next_line + SHOW_PAGE_LINES - 1)
+                    footer += f" Continue with --lines {next_line}..{stop}."
+                print(footer)
 
 
 def number(value):
@@ -135,7 +166,7 @@ def parser():
     show.add_argument("location")
     show.add_argument("--path", action="store_true", help="treat the operand literally as a path")
     selection = show.add_mutually_exclusive_group()
-    selection.add_argument("--lines", help="one-based inclusive line range (default 1..40)")
+    selection.add_argument("--lines", help=f"one-based inclusive line range (default 1..{SHOW_PAGE_LINES})")
     selection.add_argument("--bytes", help="zero-based half-open byte range")
     show.add_argument("--context", type=number, help="extra lines before and after selection")
     edit = sub.add_parser("edit", help="preview or apply an exact worktree replacement")
@@ -164,7 +195,7 @@ def locate(args):
         context = 3 if args.context is None else args.context
         return [state, path, digest, kind, "bytes", a, b, str(context), root, git_dir]
     unit = "bytes" if args.bytes is not None else "lines"
-    a, b = interval(args.bytes if unit == "bytes" else args.lines or "1..40", int(unit == "lines"))
+    a, b = interval(args.bytes if unit == "bytes" else args.lines or f"1..{SHOW_PAGE_LINES}", int(unit == "lines"))
     return [args.at or "worktree", args.location, "", "", unit, a, b, str(args.context or 0), "", ""]
 
 
@@ -179,10 +210,7 @@ def run():
                 names = [escaped(side["path"].encode("latin1")) for side in (f["old"], f["new"]) if side]
                 print(f'{f["kind"]}  {" -> ".join(dict.fromkeys(names))}')
                 for span in f["spans"]:
-                    def side(key):
-                        r = span[key]
-                        return f'{r["first"]},{r["count"]}' if r else "empty"
-                    print(f'  -{side("old")} +{side("new")}')
+                    print(f"  {describe_span(span)}")
     elif args.command == "search":
         scope = "added" if args.added else "removed" if args.removed else "all"
         if args.base is not None and scope == "all":
@@ -202,7 +230,9 @@ def run():
                        "bytes", a, b, "0", root, git_dir, "-" if args.replacement_file is None else args.replacement_file], stdin=data)
         sys.stdout.buffer.write(result)
     else:
-        emit_locations(work(["show-ref" if args.refs else "show", *locate(args)]), args)
+        location = locate(args)
+        default_view = location[4] == "lines" and args.lines is None and args.context is None
+        emit_locations(work(["show-ref" if args.refs else "show", *location]), args, default_view)
 
 
 if __name__ == "__main__":

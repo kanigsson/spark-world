@@ -104,9 +104,15 @@ procedure Repo_Worker is
    procedure Location
      (State, Path, Version, Kind : String;
       First, Stop, Line          : Natural;
-      Text                       : String) is
+      Text                       : String;
+      Total_Lines                : Natural := 0) is
    begin
-      Field ("location");
+      if Total_Lines > 0 then
+         Field ("partial-view");
+         Field (Num (Total_Lines));
+      else
+         Field ("location");
+      end if;
       Field (Root_Path (Repo));
       Field (Git_Directory (Repo));
       Field (State);
@@ -410,7 +416,11 @@ procedure Repo_Worker is
                First,
                Stop,
                Start_Line,
-               Text (Start + 1 .. Last));
+               Text (Start + 1 .. Last),
+               Total_Lines =>
+                 (if Start > 0 or else Last < Text'Length
+                  then Line_At (Text, Text'Length - 1)
+                  else 0));
          end;
       end;
    end Read_Location;

@@ -41,6 +41,47 @@ class Repository(unittest.TestCase):
     def rows(self, *args):
         return [json.loads(line) for line in self.cli(*args, "--json").splitlines()]
 
+    def test_show_partial_view(self):
+        lines = [f"row {n}" for n in range(1, 148)]
+        for ending in ("", "\n"):
+            with self.subTest(ending=ending):
+                self.file.write_text("\n".join(lines) + ending)
+                page = self.cli("show", "new").decode().splitlines()
+                self.assertEqual(page[:-1], [f"{n:>5}  row {n}" for n in range(1, 41)])
+                self.assertEqual(page[-1], "Showing lines 1–40 of 147. Continue with --lines 41..80.")
+                end = self.cli("show", "new", "--lines", "146..160", "--context", "1")
+                self.assertEqual(end.decode().splitlines(), [
+                    "  145  row 145", "  146  row 146", "  147  row 147", "Showing lines 145–147 of 147."])
+
+        ref = self.cli("show", "new", "--lines", "60", "--refs").strip()
+        self.assertEqual(self.cli("show", ref, "--context", "0").decode().splitlines(),
+                         ["   60  row 60", "Showing line 60 of 147."])
+        record, = self.rows("show", ref, "--context", "0")
+        self.assertEqual((record["ref"], record["line"], record["text"]),
+                         (ref.decode(), 60, "row 60\n"))
+
+    def test_show_page_boundaries(self):
+        for size in (0, 1, 40, 41):
+            with self.subTest(size=size):
+                self.file.write_bytes(b"\n" * size)
+                expected = [f"{n:>5}  " for n in range(1, min(size, 40) + 1)]
+                if size == 41:
+                    expected.append("Showing lines 1–40 of 41. Continue with --lines 41..41.")
+                self.assertEqual(self.cli("show", "new").decode().splitlines(), expected)
+        self.assertEqual(self.cli("show", "new", "--bytes", "41..41"),
+                         b"Showing 0 of 41 lines (at end of file).\n")
+
+    def test_changes_hunk_descriptions(self):
+        self.file.write_text("keep A\ndelete\nkeep B\nold 1\nold 2\nkeep C\n")
+        self.git("add", "new")
+        self.git("commit", "-qm", "hunk positions")
+        self.file.write_text("a\nb\nc\nd\ne\nkeep A\nkeep B\nnew\nkeep C\n")
+        self.assertEqual(self.cli("changes").decode().splitlines()[1:], [
+            "  5 lines inserted at line 1",
+            "  1 line deleted at line 2",
+            "  Replaced old lines 4–5 with new line 8",
+        ])
+
     def test_added_lines_and_pinned_references(self):
         args = ["search", "needle", "--added", "--base", "merge-base:main", "--at", "HEAD"]
         a, b, end = self.rows(*args)
