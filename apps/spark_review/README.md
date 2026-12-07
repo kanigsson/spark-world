@@ -20,7 +20,7 @@ bin/spark-review --no-pager --color=always | less -R
 The native pager starts automatically when stdin and stdout are terminals.
 `--no-pager` prints to stdout; `--color=auto|always|never` controls ANSI styling.
 Auto color respects `NO_COLOR` and `TERM=dumb`. `--theme=dark|light` selects the
-coordinated palette (default dark). `-U N`, `-UN` and `--context N` set context.
+coordinated palette (default light). `-U N`, `-UN` and `--context N` set context.
 Use `--` before Git path filters, or before filenames beginning with `-` in
 `--no-index` mode. Neither Git state nor input files are modified.
 

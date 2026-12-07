@@ -24,7 +24,7 @@ procedure Spark_Review_Main with SPARK_Mode => Off is
    type Choice is (Auto, Always, Never);
    Pager_Mode, Color_Mode                     : Choice := Auto;
    Scheme                                     : Review_Style.Theme :=
-     Review_Style.Dark;
+     Review_Style.Light;
    Context                                    : Natural := 3;
    Staged, No_Index, After_Options, Exit_Code : Boolean := False;
    I                                          : Positive := 1;
@@ -89,7 +89,7 @@ procedure Spark_Review_Main with SPARK_Mode => Off is
       Put_Line ("  --pager=auto|always|never  auto pages on a terminal");
       Put_Line ("  --no-pager             print the document to stdout");
       Put_Line
-        ("  --theme=dark|light     coordinated syntax and pale change backgrounds");
+        ("  --theme=dark|light     coordinated palette (default light)");
       Put_Line
         ("  --exit-code            return 1 for differences (otherwise 0)");
       Put_Line
