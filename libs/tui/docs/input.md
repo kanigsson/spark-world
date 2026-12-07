@@ -1,10 +1,8 @@
 # Tui.Input
 
 A byte-at-a-time terminal **input decoder** — raw bytes in, typed key events out
-— written in SPARK and proved free of run-time errors. Crate #2 of the TUI
-ecosystem (see the parent `ROADMAP.md`), and the second consumer of the `Tui.*`
-root namespace. See **Proof status** for exactly what the proofs do and don't
-cover.
+— written in SPARK with functional transition proofs. See **Proof status**
+for the exact boundary.
 
 ## What it is
 
@@ -39,29 +37,28 @@ for them), and `ESC <byte>` as an Alt-modified key.
 
 ## Proof status
 
-```
-gnatprove -P tui.gpr -u tui-input.adb   ->   Success: all checks proved (72 checks)
-```
+`Feed` proves `Follows`: an exact finite-state transition relation over every
+admissible decoder state and input byte. The specification independently states
+the next parser state, scalar accumulator and pending count, CSI parameters,
+emitted event and availability. Mapping tables cover ASCII/control/Alt keys,
+CSI/SS3 navigation and function keys, modifiers and SGR mouse reports. Parameter
+values stop accumulating above 999 and separators saturate at parameter three.
 
-What is proved: **no run-time errors** across every possible byte sequence (the
-SPARK "silver" level), plus `Flush`'s one functional contract (a pending bare
-`ESC` resolves to `Escape`). Notably, an internal type predicate ties the UTF-8
-accumulator to the number of continuation bytes still expected, which is what
-proves the `Acc * 64 + …` assembly steps cannot overflow. (Consequence: every
-state transition that moves coupled fields assigns the record *as a whole* —
-field-by-field updates would transiently break that predicate.)
+UTF-8 completion rejects overlong encodings, surrogates and values above
+U+10FFFF. Invalid lead bytes produce `Unknown` immediately; an unexpected byte
+inside a sequence aborts it and is dropped. `Flush` proves the complete reset
+and result, including the absence of an event for every partial sequence other
+than a bare ESC. An internal predicate proves accumulator arithmetic in range.
 
-What is **not** proved: that each byte sequence maps to the *right* event — that
-`ESC [ A` is `Up`, that `0x03` is `Ctrl-C`, and so on. The decoder carries no
-functional contract describing the mapping, so gnatprove does not check it. That
-behavioural correctness is pinned by the tests in `tests/`, not by proof. In
-short: the proofs say the decoder **cannot crash or misbehave on any input**;
-the tests say it **decodes the right keys**.
+These are functional contracts, proved by GNATprove FSF 16. The native suite
+also checks concrete mappings and malformed input; the UTF-8 sweep compares
+keyboard events against independently encoded Unicode scalars. Timing and byte
+acquisition belong to the driver and remain outside the theorem.
 
 ## v1 assumptions (documented, revisitable)
 
-- Malformed/aborted sequences emit `Unknown` and the offending byte is dropped
-  (not re-fed). Fine for a pager that ignores unknown keys.
+- Invalid lead bytes and invalid completed scalars emit `Unknown`. An aborted
+  sequence drops the offending byte without emitting an event or re-feeding it.
 - `Ctrl-H` / `Ctrl-I` / `Ctrl-M` alias `Backspace` / `Tab` / `Enter`.
 - `Ctrl-<letter>` reports the uppercase code point (e.g. `Ctrl-C` → 67).
 - `Alt` + multibyte is not decoded (rare; yields `Unknown`).

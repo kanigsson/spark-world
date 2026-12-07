@@ -11,7 +11,7 @@ with Tui.Surface.Diff;
 procedure Test_Surface is
 
 begin
-   Start ("test_surface", Echo_Passes => True);
+   Start ("test_surface");
    --  Blank surface is all blank cells.
    declare
       S : constant Surface := Blank (4, 8);
@@ -103,5 +103,55 @@ begin
       Check (Get (Screen, 1, 1) = Blank_Cell, "empty source copies nothing");
    end;
 
+   --  Independent row scan over every pair of six-cell binary frames.
+   for Old_Mask in 0 .. 63 loop
+      for New_Mask in 0 .. 63 loop
+         declare
+            P           : Surface := Blank (2, 3);
+            C           : Surface := Blank (2, 3);
+            Buf         : Diff.Change_Array (1 .. 6);
+            N, Expected : Natural := 0;
+         begin
+            for R in Row_Index range 1 .. 2 loop
+               for Col in Col_Index range 1 .. 3 loop
+                  declare
+                     Bit : constant Natural :=
+                       (Natural (R) - 1) * 3 + Natural (Col) - 1;
+                  begin
+                     if (Old_Mask / 2**Bit) mod 2 = 1 then
+                        Set (P, R, Col, (Glyph => '#', others => <>));
+                     end if;
+                     if (New_Mask / 2**Bit) mod 2 = 1 then
+                        Set (C, R, Col, (Glyph => '#', others => <>));
+                     end if;
+                  end;
+               end loop;
+            end loop;
+            Diff.Compute (P, C, Buf, N);
+            for R in Row_Index range 1 .. 2 loop
+               for Col in Col_Index range 1 .. 3 loop
+                  if Get (P, R, Col) /= Get (C, R, Col) then
+                     Expected := Expected + 1;
+                     Check
+                       (Expected <= N
+                        and then Buf (Expected).Row = R
+                        and then Buf (Expected).Column = Col
+                        and then Buf (Expected).Value = Get (C, R, Col),
+                        "independent frame change order/value");
+                  end if;
+               end loop;
+            end loop;
+            Check (N = Expected, "exact frame change count");
+         end;
+      end loop;
+   end loop;
+   declare
+      P   : constant Surface := Blank (3, 0);
+      Buf : Diff.Change_Array (1 .. 0);
+      N   : Natural;
+   begin
+      Diff.Compute (P, P, Buf, N);
+      Check (N = 0, "empty-width frame has no changes");
+   end;
    Report;
 end Test_Surface;

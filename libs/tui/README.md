@@ -8,8 +8,7 @@ free of run-time errors, no I/O and no OS anywhere in it.
 
 The terminal itself lives in `tui_term`, the other half of the ecosystem in
 this repository. That split is the one boundary in it, and it is about trust
-rather than size: `tui_term` is `SPARK_Mode => Off` because it owns termios,
-signals and controlled types, so keeping it separate is what makes "this
+rather than size: `tui_term` keeps termios, signals and controlled types outside SPARK, so keeping it separate is what makes "this
 library performs no I/O" a structural fact instead of a convention — and keeps
 syscalls out of the build closure of everyone who only needs the proved parts.
 
@@ -80,9 +79,10 @@ docs/          per-layer documentation: what each is, and what its proofs cover
 
 ## What proof does and does not say
 
-The byte-to-pager path has functional contracts: strict UTF-8 decoding, membership
+The byte-to-pager path has functional contracts: strict UTF-8 encoding/decoding, membership
 in the shipped width tables, exact line partitioning, exact viewport motion,
-nearest literal matches, and every rendered surface cell. `Pager.Layout.Pixel`
+nearest literal matches, exact keyboard decoder transitions, complete unique
+frame differences, and every rendered surface cell. `Pager.Layout.Pixel`
 is a one-column observation model; `Pager.Render.Draw` proves that the complete
 surface agrees with it, including tabs, clipping, wide-glyph continuation blanks
 and blank rows after EOF. Styling is a later operation.

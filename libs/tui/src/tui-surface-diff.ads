@@ -27,42 +27,16 @@ is
    --  Total cells. Within Natural because each dimension <= Max_Extent, so the
    --  product is at most 4096 * 4096 = 16_777_216.
 
-   --  Compute the cells that differ between Previous and Current.
-   --
-   --  The caller supplies the output buffer; the diff allocates nothing. The
-   --  buffer must be able to hold the worst case (every cell changed), which
-   --  is why the precondition demands Changes'Length >= Cell_Count.
-   procedure Compute
-     (Previous, Current : Surface;
-      Changes           : out Change_Array;
-      Count             : out Natural)
-   with
-     Pre  =>
-       Same_Geometry (Previous, Current)
-       and then Changes'First = 1
-       and then Changes'Length >= Cell_Count (Current),
-     Post =>
-       Count
-       <= Changes'Length
-          --  SOUNDNESS: every reported change is a genuine difference and
-          --  carries Current's value. This part proves today.
-       and then (for all I in 1 .. Count =>
-                   In_Bounds (Current, Changes (I).Row, Changes (I).Column)
-                   and then Changes (I).Value
-                            = Get
-                                (Current, Changes (I).Row, Changes (I).Column)
-                   and then Get (Previous, Changes (I).Row, Changes (I).Column)
-                            /= Get
-                                 (Current,
-                                  Changes (I).Row,
-                                  Changes (I).Column));
+   function Earlier (A, B : Cell_Change) return Boolean
+   is (A.Row < B.Row or else (A.Row = B.Row and then A.Column < B.Column));
 
-   --  COMPLETENESS and UNIQUENESS — every differing cell appears exactly once
-   --  — are the two further properties that make this a *correct* minimal
-   --  diff rather than merely a *sound* one. They are stated as the ghost
-   --  lemma below and are the next proof milestone; establishing them will
-   --  likely need a small ghost model of "cells seen so far". Kept separate so
-   --  the soundness contract above can be relied on in the meantime.
+   --  Strict row-major order entails uniqueness of every reported position.
+   function Ordered (Changes : Change_Array; Count : Natural) return Boolean
+   is (for all I in 1 .. Count =>
+         (for all J in 1 .. Count =>
+            (if I < J then Earlier (Changes (I), Changes (J)))))
+   with Ghost, Pre => Changes'First = 1 and then Count <= Changes'Length;
+
    function Is_Complete
      (Previous, Current : Surface; Changes : Change_Array; Count : Natural)
       return Boolean
@@ -79,4 +53,29 @@ is
        and then Changes'First = 1
        and then Count <= Changes'Length;
 
+   --  Exact minimal change set, in row-major order. Every differing cell is
+   --  present exactly once with its new value; equal cells never appear.
+   procedure Compute
+     (Previous, Current : Surface;
+      Changes           : out Change_Array;
+      Count             : out Natural)
+   with
+     Pre  =>
+       Same_Geometry (Previous, Current)
+       and then Changes'First = 1
+       and then Changes'Length >= Cell_Count (Current),
+     Post =>
+       Count <= Changes'Length
+       and then (for all I in 1 .. Count =>
+                   In_Bounds (Current, Changes (I).Row, Changes (I).Column)
+                   and then Changes (I).Value
+                            = Get
+                                (Current, Changes (I).Row, Changes (I).Column)
+                   and then Get (Previous, Changes (I).Row, Changes (I).Column)
+                            /= Get
+                                 (Current,
+                                  Changes (I).Row,
+                                  Changes (I).Column))
+       and then Ordered (Changes, Count)
+       and then Is_Complete (Previous, Current, Changes, Count);
 end Tui.Surface.Diff;

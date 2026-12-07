@@ -133,6 +133,28 @@ begin
    Decode ((1 => 16#FF#), False, E, N);
    Check (N = 1 and then E.Kind = Unknown, "0xFF -> Unknown");
 
+   Decode ((16#F0#, 16#9F#, 16#98#, 16#80#), False, E, N);
+   Check
+     (N = 1 and then E.Kind = Char and then E.Code = 16#1F600#,
+      "four-byte scalar");
+   Decode ((16#E0#, 16#80#, 16#80#), False, E, N);
+   Check (N = 1 and then E.Kind = Unknown, "overlong three-byte rejected");
+   Decode ((16#ED#, 16#A0#, 16#80#), False, E, N);
+   Check (N = 1 and then E.Kind = Unknown, "surrogate rejected");
+   Decode ((16#F4#, 16#90#, 16#80#, 16#80#), False, E, N);
+   Check (N = 1 and then E.Kind = Unknown, "above Unicode rejected");
+   Decode ((16#F0#, 16#80#, 16#80#, 16#80#), False, E, N);
+   Check (N = 1 and then E.Kind = Unknown, "overlong four-byte rejected");
+   Decode ((16#C0#, 16#80#), False, E, N);
+   Check
+     (N = 2 and then E.Kind = Unknown, "invalid lead rejected immediately");
+   Decode ((16#E2#, C ('x'), C ('z')), False, E, N);
+   Check
+     (N = 1 and then E.Kind = Char and then E.Code = Character'Pos ('z'),
+      "malformed continuation dropped then ground recovers");
+   Decode ((16#1B#, C ('['), C ('1')), True, E, N);
+   Check (N = 0, "partial CSI flush emits nothing");
+
    --  SGR mouse reports: ESC [ < Pb ; Px ; Py M (press) / m (release).
    Decode
      ((16#1B#,

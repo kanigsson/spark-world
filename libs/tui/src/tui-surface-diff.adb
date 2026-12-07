@@ -27,20 +27,21 @@ is
                  (Row => R, Column => C, Value => Get (Current, R, C));
             end if;
 
-            --  Invariant at the END of the body so it captures the increment
-            --  just made. After handling cell (R, C) we have recorded at most
-            --  one change per cell visited so far in this row, on top of the
-            --  full rows below R.
             pragma
               Loop_Invariant
                 (N
                    <= (Natural (R) - 1)
                       * Natural (Current.Cols)
                       + Natural (C));
+            pragma Loop_Invariant (N <= Changes'Length);
+            pragma Loop_Invariant (Ordered (Changes, N));
             pragma
               Loop_Invariant
                 (for all I in 1 .. N =>
                    In_Bounds (Current, Changes (I).Row, Changes (I).Column)
+                   and then (Changes (I).Row < R
+                             or else (Changes (I).Row = R
+                                      and then Changes (I).Column <= C))
                    and then Changes (I).Value
                             = Get
                                 (Current, Changes (I).Row, Changes (I).Column)
@@ -49,22 +50,41 @@ is
                                  (Current,
                                   Changes (I).Row,
                                   Changes (I).Column));
+            pragma
+              Loop_Invariant
+                (for all RR in Row_Index range 1 .. R =>
+                   (for all CC in Col_Index range 1 .. Current.Cols =>
+                      (if (RR < R or else CC <= C)
+                         and then Get (Previous, RR, CC)
+                                  /= Get (Current, RR, CC)
+                       then
+                         (for some I in 1 .. N =>
+                            Changes (I).Row = RR
+                            and then Changes (I).Column = CC))));
          end loop;
-
-         --  After a full row, N is bounded by all rows visited so far.
          pragma Loop_Invariant (N <= Natural (R) * Natural (Current.Cols));
+         pragma Loop_Invariant (N <= Changes'Length);
+         pragma Loop_Invariant (Ordered (Changes, N));
          pragma
            Loop_Invariant
              (for all I in 1 .. N =>
                 In_Bounds (Current, Changes (I).Row, Changes (I).Column)
+                and then Changes (I).Row <= R
                 and then Changes (I).Value
                          = Get (Current, Changes (I).Row, Changes (I).Column)
                 and then Get (Previous, Changes (I).Row, Changes (I).Column)
                          /= Get
                               (Current, Changes (I).Row, Changes (I).Column));
+         pragma
+           Loop_Invariant
+             (for all RR in Row_Index range 1 .. R =>
+                (for all CC in Col_Index range 1 .. Current.Cols =>
+                   (if Get (Previous, RR, CC) /= Get (Current, RR, CC)
+                    then
+                      (for some I in 1 .. N =>
+                         Changes (I).Row = RR
+                         and then Changes (I).Column = CC))));
       end loop;
-
       Count := N;
    end Compute;
-
 end Tui.Surface.Diff;

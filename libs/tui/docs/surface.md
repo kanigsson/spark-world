@@ -1,12 +1,8 @@
 # Tui.Surface
 
 An in-memory grid of styled terminal cells, plus a minimal frame **diff**,
-written in SPARK and proved free of run-time errors (with a soundness contract
-on the diff). This is step one of a small TUI ecosystem (a pager, then a key
-decoder, then host apps such as a git-history navigator). It is the
-most-depended-upon piece, so it is built first and to a deliberately high bar —
-it sets the template every later layer copies. See **Proof status** for exactly
-what is and isn't proved.
+written in SPARK with functional contracts. See **Proof status** for the exact
+scope.
 
 ## What it is
 
@@ -34,40 +30,23 @@ reads it. The library performs no I/O and touches no terminal.
    precisely so a consumer never drags I/O in. The driver is its own crate,
    `tui_term`, `SPARK_Mode => Off` at its edges — the one boundary in the
    ecosystem that is about trust rather than size.
-4. **Contracts first, then proof, then completeness.** Specs state the full
-   intent; we prove soundness + absence-of-run-time-error now and tighten
-   toward full functional correctness (see below).
-5. **gnatprove and tests are both first-class.** Proof covers all inputs; the
-   tests in `tests/` pin concrete expectations and double as examples.
+4. **Contracts and independent tests.** Proof covers the stated properties for
+   all admissible inputs; native examples and exhaustive small-frame tests
+   check concrete expectations.
 
 ## Proof status
 
-```
-gnatprove -P tui.gpr -u tui-surface.adb   ->   Success: all checks proved (175 checks)
-```
+`Set`, `Blank`, `Clear` and `Copy` prove their results and complete frame
+conditions. `Diff.Compute` proves an exact minimal change set: every reported
+cell differs and carries its new value, every differing cell is present, and
+the results are strictly ordered by row and column. Strict ordering implies
+uniqueness. Its loop invariants track soundness, order and coverage through
+the visited prefix of the grid, including empty dimensions.
 
-"All checks proved" means every verification condition arising from the
-contracts *in the code* is discharged. It is **not** a blanket claim of
-functional correctness — only the properties actually written as contracts are
-proved. Concretely, what is proved:
-
-- **No run-time errors** anywhere — no overflow, no out-of-range index, no range
-  violation (this is the SPARK "silver" level).
-- The **`Set` / `Blank` / `Clear` / `Copy` frame conditions** — each touches
-  exactly the cells it should and leaves the rest unchanged; for `Copy` this
-  includes full functional correctness (the target rectangle equals the
-  source, cell for cell).
-- **Diff soundness** — every change `Compute` reports is a genuine difference
-  carrying the new value.
-
-What is **not** yet proved (and so must not be assumed):
-
-- **Diff completeness / uniqueness** — that *every* differing cell appears, and
-  exactly once. The property is written as the ghost function `Is_Complete` in
-  `tui-surface-diff.ads` but is **not** part of `Compute`'s postcondition yet, so
-  gnatprove does not check it. Promoting it is the next proof milestone and will
-  likely need a small ghost model of "cells seen so far". Until then,
-  completeness rests only on the behavioural tests.
+The functional properties are postconditions checked by GNATprove FSF 16;
+`Is_Complete` is part of `Compute`'s contract. Native tests independently scan
+all pairs of six-cell binary frames and compare the full ordered change list.
+Actual terminal display remains a driver concern.
 
 ## Where this lives
 

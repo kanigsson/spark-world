@@ -2,16 +2,15 @@ package body Tui.Input
   with SPARK_Mode => On
 is
 
-   Unknown_Event : constant Key_Event :=
-     (Kind => Unknown, Mods => No_Modifiers, Code => 0, others => <>);
-
    ---------------------------------------------------------------------------
    --  Helpers
    ---------------------------------------------------------------------------
 
    --  Decode the CSI modifier parameter (e.g. 5 -> Ctrl). The encoding is
    --  (value - 1) as a bitmask: bit 0 Shift, bit 1 Alt, bit 2 Ctrl.
-   function Mods_Of (P : Param_Val) return Modifiers is
+   function Mods_Of (P : Param_Val) return Modifiers
+   with Post => Mods_Of'Result = Modifier_Model (P)
+   is
       Bits : Natural;
    begin
       if P = 0 then
@@ -25,7 +24,9 @@ is
    end Mods_Of;
 
    --  Map the numeric parameter of an "ESC [ n ~" sequence to a key.
-   function Tilde_Key (P : Param_Val) return Key_Kind is
+   function Tilde_Key (P : Param_Val) return Key_Kind
+   with Post => Tilde_Key'Result = Tilde_Model (P)
+   is
    begin
       case P is
          when 1 | 7  =>
@@ -91,7 +92,9 @@ is
    --  DEL) as a key event, with the given Alt modifier folded in. Bytes
    --  outside that range (e.g. a UTF-8 lead) yield Unknown; the Ground state
    --  handles those before reaching here.
-   function Simple_Event (B : Byte; Alt : Boolean) return Key_Event is
+   function Simple_Event (B : Byte; Alt : Boolean) return Key_Event
+   with Post => Simple_Event'Result = Simple_Model (B, Alt)
+   is
       M : constant Modifiers := (Ctrl => False, Alt => Alt, Shift => False);
    begin
       if B = 16#0D# or else B = 16#0A# then
@@ -133,7 +136,26 @@ is
    --  Note: the decoder's predicate couples St, Pending and Acc, so these
    --  fields must move together. We always assign the record as a whole rather
    --  than field-by-field, which would transiently break the predicate.
-   procedure Start_Utf8 (D : out Decoder; B : Byte) is
+   procedure Start_Utf8 (D : out Decoder; B : Byte)
+   with
+     Pre  => B in 16#C2# .. 16#F4#,
+     Post =>
+       D
+       = (St      => In_Utf8,
+          Acc     =>
+            (if B < 224
+             then Natural (B) - 192
+             elsif B < 240
+             then Natural (B) - 224
+             else Natural (B) - 240),
+          Pending => (if B < 224 then 1 elsif B < 240 then 2 else 3),
+          Minimum => (if B < 224 then 128 elsif B < 240 then 2048 else 65536),
+          P1      => 0,
+          P2      => 0,
+          P3      => 0,
+          PIdx    => 1,
+          Mouse   => False)
+   is
       P : Pending_Count;
       A : Acc_Type;
    begin
@@ -152,6 +174,7 @@ is
         (St      => In_Utf8,
          Acc     => A,
          Pending => P,
+         Minimum => (if B < 224 then 128 elsif B < 240 then 2048 else 65536),
          P1      => 0,
          P2      => 0,
          P3      => 0,
@@ -164,6 +187,7 @@ is
    is (St      => Ground,
        Acc     => 0,
        Pending => 0,
+       Minimum => 0,
        P1      => D.P1,
        P2      => D.P2,
        P3      => D.P3,
@@ -174,18 +198,20 @@ is
      (D         : in out Decoder;
       B         : Byte;
       Event     : out Key_Event;
-      Available : out Boolean) is
+      Available : out Boolean)
+   with Pre => D.St = Ground, Post => Follows (D'Old, B, D, Event, Available)
+   is
    begin
       if B = ESC then
          D.St := After_Esc;
          Event := Unknown_Event;
          Available := False;
-      elsif B in 16#C0# .. 16#F7# then
+      elsif B in 16#C2# .. 16#F4# then
          --  UTF-8 lead byte
          Start_Utf8 (D, B);
          Event := Unknown_Event;
          Available := False;
-      elsif B in 16#80# .. 16#BF# or else B in 16#F8# .. 16#FF# then
+      elsif B in 16#80# .. 16#C1# or else B in 16#F5# .. 16#FF# then
          Event :=
            Unknown_Event;                 --  stray continuation / invalid
          Available := True;
@@ -199,7 +225,9 @@ is
      (D         : in out Decoder;
       B         : Byte;
       Event     : out Key_Event;
-      Available : out Boolean) is
+      Available : out Boolean)
+   with Pre => D.St = In_Utf8, Post => Follows (D'Old, B, D, Event, Available)
+   is
    begin
       if B in 16#80# .. 16#BF# then
          --  a continuation byte
@@ -209,7 +237,10 @@ is
          begin
             if D.Pending = 1 then
                --  sequence complete
-               if New_Acc <= 16#10_FFFF# then
+               if New_Acc >= D.Minimum
+                 and then New_Acc <= 16#10_FFFF#
+                 and then New_Acc not in 16#D800# .. 16#DFFF#
+               then
                   Event :=
                     (Kind   => Char,
                      Mods   => No_Modifiers,
@@ -226,6 +257,7 @@ is
                  (St      => In_Utf8,
                   Acc     => New_Acc,
                   Pending => D.Pending - 1,
+                  Minimum => D.Minimum,
                   P1      => D.P1,
                   P2      => D.P2,
                   P3      => D.P3,
@@ -247,7 +279,11 @@ is
      (D         : in out Decoder;
       B         : Byte;
       Event     : out Key_Event;
-      Available : out Boolean) is
+      Available : out Boolean)
+   with
+     Pre  => D.St = After_Esc,
+     Post => Follows (D'Old, B, D, Event, Available)
+   is
    begin
       if B = 16#5B# then
          --  '[' : start CSI
@@ -283,6 +319,7 @@ is
       Final     : Byte;
       Event     : out Key_Event;
       Available : out Boolean)
+   with Post => Available and then Event = Csi_Model (P1, P2, Final)
    is
       M : constant Modifiers := Mods_Of (P2);
       K : Key_Kind;
@@ -335,6 +372,7 @@ is
       Final      : Byte;
       Event      : out Key_Event;
       Available  : out Boolean)
+   with Post => Available and then Event = Mouse_Model (Pb, Px, Py, Final)
    is
       M      : constant Modifiers :=
         (Shift => (Pb / 4) mod 2 = 1,
@@ -393,7 +431,9 @@ is
      (D         : in out Decoder;
       B         : Byte;
       Event     : out Key_Event;
-      Available : out Boolean) is
+      Available : out Boolean)
+   with Pre => D.St = In_Csi, Post => Follows (D'Old, B, D, Event, Available)
+   is
    begin
       if B in 16#30# .. 16#39# then
          --  digit
@@ -463,6 +503,7 @@ is
       B         : Byte;
       Event     : out Key_Event;
       Available : out Boolean)
+   with Pre => D.St = In_Ss3, Post => Follows (D'Old, B, D, Event, Available)
    is
       K : Key_Kind;
    begin
@@ -537,7 +578,7 @@ is
      (D : in out Decoder; Event : out Key_Event; Available : out Boolean) is
    begin
       if D.St = After_Esc then
-         D.St := Ground;
+         D := Reset_To_Ground (D);
          Event :=
            (Kind => Escape, Mods => No_Modifiers, Code => 0, others => <>);
          Available := True;

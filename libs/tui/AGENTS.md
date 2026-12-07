@@ -9,8 +9,8 @@ no OS.
 
 **Nothing in `src/` may touch the terminal, the OS, or `Ada.Text_IO`.** The
 sources have no context clauses onto anything of the sort, and that is the
-property the whole split exists to keep: `tui_term` is `SPARK_Mode => Off`
-precisely so that this library can be entirely on. A syscall added here is not
+property the whole split exists to keep: `tui_term` keeps its OS/session adapters outside SPARK
+so that this library can be entirely on. A syscall added here is not
 a small compromise; it moves the boundary and puts termios into the build
 closure of everyone who only wanted the proved parts.
 
@@ -64,6 +64,9 @@ input is a `Buffer` should say how to build one.
 
 ## Functional proof boundaries
 
+`UTF8.Encode` proves strict encoder/decoder roundtrip, replacing surrogates
+and out-of-range wide characters. Keep it shared with the terminal driver;
+the native Unicode sweep compares an independent runtime implementation.
 `UTF8.Decode` proves both the decoded scalar and byte length against the strict
 sequence classifier, including the replacement policy. `Width` proves binary
 search membership in the shipped interval tables. Table completeness against
@@ -81,6 +84,12 @@ the scalar step lemma: exposing the full recursive equation beneath a nested
 surface quantifier makes the provers exhaust memory. These are proved lemmas,
 not assumptions. Layout still follows the documented policy of skipping
 controls/combining marks and keeping a wide head at the right clipping edge.
+
+`Input.Feed` proves the complete declarative state transition `Follows`;
+`Flush` proves exact reset/event behavior. Keep strict scalar validation:
+overlong UTF-8, surrogates and values above U+10FFFF must not become keys.
+`Surface.Diff.Compute` proves soundness, complete coverage and strict row-major
+ordering (hence uniqueness). Preserve all three when optimizing frame diffs.
 
 The remaining app-kit/pane contracts retain their documented scope; a complete
 pager proof does not upgrade those APIs. Actual terminal behavior and Unicode
