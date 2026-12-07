@@ -75,17 +75,17 @@ truncation). Preserve the conditional incremental contracts of `Scan` and
 bytes. `Pager.View` states exact motion and frame conditions; `Pager.Search`
 states literal membership and the nearest match in either direction.
 
-## What the proofs do not cover
+`Pager.Render.Draw` proves equality of every output cell with the independent
+column-observation model in `Pager.Layout.Pixel`. Preserve `Column_State` and
+the scalar step lemma: exposing the full recursive equation beneath a nested
+surface quantifier makes the provers exhaust memory. These are proved lemmas,
+not assumptions. Layout still follows the documented policy of skipping
+controls/combining marks and keeping a wide head at the right clipping edge.
 
-The proofs say the code cannot crash, cannot read out of bounds, terminates,
-and — where a contract states it — holds an invariant: the viewport stays
-within the content, a diff reports every changed cell. They say nothing about
-the output being *right*: tab stops, the display width of a given code point,
-escape-sequence decoding. That is what the suites in `tests/` are for, one per
-layer. A change to a width table or a decoder needs a test, not a proof.
-
-`docs/` carries the per-layer detail, including what each layer's proofs cover.
-Keep a layer's document current with its contracts.
+The remaining app-kit/pane contracts retain their documented scope; a complete
+pager proof does not upgrade those APIs. Actual terminal behavior and Unicode
+table completeness remain external to the theorem. Keep native differential
+and edge-case tests alongside the contracts.
 
 ## Clients
 

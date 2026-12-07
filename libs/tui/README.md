@@ -80,10 +80,15 @@ docs/          per-layer documentation: what each is, and what its proofs cover
 
 ## What proof does and does not say
 
-Per layer, the details are in `docs/`. The shape is the same throughout: the
-proofs say the code cannot crash, cannot read out of bounds and terminates —
-and, where a contract states it, that an invariant holds (the viewport is
-always within the content, a diff reports every changed cell). They do not say
-the output is what you would want to look at: correct tab stops, correct
-widths for a given code point, correct escape decoding. That is what the
-behavioural suites in `tests/` are for.
+The byte-to-pager path has functional contracts: strict UTF-8 decoding, membership
+in the shipped width tables, exact line partitioning, exact viewport motion,
+nearest literal matches, and every rendered surface cell. `Pager.Layout.Pixel`
+is a one-column observation model; `Pager.Render.Draw` proves that the complete
+surface agrees with it, including tabs, clipping, wide-glyph continuation blanks
+and blank rows after EOF. Styling is a later operation.
+
+These are software-policy guarantees. Width-table completeness against Unicode,
+actual terminal behavior and OS I/O are outside them. Other TUI layers retain
+their documented safety and invariant contracts; the pager proof does not turn
+every app-kit or pane operation into a functional theorem. The per-layer docs
+state the precise scope, and `make prove` rejects any outstanding check.

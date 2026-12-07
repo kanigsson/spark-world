@@ -27,7 +27,7 @@ is
    -- Clear --
    -----------
 
-   procedure Clear (S : in out Surface; To : Cell := Blank_Cell) is
+   procedure Clear (S : out Surface; To : Cell := Blank_Cell) is
    begin
       S.Cells := (others => (others => To));
    end Clear;

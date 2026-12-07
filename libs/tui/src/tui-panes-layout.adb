@@ -249,7 +249,6 @@ is
             --  it, so the row ends on the terminal's last column.
             if Remaining > 0 then
                Result (Last_Set).Cols := Result (Last_Set).Cols + Remaining;
-               Remaining := 0;
             end if;
 
             --  A shown pane with nothing shown to its left IS the leftmost

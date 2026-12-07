@@ -133,7 +133,7 @@ is
    --  Note: the decoder's predicate couples St, Pending and Acc, so these
    --  fields must move together. We always assign the record as a whole rather
    --  than field-by-field, which would transiently break the predicate.
-   procedure Start_Utf8 (D : in out Decoder; B : Byte) is
+   procedure Start_Utf8 (D : out Decoder; B : Byte) is
       P : Pending_Count;
       A : Acc_Type;
    begin

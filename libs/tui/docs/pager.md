@@ -73,33 +73,29 @@ any other command, `Go_To_Line` and `Set_Pattern` forget it.
 
 ## Proof status
 
-```
-gnatprove -P tui.gpr -u tui-pager-engine.adb   ->   Success: all checks proved (283 checks)
-```
+`View` proves the exact clamped result of every scrolling, paging and resize
+operation, with frame conditions for unchanged fields. `Search.Find` proves
+literal membership, the nearest matching line in the chosen direction, and
+absence of matches on failure.
 
-(The count is for the engine's own units, proved on their own with
-`gnatprove -P tui.gpr -u`; proving the whole crate reports every layer at once.)
+`Layout.Pixel` independently specifies one source display column. It decodes
+strict UTF-8, expands tabs to the next requested stop, skips controls and
+combining marks, and leaves wide-glyph continuation cells blank. `Render.Draw`
+proves that **every surface cell** equals this model at the requested vertical
+and horizontal offsets. Rows after EOF are blank, all cells have default
+styles, and the proof includes zero-sized surfaces and empty lines. It uses the
+surface dimensions; the viewport Height and Width are intentionally ignored.
 
-What is proved:
+The model shares the decoder and width lookup, whose own functional contracts
+are proved separately. Width classification is relative to the shipped tables,
+not a claim that those curated tables cover every current Unicode character.
+Actual terminal output remains in the terminal adapter. Engine orchestration
+retains its documented safety/invariant scope; callers can use View, Search
+and Render directly when they need their stronger functional contracts.
 
-- **No run-time errors** anywhere in the engine — viewport arithmetic, the UTF-8
-  decoder (which never reads past a line's end and clamps out-of-range code
-  points), and all the layout index math (surface cells, buffer slices). Loops
-  are proved to **terminate**.
-- **Viewport-bounds contracts**: every scrolling operation establishes
-  `V.Top <= Max_Top (Total, Height)`, i.e. the view is provably always within
-  the content (`Go_Top` gives `Top = 1`, `Go_Bottom` gives `Top = Max_Top`).
-
-What is **not** proved:
-
-- That the rendered glyphs are **visually what you'd expect** — correct tab
-  stops, correct truncation, correct wide-glyph placement. There is no
-  functional contract describing the pixels; that behavioural correctness is
-  pinned by the tests in `tests/`, not by proof.
-
-In short: the proofs say the engine **cannot crash, cannot read out of bounds,
-always terminates, and never scrolls off the content**; the tests say it **lays
-out the text correctly**.
+`make prove` checks all library units and fails on any outstanding check.
+The native tests include an independent ASCII/tab expansion oracle and explicit
+UTF-8, wide-glyph, clipping and trailing-row cases.
 
 ## Where this lives
 

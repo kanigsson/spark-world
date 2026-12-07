@@ -25,3 +25,5 @@ lib/
 *~
 *.o
 *.ali
+
+tests/test_pager_layout

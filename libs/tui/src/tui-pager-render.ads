@@ -22,12 +22,40 @@
 --  dimensions are the drawing region. Only View.Top and View.Left are used.
 
 with Tui.Surface;
+with Tui.Pager.Layout;
 with Tui.Text;
 with Tui.Pager.View;
 
 package Tui.Pager.Render
   with SPARK_Mode => On
 is
+   use type Tui.Surface.Cell;
+   function Expected
+     (Content : Tui.Text.Buffer;
+      Index   : Tui.Text.Index;
+      V       : Tui.Pager.View.Viewport;
+      R       : Tui.Surface.Row_Index;
+      C       : Tui.Surface.Col_Index;
+      Tab     : Tab_Width) return Tui.Surface.Cell
+   is (if V.Top + Natural (R) - 1 > Tui.Text.Line_Count (Index)
+       then Tui.Surface.Blank_Cell
+       else
+         Tui.Pager.Layout.Pixel
+           (Content
+              (Tui.Text.Line_Span (Index, V.Top + Natural (R) - 1).Start
+               .. Tui.Text.Line_Span (Index, V.Top + Natural (R) - 1).Start
+                  + Tui.Text.Line_Span (Index, V.Top + Natural (R) - 1).Length
+                  - 1),
+            Tui.Text.Line_Span (Index, V.Top + Natural (R) - 1).Start,
+            0,
+            V.Left + Natural (C) - 1,
+            Tab))
+   with
+     Ghost,
+     Pre  =>
+       Content'First = 1
+       and then Content'Last >= Tui.Text.Scanned_Bytes (Index),
+     Post => not Expected'Result.Attributes.Inverse;
 
    procedure Draw
      (Target  : in out Tui.Surface.Surface;
@@ -46,6 +74,12 @@ is
      --  lets "one row is highlighted" be a property of the host's own
      --  single call rather than an assumption about what drawing left
      --  behind.
-     Post   => Tui.Surface.No_Inverse (Target);
+     Post   =>
+       Tui.Surface.No_Inverse (Target)
+       and then (for all R in Tui.Surface.Row_Index range 1 .. Target.Rows =>
+                   (for all C in
+                      Tui.Surface.Col_Index range 1 .. Target.Cols =>
+                      Tui.Surface.Get (Target, R, C)
+                      = Expected (Content, Index, V, R, C, Tab)));
 
 end Tui.Pager.Render;

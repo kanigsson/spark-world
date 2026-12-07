@@ -125,7 +125,7 @@ is
             not Get (S, R, C).Attributes.Inverse))
    with Ghost;
 
-   procedure Clear (S : in out Surface; To : Cell := Blank_Cell)
+   procedure Clear (S : out Surface; To : Cell := Blank_Cell)
    with
      Post =>
        (for all R in Row_Index range 1 .. S.Rows =>
