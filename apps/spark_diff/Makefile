@@ -20,6 +20,7 @@ build:
 test: build
 	bin/test_diff
 	bin/test_interning
+	bin/test_hunks
 	python3 tests/test_cli.py
 	python3 tests/test_merge.py
 	python3 tests/test_patch.py
@@ -28,6 +29,7 @@ test-contracts:
 	$(GPRBUILD) -P tools.gpr -XDIFF_BUILD=checks -j$(JOBS)
 	bin/checks/test_diff
 	bin/checks/test_interning
+	bin/checks/test_hunks
 	DIFF_BIN=bin/checks/spark-diff python3 tests/test_cli.py
 	MERGE_BIN=bin/checks/spark-merge python3 tests/test_merge.py
 	PATCH_BIN=bin/checks/spark-patch python3 tests/test_patch.py

@@ -1,6 +1,7 @@
 with Ada.Unchecked_Deallocation;
 with Text_Lines;
 with Line_Interning;
+with Diff_Hunks;
 with Unified_Rows;
 with Unified_Syntax;
 
@@ -87,44 +88,41 @@ package body Diff_Text is
       begin
          Emit (Unified_Rows.Record_Image (Prefix, Bytes));
       end Line;
-      Cursor             : Positive := 1;
-      First, Last, Scan  : Natural;
-      Old_Size, New_Size : Natural;
-      Headers            : Boolean := False;
+      type Mask_Access is access Diff_Hunks.Mask;
+      type Hunks_Access is access Diff_Hunks.Hunks;
+      procedure Free_Mask is new
+        Ada.Unchecked_Deallocation (Diff_Hunks.Mask, Mask_Access);
+      procedure Free_Hunks is new
+        Ada.Unchecked_Deallocation (Diff_Hunks.Hunks, Hunks_Access);
+      Visible : Mask_Access := new Diff_Hunks.Mask (S'Range);
+      Hunks   : Hunks_Access := new Diff_Hunks.Hunks (S'Range);
+      Count   : Natural;
    begin
-      while Cursor <= S'Last loop
-         if S (Cursor).Kind = Keep then
-            Cursor := Cursor + 1;
-         else
-            if not Headers then
-               -- A tab separates filenames from the (omitted) timestamp,
-               -- allowing spaces in ordinary paths to be parsed by patch.
-               Emit ("--- " & Header_Name (Old_Label) & ASCII.HT & ASCII.LF);
-               Emit ("+++ " & Header_Name (New_Label) & ASCII.HT & ASCII.LF);
-               Headers := True;
-            end if;
-            First :=
-              Natural'Max (1, Cursor - Natural'Min (Context, Cursor - 1));
-            Last := Natural'Min (S'Last, Cursor + Context);
-            Scan := Cursor + 1;
-            while Scan <= S'Last and then Scan <= Last + Context + 1 loop
-               if S (Scan).Kind /= Keep then
-                  Last := Natural'Min (S'Last, Scan + Context);
-               end if;
-               Scan := Scan + 1;
-            end loop;
-            Old_Size := Source_After (S (Last)) - S (First).Source;
-            New_Size := Target_After (S (Last)) - S (First).Target;
+      Diff_Hunks.Mark (S, Context, Visible.all);
+      Diff_Hunks.Group (Visible.all, Hunks.all, Count);
+      if Count > 0 then
+         Emit ("--- " & Header_Name (Old_Label) & ASCII.HT & ASCII.LF);
+         Emit ("+++ " & Header_Name (New_Label) & ASCII.HT & ASCII.LF);
+      end if;
+      for H of Hunks (1 .. Count) loop
+         declare
+            Old_Size : constant Natural :=
+              Source_After (S (H.Last)) - S (H.First).Source;
+            New_Size : constant Natural :=
+              Target_After (S (H.Last)) - S (H.First).Target;
+         begin
             Emit
               (Unified_Syntax.Image
-                 ((S (First).Source, Old_Size), (S (First).Target, New_Size))
+                 ((S (H.First).Source, Old_Size),
+                  (S (H.First).Target, New_Size))
                & ASCII.LF);
-            for I in First .. Last loop
+            for I in H.First .. H.Last loop
                Line (S (I));
             end loop;
-            Cursor := Last + 1;
-         end if;
+         end;
       end loop;
+      Free_Mask (Visible);
+      Free_Hunks (Hunks);
       return To_String (Output);
    exception
       when Too_Large =>

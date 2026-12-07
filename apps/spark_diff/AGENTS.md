@@ -52,7 +52,12 @@ if and only if the full line bytes are equal, including their terminators.
 Its representative is the first occurrence across old then new lines. Hash
 collisions are covered by the proof and forced by `test_interning`.
 
-File I/O, option handling, allocation and proposing compact hunks live in `cli/`. The final renderer in `src/` checks every proposal against both file
+`Diff_Hunks.Mark` proves selection of exactly the edit rows and requested
+context; `Group` proves their maximal, ordered, nonoverlapping partition. The
+CLI uses that plan. Keep the independent exhaustive context oracle in
+`test_hunks` when changing it.
+
+File I/O, option handling, allocation and serializing layout proposals live in `cli/`. The final renderer in `src/` checks every proposal against both file
 buffers. Keep the independent grammar in `Unified_Rules` and the actual calls
 to `Render` and `Apply` in `Lemma_Roundtrip`. An invalid layout exercises
 the proved whole-file replacement. Test that path by feeding the renderer a
