@@ -19,19 +19,18 @@ procedure Spark_Review_Main with SPARK_Mode => Off is
    use type Interfaces.C.int;
    use type Ada.Containers.Count_Type;
    package Strings is new Ada.Containers.Indefinite_Vectors (Positive, String);
-   Operands, Paths                            : Strings.Vector;
-   Root                                       : Unbounded_String :=
-     To_Unbounded_String (".");
+   Operands, Paths          : Strings.Vector;
+   Root                     : Unbounded_String := To_Unbounded_String (".");
    type Choice is (Auto, Always, Never);
-   Pager_Mode, Color_Mode                     : Choice := Auto;
-   Scheme                                     : Review_Style.Theme :=
-     Review_Style.Light;
-   Context                                    : Natural := 3;
-   Method                                     : Text_Diffs.Algorithm :=
-     Text_Diffs.Histogram;
-   Staged, No_Index, After_Options, Exit_Code : Boolean := False;
-   I                                          : Positive := 1;
-   D                                          : Review_Documents.Document;
+   Pager_Mode, Color_Mode   : Choice := Auto;
+   Scheme                   : Review_Style.Theme := Review_Style.Light;
+   Context                  : Natural := 3;
+   Method                   : Text_Diffs.Algorithm := Text_Diffs.Histogram;
+   type Comparison_Mode is (Default, Staged, Commit, No_Index);
+   Mode                     : Comparison_Mode := Default;
+   After_Options, Exit_Code : Boolean := False;
+   I                        : Positive := 1;
+   D                        : Review_Documents.Document;
    function Isatty (FD : Interfaces.C.int) return Interfaces.C.int
    with Import, Convention => C, External_Name => "isatty";
    function TTY return Boolean
@@ -72,16 +71,29 @@ procedure Spark_Review_Main with SPARK_Mode => Off is
       I := I + 1;
       return Argument (I);
    end Next;
+   procedure Select_Mode (Selected : Comparison_Mode) is
+   begin
+      if Mode /= Default and then Mode /= Selected then
+         raise Constraint_Error
+           with "choose only one of --staged, --commit and --no-index";
+      end if;
+      Mode := Selected;
+   end Select_Mode;
    procedure Help is
       use Ada.Text_IO;
    begin
       Put_Line ("Usage: spark-review [OPTIONS] [OLD [NEW]] [-- PATH...]");
+      Put_Line ("       spark-review [OPTIONS] --commit [REV] [-- PATH...]");
       Put_Line ("       spark-review [OPTIONS] --no-index OLD_FILE NEW_FILE");
       Put_Line ("Read Git changes with syntax colours.");
       Put_Line
         ("No revisions: index vs tracked worktree. One: revision vs worktree.");
       Put_Line
         ("Two: revision vs revision. --staged [REV]: revision (HEAD) vs index.");
+      Put_Line
+        ("  --commit [REV]         show one commit (default HEAD) against its");
+      Put_Line
+        ("                         first parent, or the empty tree for a root");
       Put_Line
         ("  --repo DIR             repository (default current directory)");
       Put_Line
@@ -113,7 +125,7 @@ begin
          Arg : constant String := Argument (I);
       begin
          if After_Options then
-            if No_Index then
+            if Mode = No_Index then
                Operands.Append (Arg);
             else
                Paths.Append (Arg);
@@ -126,9 +138,11 @@ begin
          elsif Arg = "--repo" then
             Root := To_Unbounded_String (Next);
          elsif Arg = "--staged" or else Arg = "--cached" then
-            Staged := True;
+            Select_Mode (Staged);
+         elsif Arg = "--commit" then
+            Select_Mode (Commit);
          elsif Arg = "--no-index" then
-            No_Index := True;
+            Select_Mode (No_Index);
          elsif Arg = "--no-pager" then
             Pager_Mode := Never;
          elsif Arg = "--exit-code" then
@@ -167,8 +181,8 @@ begin
    if Pager_Mode = Always and then not TTY then
       raise Constraint_Error with "the pager requires a terminal";
    end if;
-   if No_Index then
-      if Staged or else Operands.Length /= 2 or else not Paths.Is_Empty then
+   if Mode = No_Index then
+      if Operands.Length /= 2 or else not Paths.Is_Empty then
          raise Constraint_Error
            with "--no-index requires exactly two file operands";
       end if;
@@ -184,30 +198,37 @@ begin
            (D, Old, New_Text, Operands (1), Operands (2), Context, Method);
       end;
    else
-      if Operands.Length > 2 or else (Staged and then Operands.Length > 1) then
+      if Operands.Length > 2
+        or else (Mode in Staged | Commit and then Operands.Length > 1)
+      then
          raise Constraint_Error
-           with "expected at most two revisions (one with --staged)";
+           with
+             "expected at most two revisions (one with --staged or --commit)";
       end if;
       declare
          use Git_Changes;
+         Repo       : Git_Changes.Repository;
+         Error      : Error_Info;
          Comparison : Git_Changes.Comparison;
          Specs      : Pathspec_Array (1 .. Natural (Paths.Length));
       begin
          for P in Specs'Range loop
             Specs (P) := To_Unbounded_String (Paths (P));
          end loop;
-         if Staged then
+         Git_Changes.Repositories.Open (To_String (Root), Repo, Error);
+         if not Git_Changes.Success (Error) then
+            raise Constraint_Error
+              with Operation (Error) & ": " & Detail (Error);
+         end if;
+         if Mode = Commit then
+            Comparison :=
+              Review_Repository.Commit_Change
+                (Repo, (if Operands.Is_Empty then "HEAD" else Operands (1)));
+         elsif Mode = Staged then
             if Operands.Is_Empty then
                declare
-                  Repo     : Git_Changes.Repository;
-                  Error    : Error_Info;
                   Revision : Unbounded_String;
                begin
-                  Git_Changes.Repositories.Open
-                    (To_String (Root), Repo, Error);
-                  if not Git_Changes.Success (Error) then
-                     raise Constraint_Error with Detail (Error);
-                  end if;
                   Git_Changes.Revisions.Resolve
                     (Repo, "HEAD", Revision, Error);
                   if Code (Error) = Unresolved_Revision then
@@ -228,8 +249,7 @@ begin
          else
             Comparison := Tree_To_Tree (Operands (1), Operands (2));
          end if;
-         Review_Repository.Load
-           (To_String (Root), Comparison, Specs, Context, Method, D);
+         Review_Repository.Load (Repo, Comparison, Specs, Context, Method, D);
       end;
    end if;
    Review_Display.Show

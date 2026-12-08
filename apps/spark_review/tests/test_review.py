@@ -198,6 +198,49 @@ def repository_tests(tmp):
     return repo
 
 
+def commit_tests(tmp):
+    repo = tmp / 'history'
+    git(tmp, 'init', '-qb', 'main', str(repo))
+    git(repo, 'config', 'user.email', 'test@example.invalid')
+    git(repo, 'config', 'user.name', 'Fixture')
+    run(['--commit'], repo, code=2)
+    (repo / 'main.txt').write_text('root\n')
+    git(repo, 'add', 'main.txt')
+    initial = run(['--staged'], repo)
+    git(repo, 'commit', '-qm', 'root')
+    checks.ok(b'+root\n' in initial and run(['--commit'], repo) == initial,
+              'root commit shows the initial files')
+
+    (repo / 'main.txt').write_text('first change\n')
+    git(repo, 'commit', '-qam', 'first change')
+    git(repo, 'tag', '-a', 'first', '-m', 'annotated tag')
+    git(repo, 'switch', '-qc', 'side')
+    (repo / 'side.txt').write_text('from side\n')
+    git(repo, 'add', 'side.txt')
+    git(repo, 'commit', '-qm', 'side change')
+    git(repo, 'switch', '-q', 'main')
+    (repo / 'main.txt').write_text('later change\n')
+    git(repo, 'commit', '-qam', 'later change')
+    git(repo, 'merge', '-q', '--no-ff', '-m', 'merge side', 'side')
+    (repo / 'main.txt').write_text('staged\n')
+    git(repo, 'add', 'main.txt')
+    (repo / 'main.txt').write_text('unstaged\n')
+
+    first = run(['HEAD~3', 'HEAD~2'], repo)
+    checks.ok(b'+first change\n' in first and run(['--commit', 'HEAD~2'], repo) == first,
+              'historical revision shows only its own change')
+    checks.ok(run(['--commit', 'first', '--', 'main.txt'], repo) == first,
+              'annotated tag and path filter')
+    merge = run(['--commit', '--exit-code'], repo, code=1)
+    checks.ok(b'+from side\n' in merge and merge == run(['HEAD^1', 'HEAD'], repo),
+              'default HEAD compares a merge against its first parent')
+    checks.ok(run(['--commit', '--exit-code', '--', 'main.txt'], repo) == b'',
+              'filtered merge with no changes')
+    for args in (['missing'], ['HEAD^{tree}'], ['HEAD', 'HEAD'], ['--staged'],
+                 ['--no-index', 'main.txt', 'side.txt']):
+        run(['--commit', *args], repo, code=2)
+
+
 class Session:
     def __init__(self, repo, *args, stack_limit=None):
         self.master, self.slave = pty.openpty()
@@ -301,6 +344,7 @@ with tempfile.TemporaryDirectory(prefix='spark-review-test-') as directory:
     tmp = Path(directory)
     file_tests(tmp)
     repo = repository_tests(tmp)
+    commit_tests(tmp)
     pager_tests(repo)
     large_inputs(tmp)
 checks.passed('diff viewer checks (patch replay, Git fixtures, ANSI and PTY)')

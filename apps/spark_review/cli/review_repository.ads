@@ -5,8 +5,12 @@ with Text_Diffs;
 package Review_Repository
   with SPARK_Mode => Off
 is
+   function Commit_Change
+     (Repo : Git_Changes.Repository; Revision : String)
+      return Git_Changes.Comparison;
+
    procedure Load
-     (Root       : String;
+     (Repo       : Git_Changes.Repository;
       Comparison : Git_Changes.Comparison;
       Paths      : Git_Changes.Pathspec_Array;
       Context    : Natural;

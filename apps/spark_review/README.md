@@ -11,12 +11,18 @@ make build
 bin/spark-review                       # index against tracked working files
 bin/spark-review --staged              # HEAD against index, including unborn HEAD
 bin/spark-review HEAD                  # HEAD against working files
+bin/spark-review --commit              # changes introduced by HEAD
+bin/spark-review --commit HEAD~2 -- src  # that commit's changes under src
 bin/spark-review HEAD~2 HEAD~1 --diff=myers
 bin/spark-review OLD NEW -- src        # two revisions, restricted paths
 bin/spark-review --repo /path/to/repo
 bin/spark-review --no-index old.adb new.adb
 bin/spark-review --no-pager --color=always | less -R
 ```
+
+`--commit [REV]` compares the selected commit with its first parent. For a
+merge this shows what the merge brought into the first parent's branch. For
+a root commit the comparison starts from the empty tree.
 
 `--diff=patience|histogram|myers` selects the line diff algorithm for any
 comparison. Histogram is the default and anchors on rare matching lines.

@@ -1,5 +1,5 @@
 with Ada.Strings.Unbounded; use Ada.Strings.Unbounded;
-with Git_Changes.Repositories;
+with Git_Changes.Revisions;
 with Git_Changes.Contents;
 
 package body Review_Repository
@@ -12,21 +12,38 @@ is
          raise Constraint_Error with Operation (Error) & ": " & Detail (Error);
       end if;
    end Check;
+
+   function Commit_Change
+     (Repo : Git_Changes.Repository; Revision : String) return Comparison
+   is
+      Commit, Base : Unbounded_String;
+      Has_Parent   : Boolean;
+      Error        : Error_Info;
+   begin
+      Git_Changes.Revisions.Resolve_Commit (Repo, Revision, Commit, Error);
+      Check (Error);
+      Git_Changes.Revisions.First_Parent
+        (Repo, To_String (Commit), Base, Has_Parent, Error);
+      Check (Error);
+      if not Has_Parent then
+         Git_Changes.Revisions.Empty_Tree (Repo, Base, Error);
+         Check (Error);
+      end if;
+      return Tree_To_Tree (To_String (Base), To_String (Commit));
+   end Commit_Change;
+
    procedure Load
-     (Root       : String;
+     (Repo       : Git_Changes.Repository;
       Comparison : Git_Changes.Comparison;
       Paths      : Git_Changes.Pathspec_Array;
       Context    : Natural;
       Method     : Text_Diffs.Algorithm;
       D          : in out Review_Documents.Document)
    is
-      Repo    : Git_Changes.Repository;
       Changes : Change_Set;
       Error   : Error_Info;
       Options : Capture_Options := Default_Options;
    begin
-      Git_Changes.Repositories.Open (Root, Repo, Error);
-      Check (Error);
       Options.Max_Content_Bytes := 8 * 1024 * 1024;
       Options.Staleness := Fail_If_Stale;
       Capture (Repo, Comparison, Paths, Options, Changes, Error);
