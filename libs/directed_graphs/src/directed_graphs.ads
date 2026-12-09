@@ -47,6 +47,65 @@ is
 
    type Workspace (Vertices : Size) is limited private;
 
+   type Vertex_Order is array (Vertex_Id range <>) of Vertex_Id;
+
+   function Contains_Vertex
+     (Order : Vertex_Order; V : Vertex_Id) return Boolean
+   with
+     Ghost,
+     Post =>
+       Contains_Vertex'Result = (for some K in Order'Range => Order (K) = V);
+
+   --  The order is a permutation, and dependencies precede their users.
+   function Is_Dependency_Order
+     (G : Graph; Order : Vertex_Order) return Boolean
+   is (Order'First = 1
+       and then Order'Length = G.Vertices
+       and then (for all V of Order => V <= G.Vertices)
+       and then (for all V in 1 .. G.Vertices => Contains_Vertex (Order, V))
+       and then (for all I in Order'Range =>
+                   (for all J in I + 1 .. Order'Last =>
+                      Order (I) /= Order (J)))
+       and then (for all E in 1 .. G.Edges =>
+                   (for all I in Order'Range =>
+                      (if Order (I) = Edge_At (G, E).Source
+                       then
+                         (for all J in I .. Order'Last =>
+                            Order (J) /= Edge_At (G, E).Target)))))
+   with Ghost;
+
+   function Is_Closed_Walk (G : Graph; Walk : Edge_Path) return Boolean
+   is (Walk'Length > 0
+       and then Walk (Walk'First) <= G.Edges
+       and then (declare
+                   Root : constant Vertex_Id :=
+                     Edge_At (G, Walk (Walk'First)).Source;
+                 begin
+                   Root <= G.Vertices and then Is_Walk (G, Walk, Root, Root)))
+   with Ghost;
+
+   --  A nonzero Used reports a cycle in Cycle (1 .. Used).
+   --  On success Used is zero and Order lists each vertex once.
+   procedure Topological_Sort
+     (G     : Graph;
+      Work  : in out Workspace;
+      Order : out Vertex_Order;
+      Cycle : in out Edge_Path;
+      Used  : out Size)
+   with
+     Pre  =>
+       Well_Formed (G)
+       and Work.Vertices = G.Vertices
+       and Order'First = 1
+       and Order'Length = G.Vertices
+       and Cycle'First = 1
+       and Cycle'Length >= G.Vertices,
+     Post =>
+       Used <= G.Vertices
+       and then (if Used = 0
+                 then Is_Dependency_Order (G, Order)
+                 else Is_Closed_Walk (G, Cycle (1 .. Used)));
+
    type Impact (Vertices : Size) is private;
 
    function Affected (Result : Impact; V : Vertex_Id) return Boolean

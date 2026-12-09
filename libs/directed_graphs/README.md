@@ -1,8 +1,8 @@
 # Directed graphs
 
 An independent Ada 2022/SPARK library for strongly connected components,
-reverse reachability, and unweighted shortest paths. The library has no
-runtime dependencies outside Ada.
+topological sorting, reverse reachability, and unweighted shortest paths.
+The library has no runtime dependencies outside Ada.
 Clients map their vertex names to integers in `1 .. Vertices`. Parallel
 edges, self-loops, isolated vertices and the empty graph are supported.
 `Build` takes a one-based edge array and preserves its indices as edge IDs.
@@ -53,6 +53,12 @@ the original edges. `Distance` returns the minimum edge count or `No_Path`
 for an unreachable vertex. `Write_Shortest_Walk` writes a witness into the
 suffix of a caller-owned buffer. Source-to-source has distance zero.
 
+`Topological_Sort` returns a vertex order with dependencies before their
+users when the graph is acyclic. If a cycle exists, the cycle buffer prefix
+`Cycle (1 .. Used)` contains a nonempty closed walk. Supply a one-based order
+array of length `Vertices` and a one-based cycle buffer with at least that
+many slots. `Used = 0` indicates that the order is valid.
+
 ## Algorithms and contracts
 
 The graph stores both directions of adjacency. Component decomposition uses
@@ -77,11 +83,17 @@ edge out of a reachable vertex leads to a distance at most one greater.
 on the length of every walk from the source. The extracted witness attains
 that bound.
 
-In the normal build, graph construction, components, impact, and shortest
-paths take linear time in the number of vertices and edges. Witness extraction takes
-time proportional to the returned walk. All graph-sized storage lives in
-caller objects. Reuse a workspace across calls on graphs of the same vertex
-count. Separate concurrent calls use separate workspaces and results.
+Topological sorting reuses the reverse DFS. It emits vertices in descending
+finish order when every edge respects that order. For a violating edge
+`U -> V`, the proof puts `V` in `U`'s reverse-DFS subtree. Following the
+parent edges leads from `V` back to `U`, yielding the cycle witness.
+
+In the normal build, graph construction, components, topological sorting,
+impact, and shortest paths take linear time in the number of vertices and
+edges. Witness extraction takes time proportional to the returned walk.
+All graph-sized storage lives in caller objects. Reuse a workspace across
+calls on graphs of the same vertex count. Separate concurrent calls use
+separate workspaces and results.
 
 ## Build and verify
 

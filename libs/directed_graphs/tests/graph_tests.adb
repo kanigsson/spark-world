@@ -34,6 +34,8 @@ procedure Graph_Tests is
       Impacted : Impact (N);
       Shortest : Shortest_Paths (N);
       Length   : Matrix (1 .. N, 1 .. N) := (others => (others => N));
+      Order    : Vertex_Order (1 .. N);
+      Cycle    : Edge_Path (1 .. N) := (others => 1);
       Path     : Edge_Path (1 .. Size'Max (N, 1) - 1) := (others => 1);
       Used     : Size;
       Count    : Size := 0;
@@ -57,6 +59,37 @@ procedure Graph_Tests is
 
       Build (G, Input);
       Strong_Components (G, Work, Result);
+      Topological_Sort (G, Work, Order, Cycle, Used);
+      Check
+        ((Used /= 0)
+         = (for some E of Input => Length (E.Target, E.Source) < N),
+         "topological sort cycle detection");
+      if Used = 0 then
+         declare
+            Position : array (1 .. N) of Size := (others => 0);
+         begin
+            for K in Order'Range loop
+               Check
+                 (Order (K) <= N and then Position (Order (K)) = 0,
+                  "topological order permutation");
+               Position (Order (K)) := K;
+            end loop;
+            for E of Input loop
+               Check
+                 (Position (E.Target) < Position (E.Source),
+                  "dependencies precede users");
+            end loop;
+         end;
+      else
+         declare
+            Root : constant Vertex_Id := Edge_At (G, Cycle (1)).Source;
+         begin
+            Check
+              (Used <= N and then Follows (G, Cycle (1 .. Used), Root, Root),
+               "directed cycle witness");
+         end;
+      end if;
+
       for E in Input'Range loop
          Check (Edge_At (G, E) = Input (E), "edge identity");
          Check
@@ -165,16 +198,19 @@ procedure Graph_Tests is
       type Shortest_Access is access Shortest_Paths;
       type Edges_Access is access Edge_Array;
       type Path_Access is access Edge_Path;
+      type Order_Access is access Vertex_Order;
 
-      Edges   : constant Edges_Access := new Edge_Array (1 .. N);
-      Chain   : constant Graph_Access := new Graph (N, N - 1);
-      Cycle   : constant Graph_Access := new Graph (N, N);
-      Work    : constant Workspace_Access := new Workspace (N);
-      Result  : constant Components_Access := new Components (N);
-      Impacts : constant Impact_Access := new Impact (N);
-      Paths   : constant Shortest_Access := new Shortest_Paths (N);
-      Path    : constant Path_Access := new Edge_Path'(1 .. N - 1 => 1);
-      Used    : Size;
+      Edges      : constant Edges_Access := new Edge_Array (1 .. N);
+      Chain      : constant Graph_Access := new Graph (N, N - 1);
+      Cycle      : constant Graph_Access := new Graph (N, N);
+      Work       : constant Workspace_Access := new Workspace (N);
+      Result     : constant Components_Access := new Components (N);
+      Impacts    : constant Impact_Access := new Impact (N);
+      Paths      : constant Shortest_Access := new Shortest_Paths (N);
+      Path       : constant Path_Access := new Edge_Path'(1 .. N - 1 => 1);
+      Cycle_Path : constant Path_Access := new Edge_Path'(1 .. N => 1);
+      Order      : constant Order_Access := new Vertex_Order (1 .. N);
+      Used       : Size;
    begin
       for V in 1 .. N - 1 loop
          Edges (V) := (V, V + 1);
@@ -190,6 +226,11 @@ procedure Graph_Tests is
             "deep chain dependency order");
       end loop;
 
+      Topological_Sort (Chain.all, Work.all, Order.all, Cycle_Path.all, Used);
+      Check
+        (Used = 0 and then (for all K in 1 .. N => Order (K) = N - K + 1),
+         "deep chain topological order");
+
       Find_Impact (Chain.all, N, Work.all, Impacts.all);
       Write_Impact_Walk (Chain.all, N, 1, Impacts.all, Path.all, Used);
       Check
@@ -203,6 +244,16 @@ procedure Graph_Tests is
          "deep shortest walk");
 
       Build (Cycle.all, Edges.all);
+      Topological_Sort (Cycle.all, Work.all, Order.all, Cycle_Path.all, Used);
+      declare
+         Root : constant Vertex_Id :=
+           Edge_At (Cycle.all, Cycle_Path (1)).Source;
+      begin
+         Check
+           (Used = N
+            and then Follows (Cycle.all, Cycle_Path (1 .. Used), Root, Root),
+            "full-length cycle witness");
+      end;
       Strong_Components (Cycle.all, Work.all, Result.all);
       Check
         (Number_Of_Components (Result.all) = 1, "deep cycle component count");

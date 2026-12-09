@@ -770,6 +770,125 @@ is
       No_Unseen_Vertex (S);
    end Reverse_Postorder;
 
+   procedure Extract_Cycle
+     (G     : Graph;
+      S     : Search_State;
+      Pivot : Edge_Id;
+      Cycle : in out Edge_Path;
+      Used  : out Size)
+   with
+     Pre  =>
+       Well_Formed (G)
+       and then S.Vertices = G.Vertices
+       and then DFS_Valid (G, S)
+       and then S.Closed = G.Vertices
+       and then Pivot <= G.Edges
+       and then S.Position (G.Arcs (Pivot).Target)
+                <= S.Position (G.Arcs (Pivot).Source)
+       and then Cycle'First = 1
+       and then Cycle'Length >= G.Vertices,
+     Post =>
+       Used in 1 .. G.Vertices and then Is_Closed_Walk (G, Cycle (1 .. Used))
+   is
+      Root : constant Vertex_Id := G.Arcs (Pivot).Source;
+      Last : constant Vertex_Id := S.Position (Root);
+      V    : Vertex_Id := G.Arcs (Pivot).Target;
+   begin
+      Used := 1;
+      Cycle (1) := Pivot;
+      while V /= Root loop
+         pragma Loop_Invariant (V <= G.Vertices);
+         pragma
+           Loop_Invariant (S.Position (V) in S.Nodes (Root).First .. Last);
+         pragma Loop_Invariant (Used in 1 .. S.Position (V));
+         pragma Loop_Invariant (Cycle (1) = Pivot);
+         pragma Loop_Invariant (Is_Walk (G, Cycle (1 .. Used), Root, V));
+         pragma Loop_Variant (Increases => S.Position (V));
+         declare
+            E : constant Edge_Id := S.Nodes (V).Link;
+            P : constant Vertex_Id := G.Arcs (E).Target;
+         begin
+            pragma Assert (S.Position (V) < Last);
+            pragma Assert (S.Position (P) in S.Position (V) + 1 .. Last);
+            Used := Used + 1;
+            Cycle (Used) := E;
+            V := P;
+         end;
+      end loop;
+   end Extract_Cycle;
+
+   function Contains_Vertex
+     (Order : Vertex_Order; V : Vertex_Id) return Boolean is
+   begin
+      return (for some K in Order'Range => Order (K) = V);
+   end Contains_Vertex;
+
+   procedure Prove_Dependency_Order
+     (G : Graph; S : Search_State; Order : Vertex_Order)
+   with
+     Ghost,
+     Pre  =>
+       Well_Formed (G)
+       and then S.Vertices = G.Vertices
+       and then Is_Permutation (S.Order, S.Position)
+       and then Order'First = 1
+       and then Order'Length = G.Vertices
+       and then (for all K in Order'Range =>
+                   Order (K) = S.Order (G.Vertices - K + 1))
+       and then (for all E of G.Arcs =>
+                   S.Position (E.Target) > S.Position (E.Source)),
+     Post => Is_Dependency_Order (G, Order)
+   is
+   begin
+      for V in 1 .. G.Vertices loop
+         declare
+            K : constant Vertex_Id := G.Vertices - S.Position (V) + 1;
+         begin
+            pragma Assert (K in Order'Range and then Order (K) = V);
+            pragma Assert (Contains_Vertex (Order, V));
+         end;
+         pragma
+           Loop_Invariant (for all U in 1 .. V => Contains_Vertex (Order, U));
+      end loop;
+      pragma
+        Assert
+          (for all K in Order'Range =>
+             S.Position (Order (K)) = G.Vertices - K + 1);
+   end Prove_Dependency_Order;
+
+   procedure Topological_Sort
+     (G     : Graph;
+      Work  : in out Workspace;
+      Order : out Vertex_Order;
+      Cycle : in out Edge_Path;
+      Used  : out Size) is
+   begin
+      Reverse_Postorder (G, Work.DFS);
+      Order := (others => 1);
+      for K in Order'Range loop
+         Order (K) := Work.DFS.Order (G.Vertices - K + 1);
+         pragma
+           Loop_Invariant
+             (for all I in 1 .. K =>
+                Order (I) = Work.DFS.Order (G.Vertices - I + 1));
+      end loop;
+      for E in 1 .. G.Edges loop
+         if Work.DFS.Position (G.Arcs (E).Target)
+           <= Work.DFS.Position (G.Arcs (E).Source)
+         then
+            Extract_Cycle (G, Work.DFS, E, Cycle, Used);
+            return;
+         end if;
+         pragma
+           Loop_Invariant
+             (for all I in 1 .. E =>
+                Work.DFS.Position (G.Arcs (I).Target)
+                > Work.DFS.Position (G.Arcs (I).Source));
+      end loop;
+      Used := 0;
+      Prove_Dependency_Order (G, Work.DFS, Order);
+   end Topological_Sort;
+
    procedure Subtree_Is_Unassigned
      (G : Graph; S : Search_State; Result : Components; Root : Vertex_Id)
    with
