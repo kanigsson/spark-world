@@ -111,6 +111,174 @@ is
                         then Found (V).Rank = Position (V))))
    with Ghost;
 
+   function Breadth_Node
+     (G : Graph; Way : Direction; Found : Marks; V, Root : Vertex_Id)
+      return Boolean
+   is (Tree_Node (G, Way, Found, V, Root)
+       and then Found (V).Depth in 1 .. Found (V).Rank
+       and then (if V = Root
+                 then Found (V).Depth = 1
+                 else
+                   Found (V).Depth
+                   = Found (Origin (G.Arcs (Found (V).Link), Way)).Depth + 1))
+   with
+     Ghost,
+     Pre =>
+       Well_Formed (G)
+       and then Found'First = 1
+       and then Found'Length = G.Vertices
+       and then V <= G.Vertices
+       and then Root <= G.Vertices;
+
+   --  Pending vertices are queued in order of depth. They occupy the
+   --  current layer and, once a child is discovered, the next layer.
+   function Breadth_Layers
+     (Found : Marks;
+      Queue : Numbers;
+      First : Vertex_Id;
+      Read  : Natural;
+      Count : Size) return Boolean
+   is (if Read <= Count
+       then
+         (for all K in First .. Count =>
+            Found (Queue (K)).Depth <= Found (Queue (Read)).Depth + 1)
+         and then (for all K in Read .. Count - 1 =>
+                     Found (Queue (K)).Depth <= Found (Queue (K + 1)).Depth))
+   with
+     Ghost,
+     Pre =>
+       Found'First = 1
+       and then Found'Last = Queue'Last
+       and then Read >= First
+       and then Count <= Queue'Last
+       and then Queue'First = 1
+       and then (for all K in First .. Count => Queue (K) in Found'Range);
+
+   procedure Append_Child
+     (Found                 : in out Marks;
+      Queue, Position       : in out Numbers;
+      Count                 : in out Size;
+      First, Read, V, Group : Vertex_Id;
+      Via                   : Edge_Id)
+   with
+     Pre  =>
+       Is_Permutation (Queue, Position)
+       and then Occupied (Found, Position, Count)
+       and then First <= Read
+       and then Read <= Count
+       and then Count <= Queue'Last
+       and then V <= Queue'Last
+       and then Found (V).Group = 0
+       and then Found (Queue (Read)).Depth <= Count
+       and then Breadth_Layers (Found, Queue, First, Read, Count),
+     Post =>
+       Is_Permutation (Queue, Position)
+       and then Occupied (Found, Position, Count)
+       and then Count = Count'Old + 1
+       and then Count <= Queue'Last
+       and then Queue (Count) = V
+       and then (for all K in 1 .. Count'Old => Queue (K) = Queue'Old (K))
+       and then (for all W in Found'Range =>
+                   (if W /= V then Found (W) = Found'Old (W)))
+       and then Found (V)
+                = (Group, Count, Via, Found'Old (Queue'Old (Read)).Depth + 1)
+       and then Breadth_Layers (Found, Queue, First, Read, Count)
+   is
+      Old_Queue : constant Numbers := Queue
+      with Ghost;
+      Old_Found : constant Marks := Found
+      with Ghost;
+      Depth     : constant Size := Found (Queue (Read)).Depth + 1;
+   begin
+      Enqueue (Queue, Position, Count, V);
+      Found (V) := (Group, Count, Via, Depth);
+      pragma Assert (for all K in 1 .. Count - 1 => Queue (K) /= V);
+      pragma
+        Assert
+          (for all K in 1 .. Count - 1 =>
+             Found (Queue (K)).Depth = Old_Found (Old_Queue (K)).Depth);
+      pragma Assert (Depth = Found (Queue (Read)).Depth + 1);
+      pragma
+        Assert
+          (for all K in First .. Count => Found (Queue (K)).Depth <= Depth);
+      pragma
+        Assert
+          (for all K in Read .. Count - 1 =>
+             Found (Queue (K)).Depth <= Found (Queue (K + 1)).Depth);
+   end Append_Child;
+
+   function Breadth_Edge
+     (Found : Marks; Way : Direction; E : Edge; Group : Vertex_Id)
+      return Boolean
+   is (Found (Destination (E, Way)).Group /= 0
+       and then (if Found (Destination (E, Way)).Group = Group
+                 then
+                   Found (Destination (E, Way)).Depth
+                   <= Found (Origin (E, Way)).Depth + 1))
+   with Ghost, Pre => E.Source in Found'Range and E.Target in Found'Range;
+
+   function Processed_Breadth_Edges
+     (G     : Graph;
+      Way   : Direction;
+      Found : Marks;
+      Group : Vertex_Id;
+      Read  : Natural) return Boolean
+   is (for all A of G.Arcs =>
+         (if Found (Origin (A, Way)).Group = Group
+            and then Found (Origin (A, Way)).Rank < Read
+          then Breadth_Edge (Found, Way, A, Group)))
+   with
+     Ghost,
+     Pre =>
+       Well_Formed (G)
+       and then Found'First = 1
+       and then Found'Length = G.Vertices;
+
+   --  A processed edge already has two marked endpoints. Giving an unmarked
+   --  vertex its first depth cannot change the bound on that edge.
+   procedure Preserve_Processed_Edges
+     (G              : Graph;
+      Way            : Direction;
+      Before, After  : Marks;
+      V, Group, Read : Vertex_Id)
+   with
+     Ghost,
+     Pre  =>
+       Well_Formed (G)
+       and then Before'First = 1
+       and then Before'Length = G.Vertices
+       and then After'First = 1
+       and then After'Length = G.Vertices
+       and then V <= G.Vertices
+       and then Before (V).Group = 0
+       and then After (V).Rank >= Read
+       and then (for all U in Before'Range =>
+                   (if U /= V then Before (U) = After (U)))
+       and then Processed_Breadth_Edges (G, Way, Before, Group, Read),
+     Post => Processed_Breadth_Edges (G, Way, After, Group, Read)
+   is
+   begin
+      for E in 1 .. G.Edges loop
+         declare
+            U : constant Vertex_Id := Origin (G.Arcs (E), Way);
+            W : constant Vertex_Id := Destination (G.Arcs (E), Way);
+         begin
+            if After (U).Group = Group and then After (U).Rank < Read then
+               pragma Assert (U /= V and then After (U) = Before (U));
+               pragma Assert (Breadth_Edge (Before, Way, G.Arcs (E), Group));
+               pragma Assert (W /= V and then After (W) = Before (W));
+               pragma Assert (Breadth_Edge (After, Way, G.Arcs (E), Group));
+            end if;
+         end;
+         pragma
+           Loop_Invariant
+             (for all I in 1 .. E =>
+                (if After (Origin (G.Arcs (I), Way)).Group = Group
+                   and then After (Origin (G.Arcs (I), Way)).Rank < Read
+                 then Breadth_Edge (After, Way, G.Arcs (I), Group)));
+      end loop;
+   end Preserve_Processed_Edges;
+
    procedure Traverse
      (G               : Graph;
       Lists           : Adjacency;
@@ -147,13 +315,15 @@ is
        and then (for all V in 1 .. G.Vertices =>
                    (if Found (V).Group = Group
                     then
-                      Tree_Node (G, Way, Found, V, Root)
-                      and then Found (V).Rank in Count'Old + 1 .. Count))
+                      Breadth_Node (G, Way, Found, V, Root)
+                      and then Found (V).Rank in Count'Old + 1 .. Count
+                      and then Found (V).Depth
+                               in 1 .. Found (V).Rank - Count'Old))
        and then (for all K in Count'Old + 1 .. Count =>
                    Found (Queue (K)).Group = Group)
        and then (for all E of G.Arcs =>
                    (if Found (Origin (E, Way)).Group = Group
-                    then Found (Destination (E, Way)).Group /= 0))
+                    then Breadth_Edge (Found, Way, E, Group)))
    is
       Before : constant Marks := Found
       with Ghost;
@@ -162,7 +332,7 @@ is
       E      : Size;
    begin
       Enqueue (Queue, Position, Count, Root);
-      Found (Root) := (Group, Count, 0);
+      Found (Root) := (Group, Count, 0, 1);
 
       while Read <= Count loop
          pragma
@@ -182,17 +352,17 @@ is
              (for all V in 1 .. G.Vertices =>
                 (if Found (V).Group = Group
                  then
-                   Tree_Node (G, Way, Found, V, Root)
-                   and Found (V).Rank in First .. Count));
+                   Breadth_Node (G, Way, Found, V, Root)
+                   and Found (V).Rank in First .. Count
+                   and Found (V).Depth in 1 .. Found (V).Rank - First + 1));
          pragma
            Loop_Invariant
              (for all K in First .. Count => Found (Queue (K)).Group = Group);
          pragma
+           Loop_Invariant (Breadth_Layers (Found, Queue, First, Read, Count));
+         pragma
            Loop_Invariant
-             (for all A of G.Arcs =>
-                (if Found (Origin (A, Way)).Group = Group
-                   and then Found (Origin (A, Way)).Rank < Read
-                 then Found (Destination (A, Way)).Group /= 0));
+             (Processed_Breadth_Edges (G, Way, Found, Group, Read));
          pragma Loop_Variant (Increases => Read);
 
          declare
@@ -219,34 +389,54 @@ is
                    (for all V in 1 .. G.Vertices =>
                       (if Found (V).Group = Group
                        then
-                         Tree_Node (G, Way, Found, V, Root)
-                         and Found (V).Rank in First .. Count));
+                         Breadth_Node (G, Way, Found, V, Root)
+                         and Found (V).Rank in First .. Count
+                         and Found (V).Depth
+                             in 1 .. Found (V).Rank - First + 1));
                pragma
                  Loop_Invariant
                    (for all K in First .. Count =>
                       Found (Queue (K)).Group = Group);
                pragma
                  Loop_Invariant
-                   (for all A in E + 1 .. G.Edges =>
-                      (if Origin (G.Arcs (A), Way) = U
-                       then Found (Destination (G.Arcs (A), Way)).Group /= 0));
+                   (Breadth_Layers (Found, Queue, First, Read, Count));
                pragma
                  Loop_Invariant
-                   (for all A of G.Arcs =>
-                      (if Found (Origin (A, Way)).Group = Group
-                         and then Found (Origin (A, Way)).Rank < Read
-                       then Found (Destination (A, Way)).Group /= 0));
+                   (for all A in E + 1 .. G.Edges =>
+                      (if Origin (G.Arcs (A), Way) = U
+                       then Breadth_Edge (Found, Way, G.Arcs (A), Group)));
+               pragma
+                 Loop_Invariant
+                   (Processed_Breadth_Edges (G, Way, Found, Group, Read));
                pragma Loop_Variant (Decreases => E);
 
                declare
                   V : constant Vertex_Id := Destination (G.Arcs (E), Way);
                begin
                   if Found (V).Group = 0 then
-                     Enqueue (Queue, Position, Count, V);
-                     Found (V) := (Group, Count, E);
+                     declare
+                        Before_Append : constant Marks := Found
+                        with Ghost;
+                     begin
+                        Append_Child
+                          (Found,
+                           Queue,
+                           Position,
+                           Count,
+                           First,
+                           Read,
+                           V,
+                           Group,
+                           E);
+                        Preserve_Processed_Edges
+                          (G, Way, Before_Append, Found, V, Group, Read);
+                     end;
                   end if;
                end;
+               pragma Assert (Breadth_Edge (Found, Way, G.Arcs (E), Group));
                E := Lists.Next (E);
+               pragma
+                 Assert (Processed_Breadth_Edges (G, Way, Found, Group, Read));
             end loop;
          end;
          Read := Read + 1;
@@ -746,7 +936,8 @@ is
             Result.Backward (V) :=
               (Group,
                Root_Slot - S.Position (V) + 1,
-               (if V = Root then 0 else S.Nodes (V).Link));
+               (if V = Root then 0 else S.Nodes (V).Link),
+               0);
          end;
          pragma
            Loop_Invariant
@@ -757,7 +948,8 @@ is
                    Result.Backward (V)
                    = (Group,
                       Root_Slot - S.Position (V) + 1,
-                      (if V = Root then 0 else S.Nodes (V).Link))));
+                      (if V = Root then 0 else S.Nodes (V).Link),
+                      0)));
          pragma
            Loop_Invariant
              (for all V in 1 .. G.Vertices =>
@@ -886,12 +1078,13 @@ is
    end Find_Impact;
 
    procedure Follow_Tree
-     (G           : Graph;
-      Path        : in out Edge_Path;
-      Found       : Marks;
-      Way         : Direction;
-      Start, Root : Vertex_Id;
-      Used        : out Size)
+     (G            : Graph;
+      Path         : in out Edge_Path;
+      Found        : Marks;
+      Way          : Direction;
+      Start, Root  : Vertex_Id;
+      Used         : out Size;
+      Exact_Depths : Boolean := False)
    with
      Pre  =>
        Well_Formed (G)
@@ -903,9 +1096,13 @@ is
        and then Path'Length >= G.Vertices - 1
        and then (for all V in 1 .. G.Vertices =>
                    (if Found (V).Group = Found (Start).Group
-                    then Tree_Node (G, Way, Found, V, Root))),
+                    then
+                      Tree_Node (G, Way, Found, V, Root)
+                      and then (if Exact_Depths
+                                then Breadth_Node (G, Way, Found, V, Root)))),
      Post =>
        Used < G.Vertices
+       and then (if Exact_Depths then Used = Found (Start).Depth - 1)
        and then (if Way = Incoming
                  then Is_Walk (G, Path (1 .. Used), Start, Root)
                  else
@@ -930,6 +1127,10 @@ is
                 else
                   Is_Walk
                     (G, Path (Path'Last - Used + 1 .. Path'Last), V, Start));
+         pragma
+           Loop_Invariant
+             (if Exact_Depths
+                then Used + Found (V).Depth = Found (Start).Depth);
          pragma Loop_Variant (Decreases => Found (V).Rank);
 
          declare
@@ -946,6 +1147,80 @@ is
          end;
       end loop;
    end Follow_Tree;
+
+   function Is_Shortest_Paths
+     (G : Graph; Source : Vertex_Id; Result : Shortest_Paths) return Boolean
+   is (Distance (Result, Source) = 0
+       and then (for all V in 1 .. G.Vertices =>
+                   (if Result.Found (V).Group /= 0
+                    then
+                      Result.Found (V).Group = 1
+                      and then Breadth_Node
+                                 (G, Outgoing, Result.Found, V, Source)))
+       and then (for all E of G.Arcs =>
+                   (if Result.Found (E.Source).Group /= 0
+                    then Breadth_Edge (Result.Found, Outgoing, E, 1))));
+
+   procedure Find_Shortest_Paths
+     (G      : Graph;
+      Source : Vertex_Id;
+      Work   : in out Workspace;
+      Result : out Shortest_Paths)
+   is
+      Count : Size := 0;
+   begin
+      Result.Found := (others => (others => 0));
+      Reset_Queue (Work.Queue, Work.Position);
+      Traverse
+        (G,
+         G.Forward,
+         Outgoing,
+         Source,
+         1,
+         Result.Found,
+         Work.Queue,
+         Work.Position,
+         Count);
+   end Find_Shortest_Paths;
+
+   procedure Write_Shortest_Walk
+     (G              : Graph;
+      Source, Target : Vertex_Id;
+      Result         : Shortest_Paths;
+      Path           : in out Edge_Path;
+      Used           : out Size) is
+   begin
+      Follow_Tree
+        (G,
+         Path,
+         Result.Found,
+         Outgoing,
+         Target,
+         Source,
+         Used,
+         Exact_Depths => True);
+   end Write_Shortest_Walk;
+
+   procedure Walk_Bounds_Distance
+     (G              : Graph;
+      Source, Target : Vertex_Id;
+      Result         : Shortest_Paths;
+      Walk           : Edge_Path) is
+   begin
+      for K in Walk'Range loop
+         pragma
+           Loop_Invariant
+             (Distance (Result, G.Arcs (Walk (K)).Source) /= No_Path
+                and then Distance (Result, G.Arcs (Walk (K)).Source)
+                         <= K - Walk'First);
+         pragma
+           Assert (Distance (Result, G.Arcs (Walk (K)).Target) /= No_Path);
+         pragma
+           Assert
+             (Distance (Result, G.Arcs (Walk (K)).Target)
+                <= K - Walk'First + 1);
+      end loop;
+   end Walk_Bounds_Distance;
 
    procedure Write_Impact_Walk
      (G               : Graph;

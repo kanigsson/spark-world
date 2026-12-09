@@ -1,7 +1,8 @@
 # Directed graphs
 
-An independent Ada 2022/SPARK library for strongly connected components and
-reverse reachability. The library has no runtime dependencies outside Ada.
+An independent Ada 2022/SPARK library for strongly connected components,
+reverse reachability, and unweighted shortest paths. The library has no
+runtime dependencies outside Ada.
 Clients map their vertex names to integers in `1 .. Vertices`. Parallel
 edges, self-loops, isolated vertices and the empty graph are supported.
 `Build` takes a one-based edge array and preserves its indices as edge IDs.
@@ -47,6 +48,11 @@ a representative uses the suffix `Path (Path'Last - Used + 1 .. Path'Last)`.
 Each operation needs a one-based buffer with space for `Vertices - 1` edges.
 A walk from a vertex to itself can be empty.
 
+`Find_Shortest_Paths` computes distances from a source in the direction of
+the original edges. `Distance` returns the minimum edge count or `No_Path`
+for an unreachable vertex. `Write_Shortest_Walk` writes a witness into the
+suffix of a caller-owned buffer. Source-to-source has distance zero.
+
 ## Algorithms and contracts
 
 The graph stores both directions of adjacency. Component decomposition uses
@@ -64,8 +70,15 @@ witness tree toward the changed vertex. `Write_Impact_Walk` constructs a valid
 walk from any reported vertex, and `Walk_Reaches_Change` proves that any
 valid walk to the changed vertex implies membership.
 
-In the normal build, graph construction, components and impact each take
-linear time in the number of vertices and edges. Witness extraction takes
+Shortest paths use the same breadth-first traversal. The queue visits
+vertices by distance. Each stored parent accounts for one edge, and every
+edge out of a reachable vertex leads to a distance at most one greater.
+`Walk_Bounds_Distance` proves that the resulting distance is a lower bound
+on the length of every walk from the source. The extracted witness attains
+that bound.
+
+In the normal build, graph construction, components, impact, and shortest
+paths take linear time in the number of vertices and edges. Witness extraction takes
 time proportional to the returned walk. All graph-sized storage lives in
 caller objects. Reuse a workspace across calls on graphs of the same vertex
 count. Separate concurrent calls use separate workspaces and results.
@@ -76,6 +89,6 @@ Run `make build`, `make test`, `make test-contracts`, `make flow` and
 `make prove`. Build clients that call ghost functions in executable assertions
 with `-XMODE=contracts` so that the library and client both include ghost code.
 
-The tests use an independent transitive-closure oracle, exhaust
+The tests use an independent Floyd–Warshall oracle, exhaust
 all directed graphs on up to four vertices, and exercise a 200,000-vertex
 chain and cycle. The assertion-enabled run exhausts up to three vertices.

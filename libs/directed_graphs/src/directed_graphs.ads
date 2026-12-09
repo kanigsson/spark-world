@@ -120,6 +120,82 @@ is
        and then Is_Walk (G, Walk, Source, Changed),
      Post => Affected (Result, Source);
 
+   type Shortest_Paths (Vertices : Size) is private;
+
+   --  Number of edges on a shortest walk. No_Path denotes an unreachable vertex.
+   No_Path : constant Size := Size'Last;
+
+   function Distance (Result : Shortest_Paths; V : Vertex_Id) return Size
+   with Pre => V <= Result.Vertices;
+
+   function Is_Shortest_Paths
+     (G : Graph; Source : Vertex_Id; Result : Shortest_Paths) return Boolean
+   with
+     Ghost,
+     Pre =>
+       Well_Formed (G)
+       and Source <= G.Vertices
+       and Result.Vertices = G.Vertices;
+
+   procedure Find_Shortest_Paths
+     (G      : Graph;
+      Source : Vertex_Id;
+      Work   : in out Workspace;
+      Result : out Shortest_Paths)
+   with
+     Pre  =>
+       Well_Formed (G)
+       and Source <= G.Vertices
+       and Work.Vertices = G.Vertices
+       and Result.Vertices = G.Vertices,
+     Post =>
+       Is_Shortest_Paths (G, Source, Result)
+       and then Distance (Result, Source) = 0;
+
+   --  The suffix Path (Path'Last - Used + 1 .. Path'Last) contains the walk.
+   procedure Write_Shortest_Walk
+     (G              : Graph;
+      Source, Target : Vertex_Id;
+      Result         : Shortest_Paths;
+      Path           : in out Edge_Path;
+      Used           : out Size)
+   with
+     Pre  =>
+       Well_Formed (G)
+       and then Source <= G.Vertices
+       and then Target <= G.Vertices
+       and then Result.Vertices = G.Vertices
+       and then Is_Shortest_Paths (G, Source, Result)
+       and then Distance (Result, Target) /= No_Path
+       and then Path'First = 1
+       and then Path'Length >= G.Vertices - 1,
+     Post =>
+       Used < G.Vertices
+       and then Used = Distance (Result, Target)
+       and then Is_Walk
+                  (G,
+                   Path (Path'Last - Used + 1 .. Path'Last),
+                   Source,
+                   Target);
+
+   procedure Walk_Bounds_Distance
+     (G              : Graph;
+      Source, Target : Vertex_Id;
+      Result         : Shortest_Paths;
+      Walk           : Edge_Path)
+   with
+     Ghost,
+     Pre  =>
+       Well_Formed (G)
+       and then Source <= G.Vertices
+       and then Target <= G.Vertices
+       and then Result.Vertices = G.Vertices
+       and then Is_Shortest_Paths (G, Source, Result)
+       and then Is_Walk (G, Walk, Source, Target),
+     Post =>
+       Distance (Result, Target) /= No_Path
+       and then Distance (Result, Target) <= Walk'Length;
+
    type Components (Vertices : Size) is private;
 
    function Number_Of_Components (Result : Components) return Size;
@@ -282,7 +358,7 @@ private
        and then Sound_Lists (G.Arcs, G.Backward, Incoming, G.Edges));
 
    type Mark is record
-      Group, Rank, Link : Size := 0;
+      Group, Rank, Link, Depth : Size := 0;
    end record;
 
    type Marks is array (Vertex_Id range <>) of Mark;
@@ -290,6 +366,15 @@ private
    type Impact (Vertices : Size) is record
       Found : Marks (1 .. Vertices);
    end record;
+
+   type Shortest_Paths (Vertices : Size) is record
+      Found : Marks (1 .. Vertices);
+   end record;
+
+   function Distance (Result : Shortest_Paths; V : Vertex_Id) return Size
+   is (if Result.Found (V).Group = 0
+       then No_Path
+       else Size'Max (Result.Found (V).Depth, 1) - 1);
 
    type Visit is record
       First, Link, Cursor : Size := 0;

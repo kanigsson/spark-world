@@ -26,28 +26,31 @@ procedure Graph_Tests is
    end Follows;
 
    procedure Compare_With_Closure (N : Size; Input : Edge_Array) is
-      type Matrix is array (Vertex_Id range <>, Vertex_Id range <>) of Boolean;
+      type Matrix is array (Vertex_Id range <>, Vertex_Id range <>) of Size;
 
       G        : Graph (N, Input'Length);
       Work     : Workspace (N);
       Result   : Components (N);
       Impacted : Impact (N);
-      Closure  : Matrix (1 .. N, 1 .. N) := (others => (others => False));
+      Shortest : Shortest_Paths (N);
+      Length   : Matrix (1 .. N, 1 .. N) := (others => (others => N));
       Path     : Edge_Path (1 .. Size'Max (N, 1) - 1) := (others => 1);
       Used     : Size;
       Count    : Size := 0;
    begin
       for V in 1 .. N loop
-         Closure (V, V) := True;
+         Length (V, V) := 0;
       end loop;
       for E of Input loop
-         Closure (E.Source, E.Target) := True;
+         if E.Source /= E.Target then
+            Length (E.Source, E.Target) := 1;
+         end if;
       end loop;
       for K in 1 .. N loop
          for U in 1 .. N loop
             for V in 1 .. N loop
-               Closure (U, V) :=
-                 Closure (U, V) or (Closure (U, K) and Closure (K, V));
+               Length (U, V) :=
+                 Size'Min (Length (U, V), Length (U, K) + Length (K, V));
             end loop;
          end loop;
       end loop;
@@ -63,7 +66,7 @@ procedure Graph_Tests is
       end loop;
       for V in 1 .. N loop
          if (for all U in 1 .. V - 1 =>
-               not (Closure (U, V) and Closure (V, U)))
+               (Length (U, V) = N or Length (V, U) = N))
          then
             Count := Count + 1;
          end if;
@@ -83,13 +86,30 @@ procedure Graph_Tests is
                "walk from representative");
          end;
          Find_Impact (G, V, Work, Impacted);
+         Find_Shortest_Paths (G, V, Work, Shortest);
          for U in 1 .. N loop
             Check
               ((Component_Of (Result, U) = Component_Of (Result, V))
-               = (Closure (U, V) and Closure (V, U)),
+               = (Length (U, V) < N and Length (V, U) < N),
                "mutual reachability");
             Check
-              (Affected (Impacted, U) = Closure (U, V), "impact completeness");
+              (Affected (Impacted, U) = (Length (U, V) < N),
+               "impact completeness");
+            Check
+              (Distance (Shortest, U)
+               = (if Length (V, U) = N then No_Path else Length (V, U)),
+               "shortest distance");
+            if Distance (Shortest, U) /= No_Path then
+               Write_Shortest_Walk (G, V, U, Shortest, Path, Used);
+               Check
+                 (Used = Length (V, U)
+                  and then Follows
+                             (G,
+                              Path (Path'Last - Used + 1 .. Path'Last),
+                              V,
+                              U),
+                  "shortest walk");
+            end if;
             if Affected (Impacted, U) then
                Write_Impact_Walk (G, V, U, Impacted, Path, Used);
                Check (Follows (G, Path (1 .. Used), U, V), "impact witness");
@@ -142,6 +162,7 @@ procedure Graph_Tests is
       type Workspace_Access is access Workspace;
       type Components_Access is access Components;
       type Impact_Access is access Impact;
+      type Shortest_Access is access Shortest_Paths;
       type Edges_Access is access Edge_Array;
       type Path_Access is access Edge_Path;
 
@@ -151,6 +172,7 @@ procedure Graph_Tests is
       Work    : constant Workspace_Access := new Workspace (N);
       Result  : constant Components_Access := new Components (N);
       Impacts : constant Impact_Access := new Impact (N);
+      Paths   : constant Shortest_Access := new Shortest_Paths (N);
       Path    : constant Path_Access := new Edge_Path'(1 .. N - 1 => 1);
       Used    : Size;
    begin
@@ -173,6 +195,12 @@ procedure Graph_Tests is
       Check
         (Used = N - 1 and then Follows (Chain.all, Path (1 .. Used), 1, N),
          "full-length chain witness");
+
+      Find_Shortest_Paths (Chain.all, 1, Work.all, Paths.all);
+      Write_Shortest_Walk (Chain.all, 1, N, Paths.all, Path.all, Used);
+      Check
+        (Used = N - 1 and then Follows (Chain.all, Path (1 .. Used), 1, N),
+         "deep shortest walk");
 
       Build (Cycle.all, Edges.all);
       Strong_Components (Cycle.all, Work.all, Result.all);
