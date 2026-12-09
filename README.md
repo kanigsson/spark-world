@@ -20,6 +20,8 @@ at various stages of completion. A more or less complete list:
 
 ## Libraries
 
+- [directed_graphs](libs/directed_graphs/README.md) proves strongly connected
+  components, dependency order, and reverse-reachability witnesses.
 - [vcdiff](libs/vcdiff/README.md) makes and applies binary patches, using
   spark-sais to find source ranges reused in the target.
 - [reed_solomon](libs/reed_solomon/README.md) recovers two known erasures or

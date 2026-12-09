@@ -1,0 +1,204 @@
+with Ada.Command_Line;
+with Ada.Numerics.Discrete_Random;
+with Directed_Graphs;
+with Test_Checks;
+
+procedure Graph_Tests is
+   use Directed_Graphs;
+   use Test_Checks;
+
+   Small : constant Boolean :=
+     Ada.Command_Line.Argument_Count /= 0
+     and then Ada.Command_Line.Argument (1) = "--small";
+
+   function Follows
+     (G : Graph; Walk : Edge_Path; Source, Target : Vertex_Id) return Boolean
+   is
+      Current : Vertex_Id := Source;
+   begin
+      for Id of Walk loop
+         if Id > G.Edges or else Edge_At (G, Id).Source /= Current then
+            return False;
+         end if;
+         Current := Edge_At (G, Id).Target;
+      end loop;
+      return Current = Target;
+   end Follows;
+
+   procedure Compare_With_Closure (N : Size; Input : Edge_Array) is
+      type Matrix is array (Vertex_Id range <>, Vertex_Id range <>) of Boolean;
+
+      G        : Graph (N, Input'Length);
+      Work     : Workspace (N);
+      Result   : Components (N);
+      Impacted : Impact (N);
+      Closure  : Matrix (1 .. N, 1 .. N) := (others => (others => False));
+      Path     : Edge_Path (1 .. Size'Max (N, 1) - 1) := (others => 1);
+      Used     : Size;
+      Count    : Size := 0;
+   begin
+      for V in 1 .. N loop
+         Closure (V, V) := True;
+      end loop;
+      for E of Input loop
+         Closure (E.Source, E.Target) := True;
+      end loop;
+      for K in 1 .. N loop
+         for U in 1 .. N loop
+            for V in 1 .. N loop
+               Closure (U, V) :=
+                 Closure (U, V) or (Closure (U, K) and Closure (K, V));
+            end loop;
+         end loop;
+      end loop;
+
+      Build (G, Input);
+      Strong_Components (G, Work, Result);
+      for E in Input'Range loop
+         Check (Edge_At (G, E) = Input (E), "edge identity");
+         Check
+           (Component_Of (Result, Input (E).Source)
+            >= Component_Of (Result, Input (E).Target),
+            "dependency order");
+      end loop;
+      for V in 1 .. N loop
+         if (for all U in 1 .. V - 1 =>
+               not (Closure (U, V) and Closure (V, U)))
+         then
+            Count := Count + 1;
+         end if;
+         declare
+            Root : constant Vertex_Id := Representative (Result, V);
+         begin
+            Check
+              (Component_Of (Result, Root) = Component_Of (Result, V),
+               "representative");
+            Write_Walk_To_Representative (G, Result, V, Path, Used);
+            Check
+              (Follows (G, Path (1 .. Used), V, Root),
+               "walk to representative");
+            Write_Walk_From_Representative (G, Result, V, Path, Used);
+            Check
+              (Follows (G, Path (Path'Last - Used + 1 .. Path'Last), Root, V),
+               "walk from representative");
+         end;
+         Find_Impact (G, V, Work, Impacted);
+         for U in 1 .. N loop
+            Check
+              ((Component_Of (Result, U) = Component_Of (Result, V))
+               = (Closure (U, V) and Closure (V, U)),
+               "mutual reachability");
+            Check
+              (Affected (Impacted, U) = Closure (U, V), "impact completeness");
+            if Affected (Impacted, U) then
+               Write_Impact_Walk (G, V, U, Impacted, Path, Used);
+               Check (Follows (G, Path (1 .. Used), U, V), "impact witness");
+            end if;
+         end loop;
+      end loop;
+      Check (Count = Number_Of_Components (Result), "component count");
+   end Compare_With_Closure;
+
+   procedure Enumerate (N : Vertex_Id) is
+      Input : Edge_Array (1 .. N * N);
+      Used  : Size;
+      Bits  : Natural;
+   begin
+      for Mask in 0 .. 2**(N * N) - 1 loop
+         Used := 0;
+         Bits := Mask;
+         for U in 1 .. N loop
+            for V in 1 .. N loop
+               if Bits mod 2 = 1 then
+                  Used := Used + 1;
+                  Input (Used) := (U, V);
+               end if;
+               Bits := Bits / 2;
+            end loop;
+         end loop;
+         Compare_With_Closure (N, Input (1 .. Used));
+      end loop;
+   end Enumerate;
+
+   procedure Random_Graphs is
+      N     : constant Vertex_Id := 24;
+      subtype Test_Vertex is Vertex_Id range 1 .. N;
+      package Random_Vertex is new Ada.Numerics.Discrete_Random (Test_Vertex);
+      Gen   : Random_Vertex.Generator;
+      Input : Edge_Array (1 .. 100);
+   begin
+      Random_Vertex.Reset (Gen, 121_697);
+      for Run in 1 .. 60 loop
+         for E of Input loop
+            E := (Random_Vertex.Random (Gen), Random_Vertex.Random (Gen));
+         end loop;
+         Compare_With_Closure (N, Input (1 .. Run + 12));
+      end loop;
+   end Random_Graphs;
+
+   procedure Deep_Graphs is
+      N : constant Size := 200_000;
+      type Graph_Access is access Graph;
+      type Workspace_Access is access Workspace;
+      type Components_Access is access Components;
+      type Impact_Access is access Impact;
+      type Edges_Access is access Edge_Array;
+      type Path_Access is access Edge_Path;
+
+      Edges   : constant Edges_Access := new Edge_Array (1 .. N);
+      Chain   : constant Graph_Access := new Graph (N, N - 1);
+      Cycle   : constant Graph_Access := new Graph (N, N);
+      Work    : constant Workspace_Access := new Workspace (N);
+      Result  : constant Components_Access := new Components (N);
+      Impacts : constant Impact_Access := new Impact (N);
+      Path    : constant Path_Access := new Edge_Path'(1 .. N - 1 => 1);
+      Used    : Size;
+   begin
+      for V in 1 .. N - 1 loop
+         Edges (V) := (V, V + 1);
+      end loop;
+      Edges (N) := (N, 1);
+      Build (Chain.all, Edges (1 .. N - 1));
+      Strong_Components (Chain.all, Work.all, Result.all);
+      Check
+        (Number_Of_Components (Result.all) = N, "deep chain component count");
+      for V in 1 .. N loop
+         Check
+           (Component_Of (Result.all, V) = N - V + 1,
+            "deep chain dependency order");
+      end loop;
+
+      Find_Impact (Chain.all, N, Work.all, Impacts.all);
+      Write_Impact_Walk (Chain.all, N, 1, Impacts.all, Path.all, Used);
+      Check
+        (Used = N - 1 and then Follows (Chain.all, Path (1 .. Used), 1, N),
+         "full-length chain witness");
+
+      Build (Cycle.all, Edges.all);
+      Strong_Components (Cycle.all, Work.all, Result.all);
+      Check
+        (Number_Of_Components (Result.all) = 1, "deep cycle component count");
+   end Deep_Graphs;
+begin
+   Start ("directed graphs", Stop_On_Fail => True);
+   if Ada.Command_Line.Argument_Count /= 0
+     and then Ada.Command_Line.Argument (1) = "--deep"
+   then
+      Deep_Graphs;
+   else
+      Compare_With_Closure (0, []);
+      Compare_With_Closure (5, []);
+      --  1 depends on 2; 2 and 3 are mutually dependent; 3 depends on 4.
+      --  The duplicate edge and self-loop leave the fifth unit isolated.
+      Compare_With_Closure
+        (5, [(1, 2), (2, 3), (3, 2), (3, 4), (2, 3), (4, 4)]);
+      for N in 1 .. (if Small then 3 else 4) loop
+         Enumerate (N);
+      end loop;
+      if not Small then
+         Random_Graphs;
+         Deep_Graphs;
+      end if;
+   end if;
+   Report;
+end Graph_Tests;
