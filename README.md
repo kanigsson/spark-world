@@ -5,6 +5,7 @@ at various stages of completion. A more or less complete list:
 
 ## Tools
 
+- [spark-impact](apps/spark_impact/README.md) selects affected spark-world components in dependency order, explains each selection and can run their Make targets.
 - apps/fuzzy: A fuzzy matcher that can be used as a replacement for fzf
 - apps/git_view: a git history viewer
 - [spark-review](apps/spark_review/README.md) is a pager-style Git diff viewer with proved histogram comparison and syntax highlighting.

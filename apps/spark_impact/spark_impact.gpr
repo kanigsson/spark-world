@@ -1,0 +1,20 @@
+with "../../libs/directed_graphs/directed_graphs.gpr";
+
+project Spark_Impact is
+   for Source_Dirs use ("src", "cli");
+   for Object_Dir use "obj/" & Directed_Graphs.Mode;
+   case Directed_Graphs.Mode is
+      when "normal" => for Exec_Dir use "bin";
+      when "contracts" => for Exec_Dir use "bin/contracts";
+   end case;
+   for Main use ("impact_worker.adb");
+
+   package Compiler is
+      case Directed_Graphs.Mode is
+         when "normal" =>
+            for Default_Switches ("Ada") use ("-gnat2022", "-O2");
+         when "contracts" =>
+            for Default_Switches ("Ada") use ("-gnat2022", "-gnata", "-g");
+      end case;
+   end Compiler;
+end Spark_Impact;

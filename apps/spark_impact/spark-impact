@@ -1,0 +1,226 @@
+#!/usr/bin/env python3
+"""Select spark-world components in dependency order."""
+import argparse
+import io
+import json
+import os
+from pathlib import Path
+import posixpath
+import re
+import subprocess
+import sys
+import tomllib
+
+
+def git(*args, data=None):
+    return subprocess.run(["git", *args], input=data, stdout=subprocess.PIPE,
+                          check=True).stdout
+
+
+def revision(name):
+    return git("rev-parse", "--verify", "--end-of-options",
+               name + "^{commit}").decode().strip()
+
+
+def names(*args):
+    return set(map(os.fsdecode, git(*args).split(b"\0")[:-1]))
+
+
+def owner(path):
+    parts = path.split("/")
+    if len(parts) >= 2 and parts[0] in ("apps", "libs", "experiments"):
+        return "/".join(parts[:2])
+    return None
+
+
+def declarations(path):
+    return owner(path) and (path.endswith((".gpr", ".py")) or
+                            posixpath.basename(path) in ("alire.toml", "Makefile"))
+
+
+def snapshot(at):
+    """Read all declarations from one endpoint, without checking it out."""
+    if at is None:
+        untracked = names("ls-files", "-z", "--others", "--exclude-standard")
+        files = names("ls-files", "-z", "--cached") | untracked
+        files = {p for p in files if os.path.lexists(p)}
+        sources = {}
+        for path in files:
+            if declarations(path):
+                if os.path.islink(path):
+                    raise ValueError(f"symlinked declaration: {path}")
+                sources[path] = Path(path).read_text(encoding="utf-8")
+        return files, sources, untracked
+
+    files = set()
+    blobs = {}
+    for entry in git("ls-tree", "-rz", at).split(b"\0")[:-1]:
+        meta, raw_path = entry.split(b"\t", 1)
+        mode, kind, oid = meta.split()
+        path = os.fsdecode(raw_path)
+        files.add(path)
+        if declarations(path):
+            if mode == b"120000" or kind != b"blob":
+                raise ValueError(f"expected regular file: {path}")
+            blobs[path] = oid
+    stream = io.BytesIO(git("cat-file", "--batch",
+                            data=b"".join(oid + b"\n" for oid in blobs.values())))
+    sources = {}
+    for path in blobs:
+        size = int(stream.readline().split()[2])
+        sources[path] = stream.read(size).decode("utf-8")
+        stream.read(1)
+    return files, sources, set()
+
+
+# Literal paths used by spark-world. Strip GPR comments before matching
+# clauses, retaining doubled quotes and "--" inside string literals.
+STRING = r'"(?:[^"]|"")*"'
+CLAUSE = re.compile(r'\b(?:with|extends(?:\s+all)?)\s+(' + STRING +
+                    r'(?:\s*,\s*' + STRING + r')*)', re.I)
+
+
+def references(path, text):
+    if path.endswith(".gpr"):
+        text = re.sub(STRING + r'|--[^\n]*',
+                      lambda m: "" if m[0].startswith("--") else m[0], text)
+        for clause in CLAUSE.finditer(text):
+            for literal in re.findall(STRING, clause[1]):
+                yield literal[1:-1].replace('""', '"')
+    elif path.endswith("/alire.toml"):
+        for table in tomllib.loads(text).get("pins", []):
+            for pin in table.values():
+                if isinstance(pin, dict) and "path" in pin:
+                    yield pin["path"]
+    elif path.endswith("/Makefile"):
+        # Recursive 'test' delegates to a client, not a prerequisite.
+        yield from re.findall(r"^\s*\$\(MAKE\)\s+-C\s+(\S+)\s+(?:build|prove|flow)\b",
+                              text, re.M)
+
+
+def discover(files, sources):
+    # Some libraries predate the common Make targets.
+    projects = {owner(p) for p in sources if p.count("/") == 2
+                and p.endswith(("/Makefile", ".gpr"))}
+    if not projects:
+        raise ValueError("no spark-world components found")
+    edges = set()
+    shared = {"tools/testing": set(), "tools/clitest.py": set(),
+              "tools/terminal_screen.py": set()}
+    for path, text in sources.items():
+        user = owner(path)
+        if user not in projects:
+            raise ValueError(f"no root project or Makefile for {path}")
+        if path.endswith(".py"):
+            for module in re.findall(r"^\s*(?:from|import)\s+(clitest|terminal_screen)\b",
+                                     text, re.M):
+                shared[f"tools/{module}.py"].add(user)
+        for ref in references(path, text):
+            target = posixpath.normpath(posixpath.join(posixpath.dirname(path), ref))
+            dependency = owner(target)
+            if target.startswith("tools/testing/"):
+                shared["tools/testing"].add(user)
+            elif dependency is None or dependency == user:
+                continue
+            elif dependency in projects:
+                edges.add((user, dependency))
+            else:
+                raise ValueError(f"{path}: missing component {dependency}")
+            if path.endswith(".gpr") and target not in files:
+                raise ValueError(f"{path}: missing project {target}")
+    return sorted(projects), sorted(edges), shared
+
+
+def changed_projects(paths, projects, shared):
+    changed = set()
+    for path in paths:
+        project = owner(path)
+        if project in projects:
+            changed.add(project)
+        elif path.startswith("tools/"):
+            key = "tools/testing" if path.startswith("tools/testing/") else path
+            changed.update(shared.get(key, projects))
+    return changed
+
+
+def schedule(projects, edges, seeds):
+    ids = {name: i for i, name in enumerate(projects, 1)}
+    request = [len(projects), len(edges)]
+    request.extend(int(p in seeds) for p in projects)
+    for user, dependency in edges:
+        request.extend((ids[user], ids[dependency]))
+    worker = Path(__file__).resolve().with_name("impact_worker")
+    output = subprocess.run([worker], input=" ".join(map(str, request)) + "\n",
+                            text=True, stdout=subprocess.PIPE, check=True).stdout
+    kind, *values = output.split()
+    if kind == "cycle":
+        walk = " -> ".join(projects[int(v) - 1] for v in values)
+        raise ValueError("dependency cycle: " + walk)
+    if kind != "plan" or (values and values[-1] != "0"):
+        raise ValueError("invalid response from impact_worker")
+    paths = []
+    path = []
+    for value in values:
+        if value == "0":
+            paths.append(path)
+            path = []
+        else:
+            path.append(projects[int(value) - 1])
+    return paths
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("components", nargs="*", help="assume only these components changed")
+    parser.add_argument("--base", help="baseline commit (default HEAD)")
+    parser.add_argument("--at", help="target commit (default working tree)")
+    parser.add_argument("--all", action="store_true", help="select every component")
+    output = parser.add_mutually_exclusive_group()
+    output.add_argument("--explain", action="store_true", help="show dependency paths")
+    output.add_argument("--json", action="store_true", help="emit an array of dependency paths")
+    parser.add_argument("--run", choices=["build", "test", "flow", "prove"],
+                        help="run make on selected working-tree components, stopping on failure")
+    args = parser.parse_args()
+    if sum(map(bool, (args.components, args.all, args.base))) > 1:
+        parser.error("use only one of component names, --base or --all")
+    if args.run and (args.at or args.json):
+        parser.error("--run requires the working tree and text output")
+
+    os.chdir(os.fsdecode(git("rev-parse", "--show-toplevel").rstrip(b"\n")))
+    at = revision(args.at) if args.at else None
+    files, sources, untracked = snapshot(at)
+    projects, edges, shared = discover(files, sources)
+    if args.all:
+        seeds = set(projects)
+    elif args.components:
+        seeds = {name.rstrip("/") for name in args.components}
+        unknown = seeds.difference(projects)
+        if unknown:
+            raise ValueError("unknown component: " + ", ".join(sorted(unknown)))
+    else:
+        base = revision(args.base or "HEAD")
+        paths = names("diff", "--name-only", "--no-renames", "-z", base,
+                      *([at] if at else []), "--") | untracked
+        seeds = changed_projects(paths, projects, shared)
+    plan = schedule(projects, edges, seeds)
+    if args.json:
+        print(json.dumps(plan))
+        return
+    if args.run:
+        for path in plan:
+            if path[0] + "/Makefile" not in files:
+                raise ValueError(f"cannot run make in {path[0]} without a Makefile")
+    for path in plan:
+        print(path[0], flush=True)
+        if args.explain:
+            print("  changed" if len(path) == 1 else "  depends on " + " -> ".join(path[1:]),
+                  flush=True)
+        if args.run:
+            subprocess.run(["make", "-C", path[0], args.run], check=True)
+
+
+if __name__ == "__main__":
+    try:
+        main()
+    except (ValueError, OSError, subprocess.CalledProcessError) as error:
+        sys.exit(f"spark-impact: {error}")
