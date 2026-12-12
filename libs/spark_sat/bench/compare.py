@@ -1,6 +1,7 @@
 """Compare solve times and validate answers on identical generated DIMACS inputs."""
 import argparse
-from itertools import combinations
+from functools import cache
+from itertools import chain, combinations
 from pathlib import Path
 import random
 from statistics import median
@@ -41,6 +42,34 @@ def cases():
         yield f"3sat-{seed}", 64, clauses, oracle(list(map(set, clauses)))
 
 
+def workspace_cases():
+    """Schedule the actual spark-world dependency graph with unlimited workers."""
+    from contextlib import chdir
+    import runpy
+
+    with chdir(Path(__file__).resolve().parents[3]):
+        impact = runpy.run_path("apps/spark_impact/spark-impact")
+        files, sources, _ = impact["snapshot"]("HEAD")
+        projects, edges, _ = impact["discover"](files, sources)
+
+    @cache
+    def depth(project):
+        return 1 + max((depth(y) for x, y in edges if x == project), default=0)
+
+    # A longest path gives the lower bound. Assigning each project to its
+    # depth gives a schedule meeting that bound.
+    order = sorted(projects, key=depth, reverse=True)
+    minimum = depth(order[0])
+    for k in (minimum, minimum - 1):
+        slots = {x: list(range(i * k + 1, i * k + k + 1)) for i, x in enumerate(order)}
+        clauses = list(slots.values())
+        clauses.extend((-a, -b) for row in slots.values() for a, b in combinations(row, 2))
+        # Dependency y must precede its consumer x.
+        clauses.extend((-a, -b) for x, y in edges for i, a in enumerate(slots[x])
+                       for b in slots[y][i:])
+        yield f"build-{k}", k * len(projects), clauses, k == minimum
+
+
 def measure(path, solver, n, clauses, expected, timeout):
     output = subprocess.check_output([DRIVER, solver, path], text=True, timeout=timeout)
     times, peak, model = output.splitlines()
@@ -59,13 +88,16 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--repeats", type=int, default=5)
     parser.add_argument("--timeout", type=float, default=30)
+    parser.add_argument("--workspace", action="store_true",
+                        help="also schedule the spark-world graph from HEAD (requires Python 3.11)")
     args = parser.parse_args()
     if args.repeats < 1 or args.timeout <= 0:
         parser.error("repeats and timeout must be positive")
 
     print("case variables clauses expected solver parse_ms setup_ms solve_ms peak_KiB")
     with tempfile.TemporaryDirectory() as tmp:
-        for name, n, clauses, expected in cases():
+        inputs = chain(cases(), workspace_cases()) if args.workspace else cases()
+        for name, n, clauses, expected in inputs:
             path = Path(tmp) / f"{name}.cnf"
             with path.open("w") as file:
                 print("p cnf", n, len(clauses), file=file)

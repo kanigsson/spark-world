@@ -28,3 +28,16 @@ sample. Use an idle machine, especially for sub-millisecond solves.
 - `peak_KiB` is the process high-water mark from Linux `/proc/self/status`
   after solving. It includes the runtime, input and parser buffers. AdaSAT's
   process also holds its native representation.
+
+To add two build scheduling problems, run
+`python3 bench/compare.py --workspace --repeats 11` after `make bench`.
+This needs Git and Python 3.11. It uses the declaration reader from
+[spark-impact](../../../apps/spark_impact/README.md) on the current
+repository's HEAD. Record the revision when comparing results.
+
+Each component takes one round and can use its own worker. Every dependency
+must precede its consumer. A variable represents a component running in a
+particular round. Clauses assign exactly one round per component and rule
+out invalid orders. The longest dependency path gives an independent
+optimum. Scheduling each component at its depth achieves that bound.
+The benchmark tests the optimum and one round less.
