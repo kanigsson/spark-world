@@ -46,3 +46,16 @@ compare with a separate truth table evaluator. Contracts execute the
 exhaustive specification, so the contract test uses smaller cases.
 
 See [DIMACS](DIMACS.md) for the proved parser and accepted grammar.
+
+## Propagation
+
+Two watched occurrences per non-unit clause are indexed by signed literal.
+After an assignment the solver tries the list for the newly false literal.
+It moves watches to other non-false occurrences and immediately rechecks
+a reported unit or conflicting clause. If the index gives no candidate,
+a full scan finds outstanding units and conflicts before any decision.
+The index can retain changes across backtracking. Proof establishes that
+each reported candidate is unit or conflicting. Completeness of the index
+is unnecessary for correctness and is not claimed. The index uses about
+24 bytes per clause on the heap. Recursive search uses stack space linear
+in the number of variables.
