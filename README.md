@@ -5,6 +5,7 @@ at various stages of completion. A more or less complete list:
 
 ## Tools
 
+- [spark-smt](apps/smt_cli/README.md) checks SMT-LIB scripts over integer differences or uninterpreted functions and prints models.
 - [spark-sat](apps/sat_cli/README.md) solves DIMACS CNF formulas and prints a model or UNSAT.
 - [spark-impact](apps/spark_impact/README.md) selects affected spark-world components in dependency order, explains each selection and can run their Make targets.
 - apps/fuzzy: A fuzzy matcher that can be used as a replacement for fzf
@@ -22,6 +23,7 @@ at various stages of completion. A more or less complete list:
 
 ## Libraries
 
+- [spark_smt](libs/spark_smt/README.md) proves Boolean search with integer difference constraints and congruence closure for ground terms.
 - [spark_sat](libs/spark_sat/README.md) proves SAT and UNSAT results for Boolean CNF formulas.
 - [persistent_btree](libs/persistent_btree/README.md) stores ordered 32-bit
   key/value pairs in a packed B+ tree with proved atomic snapshot commits

@@ -71,6 +71,10 @@ begin
 end Example;
 ```
 
+The [SMT-LIB client](../../apps/smt_cli/README.md) converts ground
+formulas to this interface. Each call solves one logic. Mixed IDL and
+EUF instances are outside this interface.
+
 The Boolean solver checks partial assignments after unit propagation
 and again on complete candidates. Set `Incremental => False` to defer
 all checks to complete candidates. A conflict on a free atom causes a
@@ -81,5 +85,5 @@ A SAT result provides both the Boolean assignment and a theory model.
 For UNSAT, each solver proves that the exhaustive specification has no
 model. Its ghost `Completeness` lemma relates that specification to
 arbitrary Boolean assignments paired with mathematical integer values
-or a congruent partition. Only the proof and contract builds need to
-evaluate the exhaustive specification. Use small contract tests.
+or a congruent partition. Only contract builds execute the exhaustive
+specification at run time. Use small contract tests.
