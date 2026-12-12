@@ -1,0 +1,14 @@
+with "../spark_sat.gpr";
+with "../../../tools/testing/testing.gpr";
+
+--  The benchmark target adds AdaSAT with --implicit-with so the ordinary
+--  build and repository-wide formatting need no external SAT library.
+project Benchmark is
+   for Source_Dirs use (".");
+   for Main use ("compare_sat.adb");
+   for Object_Dir use "../obj/bench";
+
+   package Compiler is
+      for Default_Switches ("Ada") use ("-gnat2022", "-O2");
+   end Compiler;
+end Benchmark;
