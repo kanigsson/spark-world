@@ -74,6 +74,45 @@ procedure EUF_Tests is
       return Try (1, 0);
    end Possible;
 
+   --  Recheck in reverse order, varying the unconstrained bits.
+   --  Label numbers can differ, so compare the induced equivalence.
+   procedure Incremental
+     (T            : Term_Array;
+      A            : Argument_Array;
+      E            : Atom_Array;
+      Fixed, Model : SAT.Assignment;
+      Expected     : Result)
+   is
+      Used   : SAT.Assignment (Fixed'Range) := [others => False];
+      Values : SAT.Assignment (Model'Range) := [for V of Model => not V];
+      R      : Result := Check (T, A, E, Used, Values);
+   begin
+      for I in reverse E'Range loop
+         if Fixed (I) then
+            declare
+               Next : SAT.Assignment := Used;
+            begin
+               Next (I) := True;
+               R := Extend (T, A, E, Used, Values, R, Next, Model);
+               Used := Next;
+               Values := Model;
+               exit when not R.Consistent;
+            end;
+         end if;
+      end loop;
+      Expect (R.Consistent = Expected.Consistent);
+      if R.Consistent then
+         Expect
+           (for all I in T'Range =>
+              (for all J in T'Range =>
+                 (R.Classes (I) = R.Classes (J))
+                 = (Expected.Classes (I) = Expected.Classes (J))));
+      else
+         Expect (for all I in E'Range => (if R.Conflict (I) then Used (I)));
+         Expect (not Possible (T, A, E, R.Conflict, Model));
+      end if;
+   end Incremental;
+
    procedure Compare (T : Term_Array; A : Argument_Array; E : Atom_Array) is
       Fixed : SAT.Assignment (1 .. E'Length + 1) := [others => True];
       Model : SAT.Assignment (1 .. E'Length + 2) := [others => False];
@@ -94,6 +133,7 @@ procedure EUF_Tests is
             R        : constant Result := Check (T, A, E, Fixed, Model);
             Negative : Natural := 0;
          begin
+            Incremental (T, A, E, Fixed, Model, R);
             Expect (R.Consistent = Possible (T, A, E, Fixed, Model));
             if R.Consistent then
                Expect (Accepts (T, A, E, Fixed, Model, R.Classes));

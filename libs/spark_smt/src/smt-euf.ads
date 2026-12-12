@@ -110,6 +110,90 @@ is
       Conflict   : SAT.Assignment (1 .. Atom_Count);
    end record;
 
+   --  Every pair identified by P must also be identified by Q.
+   function Refines (P, Q : Partition) return Boolean
+   is (for all I in P'Range =>
+         (for all J in P'Range => (if P (I) = P (J) then Q (I) = Q (J))))
+   with Ghost, Pre => P'First = Q'First and then P'Last = Q'Last;
+
+   --  Each merge must follow from the asserted equations and congruence.
+   --  Respects below transfers this property to any proposed model.
+   function Necessary
+     (Terms        : Term_Array;
+      Arguments    : Argument_Array;
+      Atoms        : Atom_Array;
+      Fixed, Model : SAT.Assignment;
+      Classes      : Partition) return Boolean
+   with
+     Ghost,
+     Pre =>
+       Valid (Terms, Arguments, Atoms)
+       and then Fixed'First = 1
+       and then Fixed'Last >= Atoms'Last
+       and then Model'First = 1
+       and then Model'Last >= Atoms'Last
+       and then Classes'First = 1
+       and then Classes'Last = Terms'Last;
+
+   function Correct
+     (Terms        : Term_Array;
+      Arguments    : Argument_Array;
+      Atoms        : Atom_Array;
+      Fixed, Model : SAT.Assignment;
+      R            : Result) return Boolean
+   is (Valid (Terms, Arguments, Atoms)
+       and then Fixed'First = 1
+       and then Fixed'Last >= Atoms'Last
+       and then Model'First = 1
+       and then Model'Last >= Atoms'Last
+       and then R.Term_Count = Terms'Last
+       and then R.Atom_Count = Atoms'Last
+       and then (for all V of R.Classes => V <= Terms'Last)
+       and then Necessary (Terms, Arguments, Atoms, Fixed, Model, R.Classes)
+       and then (for all I in Atoms'Range =>
+                   (if R.Conflict (I) then Fixed (I) and not R.Consistent))
+       and then (if R.Consistent
+                 then
+                   Realizes (Terms, Arguments, Atoms, Fixed, Model, R.Classes)
+                 else
+                   (for all I in Atoms'Range =>
+                      (if Fixed (I) and Model (I) then R.Conflict (I)))
+                   and then (for some I in Atoms'Range =>
+                               R.Conflict (I)
+                               and not Model (I)
+                               and R.Classes (Atoms (I).Left)
+                                   = R.Classes (Atoms (I).Right))))
+   with Ghost;
+
+   function Certified
+     (Terms        : Term_Array;
+      Arguments    : Argument_Array;
+      Atoms        : Atom_Array;
+      Fixed, Model : SAT.Assignment;
+      Previous     : Result) return Boolean
+   is (Previous.Consistent
+       and then Correct (Terms, Arguments, Atoms, Fixed, Model, Previous))
+   with Ghost;
+
+   --  Boolean auxiliaries and values at unassigned atoms may change.
+   function Extends
+     (Atoms : Atom_Array; Old_Fixed, Old_Model, Fixed, Model : SAT.Assignment)
+      return Boolean
+   is (Atoms'First = 1
+       and then Atoms'Last >= 0
+       and then Old_Fixed'First = 1
+       and then Old_Fixed'Last >= Atoms'Last
+       and then Old_Model'First = 1
+       and then Old_Model'Last >= Atoms'Last
+       and then Fixed'First = 1
+       and then Fixed'Last >= Atoms'Last
+       and then Model'First = 1
+       and then Model'Last >= Atoms'Last
+       and then (for all I in Atoms'Range =>
+                   (if Old_Fixed (I)
+                    then Fixed (I) and (Model (I) = Old_Model (I)))))
+   with Ghost;
+
    --  Model (I) only constrains the partition when Fixed (I) is true.
    --  Both arrays may have extra Boolean entries following the atoms.
    --  Conflict is empty on success. On failure it marks the asserted
@@ -126,22 +210,39 @@ is
        and then Fixed'Last >= Atoms'Last
        and then Model'First = 1
        and then Model'Last >= Atoms'Last,
+     Post => Correct (Terms, Arguments, Atoms, Fixed, Model, Check'Result);
+
+   --  Reuse the previous closure for a stronger partial assignment.
+   function Extend
+     (Terms                : Term_Array;
+      Arguments            : Argument_Array;
+      Atoms                : Atom_Array;
+      Old_Fixed, Old_Model : SAT.Assignment;
+      Previous             : Result;
+      Fixed, Model         : SAT.Assignment) return Result
+   with
+     Pre  =>
+       Certified (Terms, Arguments, Atoms, Old_Fixed, Old_Model, Previous)
+       and then Extends (Atoms, Old_Fixed, Old_Model, Fixed, Model),
      Post =>
-       Check'Result.Term_Count = Terms'Last
-       and then Check'Result.Atom_Count = Atoms'Last
-       and then (for all V of Check'Result.Classes => V <= Terms'Last)
-       and then (for all I in Atoms'Range =>
-                   (if Check'Result.Conflict (I)
-                    then Fixed (I) and not Check'Result.Consistent))
-       and then (if Check'Result.Consistent
-                 then
-                   Realizes
-                     (Terms,
-                      Arguments,
-                      Atoms,
-                      Fixed,
-                      Model,
-                      Check'Result.Classes));
+       Correct (Terms, Arguments, Atoms, Fixed, Model, Extend'Result)
+       and then Refines (Previous.Classes, Extend'Result.Classes);
+
+   procedure Respects
+     (Terms        : Term_Array;
+      Arguments    : Argument_Array;
+      Atoms        : Atom_Array;
+      Fixed, Model : SAT.Assignment;
+      Previous     : Result;
+      Candidate    : Partition)
+   with
+     Ghost,
+     Pre  =>
+       Certified (Terms, Arguments, Atoms, Fixed, Model, Previous)
+       and then Candidate'First = 1
+       and then Candidate'Last = Terms'Last
+       and then Realizes (Terms, Arguments, Atoms, Fixed, Model, Candidate),
+     Post => Refines (Previous.Classes, Candidate);
 
    --  The reported conflict alone rules out any proposed partition.
    procedure Completeness
@@ -163,6 +264,39 @@ is
      Post =>
        (declare
           R : constant Result := Check (Terms, Arguments, Atoms, Fixed, Model);
+        begin
+          (if not R.Consistent
+           then
+             not Realizes
+                   (Terms, Arguments, Atoms, R.Conflict, Model, Candidate)));
+
+   procedure Extend_Completeness
+     (Terms                : Term_Array;
+      Arguments            : Argument_Array;
+      Atoms                : Atom_Array;
+      Old_Fixed, Old_Model : SAT.Assignment;
+      Previous             : Result;
+      Fixed, Model         : SAT.Assignment;
+      Candidate            : Partition)
+   with
+     Ghost,
+     Pre  =>
+       Certified (Terms, Arguments, Atoms, Old_Fixed, Old_Model, Previous)
+       and then Extends (Atoms, Old_Fixed, Old_Model, Fixed, Model)
+       and then Candidate'First = 1
+       and then Candidate'Last = Terms'Last,
+     Post =>
+       (declare
+          R : constant Result :=
+            Extend
+              (Terms,
+               Arguments,
+               Atoms,
+               Old_Fixed,
+               Old_Model,
+               Previous,
+               Fixed,
+               Model);
         begin
           (if not R.Consistent
            then

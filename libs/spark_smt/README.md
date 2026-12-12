@@ -42,3 +42,8 @@ the same result class. Interpret unobserved tuples arbitrarily in the
 result sort. On failure the conflict mask selects asserted equalities
 and a violated disequality. `Completeness` proves that no congruent
 partition can satisfy these rows. The caller supplies well-sorted terms.
+
+`SMT.EUF.Extend` reuses a certified congruence closure when more
+atoms become fixed. It preserves every previous merge. If a branch
+changes an old decision, start again with `Check`. A caller can ratify
+an old result using the ghost predicate `Certified`.

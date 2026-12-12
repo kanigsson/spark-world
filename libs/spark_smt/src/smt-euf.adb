@@ -23,7 +23,6 @@ is
    is (for all I in E'Range =>
          (if Fixed (I) and Model (I) then P (E (I).Left) = P (E (I).Right)))
    with
-     Ghost,
      Pre =>
        E'First = 1
        and E'Last >= 0
@@ -175,31 +174,54 @@ is
        and then Bounded (P, Limit),
      Post               => Sized (Closed'Result, T'Last);
 
+   function Necessary
+     (Terms        : Term_Array;
+      Arguments    : Argument_Array;
+      Atoms        : Atom_Array;
+      Fixed, Model : SAT.Assignment;
+      Classes      : Partition) return Boolean
+   is (Refines
+         (Classes,
+          Closed
+            (Terms,
+             Arguments,
+             Atoms,
+             Fixed,
+             Model,
+             Discrete (Terms'Last),
+             Terms'Last)));
+
    function Saturate
      (T            : Term_Array;
       A            : Argument_Array;
       E            : Atom_Array;
-      Fixed, Model : SAT.Assignment) return Partition
+      Fixed, Model : SAT.Assignment;
+      Initial      : Partition) return Partition
    with
-     Pre  => Input (T, A, E, Fixed, Model),
+     Pre  =>
+       Input (T, A, E, Fixed, Model)
+       and then Sized (Initial, T'Last)
+       and then Bounded (Initial, T'Last),
      Post =>
        Sized (Saturate'Result, T'Last)
        and then Bounded (Saturate'Result, T'Last)
        and then Congruent (T, A, Saturate'Result)
        and then Equalities (E, Fixed, Model, Saturate'Result)
+       and then Refines (Initial, Saturate'Result)
        and then Saturate'Result
-                = Closed (T, A, E, Fixed, Model, Discrete (T'Last), T'Last)
+                = Closed (T, A, E, Fixed, Model, Initial, T'Last)
    is
       Limit : Natural := T'Last;
-      P     : Partition := Discrete (T'Last);
+      P     : Partition := Initial;
       R     : Pair;
    begin
       loop
+         pragma Loop_Invariant (Refines (Initial, P));
          pragma Loop_Invariant (Limit <= T'Last and Bounded (P, Limit));
          pragma
            Loop_Invariant
              (Closed (T, A, E, Fixed, Model, P, Limit)
-                = Closed (T, A, E, Fixed, Model, Discrete (T'Last), T'Last));
+                = Closed (T, A, E, Fixed, Model, Initial, T'Last));
          pragma Loop_Variant (Decreases => Limit);
          R := Choose (T, A, E, Fixed, Model, P);
          if R.Left = 0 then
@@ -221,24 +243,12 @@ is
        Input (T, A, E, Fixed, Model)
        and then Sized (P, T'Last)
        and then Congruent (T, A, P)
-       and then Equalities (E, Fixed, Model, P),
+       and then Equalities (E, Fixed, Model, P)
+       and then Bounded (P, T'Last)
+       and then Necessary (T, A, E, Fixed, Model, P),
      Post =>
-       (Decide'Result.Term_Count = T'Last
-        and then Decide'Result.Atom_Count = E'Last
-        and then Decide'Result.Classes = P
-        and then (for all I in E'Range =>
-                    (if Decide'Result.Conflict (I)
-                     then Fixed (I) and not Decide'Result.Consistent))
-        and then (if Decide'Result.Consistent
-                  then Realizes (T, A, E, Fixed, Model, Decide'Result.Classes)
-                  else
-                    (for all I in E'Range =>
-                       (if Fixed (I) and Model (I)
-                        then Decide'Result.Conflict (I)))
-                    and then (for some I in E'Range =>
-                                Decide'Result.Conflict (I)
-                                and not Model (I)
-                                and P (E (I).Left) = P (E (I).Right))))
+       Correct (T, A, E, Fixed, Model, Decide'Result)
+       and then Decide'Result.Classes = P
    is
       Failed : Natural := 0;
    begin
@@ -267,25 +277,6 @@ is
               and then (Model (I) or I = Failed)];
       end return;
    end Decide;
-
-   function Check
-     (Terms        : Term_Array;
-      Arguments    : Argument_Array;
-      Atoms        : Atom_Array;
-      Fixed, Model : SAT.Assignment) return Result
-   is (Decide
-         (Terms,
-          Arguments,
-          Atoms,
-          Fixed,
-          Model,
-          Saturate (Terms, Arguments, Atoms, Fixed, Model)));
-
-   --  Every equality in P must also hold in Q.
-   function Refines (P, Q : Partition) return Boolean
-   is (for all I in P'Range =>
-         (for all J in P'Range => (if P (I) = P (J) then Q (I) = Q (J))))
-   with Ghost, Pre => P'First = Q'First and then P'Last = Q'Last;
 
    --  Relabeling identifies exactly the two requested classes.
    procedure Merge_Refines (P, Q : Partition; R : Pair; Limit : Natural)
@@ -397,6 +388,139 @@ is
       end if;
    end Least;
 
+   --  Transfer an arbitrary certified partition P to a congruent
+   --  partition Q. Q need only satisfy the equations, so this works
+   --  for conflict explanations that omit other disequalities.
+   procedure Transfer
+     (T            : Term_Array;
+      A            : Argument_Array;
+      E            : Atom_Array;
+      Fixed, Model : SAT.Assignment;
+      P, Q         : Partition)
+   with
+     Ghost,
+     Pre  =>
+       Input (T, A, E, Fixed, Model)
+       and then Sized (P, T'Last)
+       and then Necessary (T, A, E, Fixed, Model, P)
+       and then Sized (Q, T'Last)
+       and then Congruent (T, A, Q)
+       and then Equalities (E, Fixed, Model, Q),
+     Post => Refines (P, Q)
+   is
+   begin
+      Least (T, A, E, Fixed, Model, Discrete (T'Last), Q, T'Last);
+   end Transfer;
+
+   procedure Respects
+     (Terms        : Term_Array;
+      Arguments    : Argument_Array;
+      Atoms        : Atom_Array;
+      Fixed, Model : SAT.Assignment;
+      Previous     : Result;
+      Candidate    : Partition) is
+   begin
+      Transfer
+        (Terms, Arguments, Atoms, Fixed, Model, Previous.Classes, Candidate);
+   end Respects;
+
+   function Run
+     (T            : Term_Array;
+      A            : Argument_Array;
+      E            : Atom_Array;
+      Fixed, Model : SAT.Assignment;
+      Initial      : Partition) return Result
+   with
+     Pre  =>
+       Input (T, A, E, Fixed, Model)
+       and then Sized (Initial, T'Last)
+       and then Bounded (Initial, T'Last)
+       and then Necessary (T, A, E, Fixed, Model, Initial),
+     Post =>
+       Correct (T, A, E, Fixed, Model, Run'Result)
+       and then Refines (Initial, Run'Result.Classes)
+   is
+      P         : constant Partition :=
+        Saturate (T, A, E, Fixed, Model, Initial);
+      Reference : constant Partition :=
+        Saturate (T, A, E, Fixed, Model, Discrete (T'Last))
+      with Ghost;
+   begin
+      Least (T, A, E, Fixed, Model, Initial, Reference, T'Last);
+      pragma Assert (Necessary (T, A, E, Fixed, Model, P));
+      return Decide (T, A, E, Fixed, Model, P);
+   end Run;
+
+   function Check
+     (Terms        : Term_Array;
+      Arguments    : Argument_Array;
+      Atoms        : Atom_Array;
+      Fixed, Model : SAT.Assignment) return Result
+   is (Run (Terms, Arguments, Atoms, Fixed, Model, Discrete (Terms'Last)));
+
+   function Extend
+     (Terms                : Term_Array;
+      Arguments            : Argument_Array;
+      Atoms                : Atom_Array;
+      Old_Fixed, Old_Model : SAT.Assignment;
+      Previous             : Result;
+      Fixed, Model         : SAT.Assignment) return Result
+   is
+      Reference : constant Partition :=
+        Saturate (Terms, Arguments, Atoms, Fixed, Model, Discrete (Terms'Last))
+      with Ghost;
+   begin
+      --  Each old equation still holds in the new reference closure.
+      Transfer
+        (Terms,
+         Arguments,
+         Atoms,
+         Old_Fixed,
+         Old_Model,
+         Previous.Classes,
+         Reference);
+      pragma
+        Assert
+          (Necessary
+             (Terms, Arguments, Atoms, Fixed, Model, Previous.Classes));
+      --  Adding only disequalities or redundant equations leaves the
+      --  partition unchanged. In this case no term pairs need scanning.
+      if Equalities (Atoms, Fixed, Model, Previous.Classes) then
+         return
+           Decide (Terms, Arguments, Atoms, Fixed, Model, Previous.Classes);
+      end if;
+      return Run (Terms, Arguments, Atoms, Fixed, Model, Previous.Classes);
+   end Extend;
+
+   procedure Refute
+     (T            : Term_Array;
+      A            : Argument_Array;
+      E            : Atom_Array;
+      Fixed, Model : SAT.Assignment;
+      R            : Result;
+      Candidate    : Partition)
+   with
+     Ghost,
+     Pre  =>
+       Correct (T, A, E, Fixed, Model, R) and then Sized (Candidate, T'Last),
+     Post =>
+       (if not R.Consistent
+        then not Realizes (T, A, E, R.Conflict, Model, Candidate))
+   is
+   begin
+      if not R.Consistent
+        and then Realizes (T, A, E, R.Conflict, Model, Candidate)
+      then
+         pragma Assert (Equalities (E, Fixed, Model, Candidate));
+         Transfer (T, A, E, Fixed, Model, R.Classes, Candidate);
+         pragma
+           Assert
+             (for all I in E'Range =>
+                (if R.Conflict (I) and not Model (I)
+                 then R.Classes (E (I).Left) /= R.Classes (E (I).Right)));
+      end if;
+   end Refute;
+
    procedure Completeness
      (Terms        : Term_Array;
       Arguments    : Argument_Array;
@@ -406,27 +530,29 @@ is
    is
       R : constant Result := Check (Terms, Arguments, Atoms, Fixed, Model);
    begin
-      if not R.Consistent
-        and then Realizes
-                   (Terms, Arguments, Atoms, R.Conflict, Model, Candidate)
-      then
-         pragma Assert (Equalities (Atoms, Fixed, Model, Candidate));
-         Least
-           (Terms,
-            Arguments,
-            Atoms,
-            Fixed,
-            Model,
-            Discrete (Terms'Last),
-            Candidate,
-            Terms'Last);
-         pragma Assert (Refines (R.Classes, Candidate));
-         pragma
-           Assert
-             (for all I in Atoms'Range =>
-                (if R.Conflict (I) and not Model (I)
-                 then
-                   R.Classes (Atoms (I).Left) /= R.Classes (Atoms (I).Right)));
-      end if;
+      Refute (Terms, Arguments, Atoms, Fixed, Model, R, Candidate);
    end Completeness;
+
+   procedure Extend_Completeness
+     (Terms                : Term_Array;
+      Arguments            : Argument_Array;
+      Atoms                : Atom_Array;
+      Old_Fixed, Old_Model : SAT.Assignment;
+      Previous             : Result;
+      Fixed, Model         : SAT.Assignment;
+      Candidate            : Partition)
+   is
+      R : constant Result :=
+        Extend
+          (Terms,
+           Arguments,
+           Atoms,
+           Old_Fixed,
+           Old_Model,
+           Previous,
+           Fixed,
+           Model);
+   begin
+      Refute (Terms, Arguments, Atoms, Fixed, Model, R, Candidate);
+   end Extend_Completeness;
 end SMT.EUF;
