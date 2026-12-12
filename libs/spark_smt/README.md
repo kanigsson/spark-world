@@ -21,3 +21,12 @@ nonempty sequence of atom IDs in which each selected right variable
 is the next left variable, wrapping at the end, and the bounds sum
 to a strictly negative number. `Refute` proves that such a certificate
 excludes any assignment of mathematical integers.
+
+`SMT.IDL.Theory.Check` solves selected rows by synchronous Bellman–Ford.
+It returns a potential for every variable or a negative cycle and a
+Boolean conflict mask. Follow `Edges (1 .. Used)` for the certificate.
+The mask alone suffices for the contradiction. `Extend` starts from a
+previous potential and works after adding or removing rows. There are
+at most 2**20 variables. Step costs are bounded by the number of passes
+times the largest possible magnitude, so all labels fit in 64 bits.
+The proof assumes sufficient memory including stack for the work arrays.
