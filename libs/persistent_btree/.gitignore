@@ -1,0 +1,4 @@
+/obj/
+/lib/
+/local.mk
+__pycache__/

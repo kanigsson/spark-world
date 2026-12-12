@@ -1,0 +1,15 @@
+with "persistent_btree.gpr";
+
+project Tests is
+   for Source_Dirs use ("tests");
+   for Object_Dir use "obj/tests-" & Persistent_Btree.Mode;
+   for Main use ("driver.adb");
+   for Languages use ("Ada", "C");
+   package Compiler is
+      for Default_Switches ("Ada") use ("-gnat2022", "-gnata", "-O2");
+   end Compiler;
+   package Linker is
+      --  Pull the test wrappers out of the archive before linking the library.
+      for Default_Switches ("Ada") use ("-Wl,-u,__wrap_pwrite,--wrap=pwrite", "-Wl,--wrap=fsync");
+   end Linker;
+end Tests;

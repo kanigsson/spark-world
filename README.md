@@ -21,6 +21,9 @@ at various stages of completion. A more or less complete list:
 
 ## Libraries
 
+- [persistent_btree](libs/persistent_btree/README.md) stores ordered 32-bit
+  key/value pairs in a packed B+ tree with proved atomic snapshot commits
+  under an explicit storage model.
 - [directed_graphs](libs/directed_graphs/README.md) proves strongly connected
   components, topological sorting, unweighted shortest paths, and impact queries.
 - [vcdiff](libs/vcdiff/README.md) makes and applies binary patches, using
