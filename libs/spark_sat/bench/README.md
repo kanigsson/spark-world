@@ -41,3 +41,33 @@ particular round. Clauses assign exactly one round per component and rule
 out invalid orders. The longest dependency path gives an independent
 optimum. Scheduling each component at its depth achieves that bound.
 The benchmark tests the optimum and one round less.
+
+## Replay a name-resolution trace
+
+Build the same driver with `make bench`. Follow the [trace instructions](TRACE.md)
+to extract a JSON array of Boolean snapshots, then run
+
+```sh
+python3 bench/replay.py cases.json --repeats 11
+```
+
+The driver skips snapshots with at most one original variable and reports
+the count. Each trial starts one process per solver, alternating their
+order between trials. Both read the same stream, with a DIMACS header and
+one clause-data line per snapshot. Every snapshot starts with a fresh
+solver state. The timers exclude I/O, validation and the surrounding name
+resolver. This measures Boolean solves, including candidates subsequently
+rejected by a theory check.
+
+For each trial the script adds the parse, setup and solve durations
+separately, then reports the median total of each in milliseconds.
+`--top` selects how many snapshots to list by absolute difference between
+the solvers' per-snapshot median solve times in microseconds.
+`--timeout` limits each solver process in seconds (default 30).
+
+Every result must assign all variables and satisfy every input clause.
+The `matches` count records exact agreement with the captured candidate
+on the original variables. Auxiliary variables in a sequential encoding
+are checked against the clauses and excluded from that comparison.
+`first_matches` counts only the initial candidate of each call. Different
+valid models can lead to different subsequent theory checks.
