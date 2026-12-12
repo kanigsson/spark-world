@@ -1,0 +1,89 @@
+with Ada.Command_Line;
+with SAT;         use SAT;
+with SAT.Reference;
+with Test_Checks; use Test_Checks;
+
+procedure Sat_Tests is
+   Small : constant Boolean := Ada.Command_Line.Argument_Count > 0;
+   --  Independently evaluate each clause against the bits of a counter.
+   function Possible
+     (N : Natural; L : Literal_Array; E : End_Array) return Boolean is
+   begin
+      for Bits in 0 .. 2**N - 1 loop
+         declare
+            I  : Positive := 1;
+            OK : Boolean := True;
+         begin
+            for Last of E loop
+               declare
+                  Found : Boolean := False;
+               begin
+                  while I <= Last loop
+                     Found :=
+                       Found
+                       or ((Bits / 2**(abs L (I) - 1)) mod 2
+                           = Boolean'Pos (L (I) > 0));
+                     I := I + 1;
+                  end loop;
+                  OK := OK and Found;
+               end;
+            end loop;
+            if OK then
+               return True;
+            end if;
+         end;
+      end loop;
+      return False;
+   end Possible;
+
+   procedure Compare (N : Natural; L : Literal_Array; E : End_Array) is
+      M        : Assignment (1 .. N);
+      R        : Verdict;
+      Expected : constant Boolean := Possible (N, L, E);
+   begin
+      Reference.Solve (L, E, R, M);
+      Check
+        ((R = Satisfiable) = Expected
+         and then (not Expected or else Satisfies (L, E, M)));
+   end Compare;
+
+   procedure Enumerate (N, Count : Natural) is
+      L           : Literal_Array (1 .. Count * N);
+      E           : End_Array (1 .. Count);
+      Used        : Natural;
+      Code, Digit : Natural;
+   begin
+      --  For each variable in each clause, choose absent, positive or negative.
+      for K in 0 .. 3**(N * Count) - 1 loop
+         Code := K;
+         Used := 0;
+         for C in E'Range loop
+            for V in 1 .. N loop
+               Digit := Code mod 3;
+               Code := Code / 3;
+               if Digit /= 0 then
+                  Used := Used + 1;
+                  L (Used) := (if Digit = 1 then V else -V);
+               end if;
+            end loop;
+            E (C) := Used;
+         end loop;
+         Compare (N, L (1 .. Used), E);
+      end loop;
+   end Enumerate;
+begin
+   Start ("SAT", Stop_On_Fail => True);
+   Compare (0, [], []);
+   Compare (0, [], [0]);
+   Compare (4, [1, 1, -2, 2, -1, -1], [2, 4, 6]);
+   Compare (3, [1, 1, -1, -2, 2], [3, 5]);
+   Check (not Valid (1, [2], [1]));
+   Check (not Valid (1, [1], [1, 0, 1]));
+   Check (not Valid (1, [1], [0]));
+   Enumerate (2, 3);
+   if not Small then
+      Enumerate (3, 3);
+      Enumerate (2, 5);
+   end if;
+   Report;
+end Sat_Tests;
