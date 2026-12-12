@@ -179,7 +179,12 @@ is
    begin
       Values := [others => 0];
       Engine.Solve (P, Values, Literals, Ends, Result, Model, Incremental);
-      if Result = SAT.Satisfiable then
+      --  A full probe leaves its potential in Values. Check it in
+      --  one pass since the generic contract allows any ready cache.
+      if Result = SAT.Satisfiable
+        and then ((for some V of Values => V not in -2**52 .. 0)
+                  or else not Realizes (Atoms, All_Set (P), Model, Values))
+      then
          Values := Theory.Check (P.Nodes, P.A, All_Set (P), Model).Values;
       end if;
    end Solve;

@@ -313,10 +313,17 @@ is
       Work.Previous.Conflict := [others => False];
       Work.Previous.Consistent := False;
       Engine.Solve (P, Work, Literals, Ends, Result, Model, Incremental);
-      if Result = SAT.Satisfiable then
-         Classes := Full_Check (P, Model).Classes;
-      else
+      if Result = SAT.Unsatisfiable then
          Classes := [others => 1];
+      elsif Work.Present
+        and then (for all I in Work.Mask'Range =>
+                    Work.Mask (I) and (Work.Values (I) = Model (I)))
+      then
+         --  The last full probe already computed this partition.
+         Classes := Work.Previous.Classes;
+      else
+         --  The engine contract permits any valid cache on return.
+         Classes := Full_Check (P, Model).Classes;
       end if;
    end Solve;
 end SMT.EUF.Solver;
