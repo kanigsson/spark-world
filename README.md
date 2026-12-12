@@ -5,6 +5,7 @@ at various stages of completion. A more or less complete list:
 
 ## Tools
 
+- [spark-sat](apps/sat_cli/README.md) solves DIMACS CNF formulas and prints a model or UNSAT.
 - [spark-impact](apps/spark_impact/README.md) selects affected spark-world components in dependency order, explains each selection and can run their Make targets.
 - apps/fuzzy: A fuzzy matcher that can be used as a replacement for fzf
 - apps/git_view: a git history viewer
@@ -21,6 +22,7 @@ at various stages of completion. A more or less complete list:
 
 ## Libraries
 
+- [spark_sat](libs/spark_sat/README.md) proves SAT and UNSAT results for Boolean CNF formulas.
 - [persistent_btree](libs/persistent_btree/README.md) stores ordered 32-bit
   key/value pairs in a packed B+ tree with proved atomic snapshot commits
   under an explicit storage model.

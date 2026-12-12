@@ -1,0 +1,17 @@
+with "../../libs/spark_sat/spark_sat.gpr";
+
+project Sat_Cli is
+   for Source_Dirs use ("cli");
+   for Main use ("spark_sat_cli.adb");
+   for Object_Dir use "obj/" & Spark_Sat.Mode;
+   case Spark_Sat.Mode is
+      when "normal" => for Exec_Dir use "bin";
+      when "contracts" => for Exec_Dir use "bin/contracts";
+   end case;
+
+   package Builder is
+      for Executable ("spark_sat_cli.adb") use "spark-sat";
+   end Builder;
+
+   package Compiler renames Spark_Sat.Compiler;
+end Sat_Cli;
