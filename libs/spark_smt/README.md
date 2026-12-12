@@ -11,3 +11,13 @@ any assignment that satisfying the emitted clauses is equivalent to
 giving the output the specified truth value.
 
 Run `make build test test-contracts flow prove format-check`.
+
+## Integer difference logic
+
+`SMT.IDL.Atom` represents `X - Y <= Bound` with positive variable IDs
+and a signed 32-bit bound. A false Boolean selects `Y - X <= -Bound - 1`.
+Only rows selected by `Fixed` participate. `Negative_Cycle` checks a
+nonempty sequence of atom IDs in which each selected right variable
+is the next left variable, wrapping at the end, and the bounds sum
+to a strictly negative number. `Refute` proves that such a certificate
+excludes any assignment of mathematical integers.
