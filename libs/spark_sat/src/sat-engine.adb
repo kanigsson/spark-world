@@ -1,5 +1,6 @@
 with Ada.Unchecked_Deallocation;
 with SAT.Watches;
+with SAT.Reasons; use SAT.Reasons;
 
 package body SAT.Engine
   with SPARK_Mode
@@ -85,6 +86,65 @@ is
       is (Fixed (abs L) and then not Holds (L, Model))
       with Ghost, Pre => Context_OK and then abs L in 1 .. N;
 
+      --  A zero-sized explanation means no shortcut is available. In
+      --  particular it never means the solver has derived a contradiction.
+      function Sound (C : Clause) return Boolean
+      is (C.Size = 0
+          or else ((for all I in 1 .. C.Size => abs C.Data (I) in 1 .. N)
+                   and then (if Possible
+                             then
+                               (for some I in 1 .. C.Size =>
+                                  Holds (C.Data (I), W)))))
+      with Ghost, Pre => Context_OK;
+
+      function Explains (C : Clause; Except : Integer := 0) return Boolean
+      is (Sound (C)
+          and then (for all I in 1 .. C.Size =>
+                      C.Data (I) = Except or else Blocked (C.Data (I))))
+      with Ghost, Pre => Context_OK;
+
+      Cache : array (1 .. 32) of Clause;
+      Slot  : Positive range Cache'Range := 1;
+      function Consistent return Boolean
+      is (for all C of Cache => Sound (C))
+      with Ghost, Pre => Context_OK;
+
+      procedure Learn (C : Clause)
+      with
+        Pre  => Context_OK and then Consistent and then Sound (C),
+        Post => Consistent
+      is
+      begin
+         if C.Size > 0 then
+            Cache (Slot) := C;
+            Slot := (if Slot = Cache'Last then 1 else Slot + 1);
+         end if;
+      end Learn;
+
+      --  Both antecedents are false except possibly at opposite
+      --  polarities of the same (now unassigned) variable.
+      procedure Combine (A, B : Clause; Pivot : Literal; R : out Clause)
+      with
+        Pre  =>
+          Context_OK
+          and then abs Pivot in 1 .. N
+          and then not Fixed (abs Pivot)
+          and then Explains (A, Pivot)
+          and then Explains (B, -Pivot),
+        Post => Explains (R)
+      is
+         OK : Boolean;
+      begin
+         if A.Size = 0 or else B.Size = 0 then
+            R := (others => <>);
+         else
+            Resolve (A, B, abs Pivot, R, OK);
+            if not OK then
+               R.Size := 0;
+            end if;
+         end if;
+      end Combine;
+
       --  One surviving occurrence forces its variable. Two occurrences
       --  suffice for a split, even when they name the same variable.
       function Examine (Row : Literal_Array) return Step
@@ -129,56 +189,87 @@ is
          return (if First = 0 then (Conflict, 1) else (Force, Row (First)));
       end Examine;
 
-      function Check_Clause (C : Positive) return Step
+      procedure Check_Clause (C : Positive; S : out Step; Reason : out Clause)
       with
         Pre  => Context_OK and then C in Ends'Range,
         Post =>
-          (declare
-             S : constant Step := Check_Clause'Result;
-           begin
-             (case S.What is
-                when Done           =>
-                  (for some I in Start (Ends, C) .. Ends (C) =>
-                     Holds (Literals (I), Model)),
-                when Conflict       => not Compatible,
-                when Force | Decide =>
-                  abs S.Choice in 1 .. N
-                  and then not Fixed (abs S.Choice)
-                  and then (if S.What = Force and then Compatible
-                            then Holds (S.Choice, W))))
+          (case S.What is
+             when Done           =>
+               (for some I in Start (Ends, C) .. Ends (C) =>
+                  Holds (Literals (I), Model)),
+             when Conflict       => not Compatible and then Explains (Reason),
+             when Force | Decide =>
+               abs S.Choice in 1 .. N
+               and then not Fixed (abs S.Choice)
+               and then (if S.What = Force
+                         then
+                           Explains (Reason, S.Choice)
+                           and then (if Compatible then Holds (S.Choice, W))))
       is
+         Row : Literal_Array renames Literals (Start (Ends, C) .. Ends (C));
       begin
-         return Examine (Literals (Start (Ends, C) .. Ends (C)));
+         S := Examine (Row);
+         Reason := (others => <>);
+         if S.What in Force | Conflict and then Row'Length <= Limit then
+            Reason.Size := Row'Length;
+            Reason.Data (1 .. Reason.Size) := Row;
+            pragma
+              Assert
+                (for all I in Row'Range =>
+                   Reason.Data (I - Row'First + 1) = Literals (I));
+            pragma
+              Assert
+                (if Possible
+                   then (for some I in Row'Range => Holds (Literals (I), W)));
+            pragma Assert (Sound (Reason));
+         end if;
       end Check_Clause;
 
       procedure Inspect
-        (Hint : Natural; What : out Action; Choice : out Literal)
+        (Hint   : Natural;
+         What   : out Action;
+         Choice : out Literal;
+         Reason : out Clause)
       with
-        Pre  => Context_OK and then Hint <= Ends'Last,
+        Pre  => Context_OK and then Consistent and then Hint <= Ends'Last,
         Post =>
           (case What is
              when Done           => Satisfies (Literals, Ends, Model),
-             when Conflict       => not Compatible,
+             when Conflict       => not Compatible and then Explains (Reason),
              when Force | Decide =>
                abs Choice in 1 .. N
                and then not Fixed (abs Choice)
-               and then (if What = Force and then Compatible
-                         then Holds (Choice, W)))
+               and then (if What = Force
+                         then
+                           Explains (Reason, Choice)
+                           and then (if Compatible then Holds (Choice, W))))
       is
          S : Step;
       begin
          if Hint /= 0 then
-            S := Check_Clause (Hint);
+            Check_Clause (Hint, S, Reason);
             if S.What in Force | Conflict then
                What := S.What;
                Choice := S.Choice;
                return;
             end if;
          end if;
+         for C of Cache loop
+            if C.Size > 0 then
+               S := Examine (C.Data (1 .. C.Size));
+               if S.What in Force | Conflict then
+                  What := S.What;
+                  Choice := S.Choice;
+                  Reason := C;
+                  return;
+               end if;
+            end if;
+         end loop;
          What := Done;
          Choice := 1;
+         Reason := (others => <>);
          for C in Ends'Range loop
-            S := Check_Clause (C);
+            Check_Clause (C, S, Reason);
             case S.What is
                when Done             =>
                   null;
@@ -207,10 +298,12 @@ is
          end loop;
       end Inspect;
 
-      procedure Explore (Trigger : Integer; Answer : out Verdict)
+      procedure Explore
+        (Trigger : Integer; Answer : out Verdict; Why : out Clause)
       with
         Pre                =>
           Context_OK
+          and then Consistent
           and then Trigger in -N .. N
           and then Index /= null
           and then Index.Variables = N
@@ -219,28 +312,37 @@ is
           Index /= null
           and then Index.Variables = N
           and then Index.Clauses = Ends'Last
+          and then Consistent
           and then Fixed = Fixed'Old
           and then (if Answer = Satisfiable
                     then Satisfies (Literals, Ends, Model)
-                    else Model = Model'Old and then not Compatible),
+                    else
+                      Model = Model'Old
+                      and then not Compatible
+                      and then Explains (Why)),
         Subprogram_Variant => (Decreases => Remaining (Fixed));
 
-      procedure Explore (Trigger : Integer; Answer : out Verdict) is
-         What   : Action;
-         Choice : Literal;
-         Hint   : Natural := 0;
+      procedure Explore
+        (Trigger : Integer; Answer : out Verdict; Why : out Clause)
+      is
+         What         : Action;
+         Choice       : Literal;
+         Hint         : Natural := 0;
+         Reason, A, B : Clause;
       begin
          if Trigger /= 0 then
             Watches.Probe
               (Index.all, Literals, Ends, Fixed, Model, Trigger, Hint);
          end if;
-         Inspect (Hint, What, Choice);
+         Inspect (Hint, What, Choice, Reason);
+         Why := (others => <>);
          case What is
             when Done           =>
                Answer := Satisfiable;
 
             when Conflict       =>
                Answer := Unsatisfiable;
+               Why := Reason;
 
             when Force | Decide =>
                declare
@@ -252,23 +354,47 @@ is
                   Fixed (V) := True;
                   Decrease (Prev, Fixed, V);
                   Model (V) := Choice > 0;
-                  Explore (-Choice, Answer);
-                  if Answer = Unsatisfiable and then What = Decide then
+                  Explore (-Choice, Answer, A);
+                  Fixed (V) := False;
+                  if Answer = Satisfiable then
+                     return;
+                  end if;
+                  Model (V) := Old;
+                  pragma Assert (Explains (A, -Choice));
+                  if A.Size > 0 and then not Mentions (A, V) then
+                     --  This conflict is independent of the latest
+                     --  assignment. Jump past it without a second branch.
+                     Why := A;
+                  elsif What = Force then
+                     Combine (Reason, A, Choice, Why);
+                  else
+                     Learn (A);
+                     Fixed (V) := True;
                      Decrease (Prev, Fixed, V);
                      Model (V) := Choice < 0;
-                     Explore (Choice, Answer);
-                  end if;
-                  Fixed (V) := False;
-                  if Answer = Unsatisfiable then
+                     Explore (Choice, Answer, B);
+                     Fixed (V) := False;
+                     if Answer = Satisfiable then
+                        return;
+                     end if;
                      Model (V) := Old;
+                     pragma Assert (Explains (B, Choice));
+                     if B.Size > 0 and then not Mentions (B, V) then
+                        Why := B;
+                     else
+                        Combine (B, A, Choice, Why);
+                     end if;
                   end if;
                end;
          end case;
       end Explore;
+      Final : Clause;
    begin
       Model := [others => False];
       Watches.Build (Index.all, Literals, Ends);
-      Explore (0, Result);
+      Explore (0, Result, Final);
+      pragma Assert (Consistent and Sound (Cache (Slot)));
+      pragma Assert (if Result = Unsatisfiable then Final.Size = 0);
       Free (Index);
       pragma Assert (for all B of Fixed => not B);
    end Solve;

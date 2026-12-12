@@ -59,3 +59,23 @@ each reported candidate is unit or conflicting. Completeness of the index
 is unnecessary for correctness and is not claimed. The index uses about
 24 bytes per clause on the heap. Recursive search uses stack space linear
 in the number of variables.
+
+## Conflict analysis
+
+When a branch fails, search returns a falsified clause if one fits. As
+the recursion unwinds, forced literals are resolved against their reasons.
+A conflict independent of an assignment skips that level, even across
+several decisions. At the decision it depends on, search learns the
+asserting clause, tries the implied opposite value and resolves the two
+conflicts if both fail. This uses decision-based learning, without a
+first-UIP implication graph.
+
+The solver caches 32 clauses in insertion order. An explanation wider
+than 12 literals is discarded. Search can still backtrack chronologically
+and prove both branches impossible. The width limit never truncates an
+input clause. In particular, a missing explanation and a contradictory
+input clause have different meanings.
+
+The proof shows resolution preserves the selected witness when it exists.
+This suffices to prove the verdict against the original formula. It does
+not export a proof trace or require callers to trust a learned clause.

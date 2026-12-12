@@ -1,4 +1,5 @@
 with Ada.Command_Line;
+with Ada.Numerics.Discrete_Random;
 with SAT;         use SAT;
 with SAT.Reference;
 with SAT.DIMACS;
@@ -78,6 +79,29 @@ procedure Sat_Tests is
       end loop;
    end Check_Parser;
 
+   procedure Mixed_Clauses is
+      subtype Draw is Natural range 0 .. 17;
+      package Random is new Ada.Numerics.Discrete_Random (Draw);
+      G : Random.Generator;
+      L : Literal_Array (1 .. 120);
+      E : End_Array (1 .. 40);
+   begin
+      Random.Reset (G, 4711);
+      for C in E'Range loop
+         E (C) := 3 * C;
+      end loop;
+      for Sample in 1 .. (if Small then 5 else 500) loop
+         for X of L loop
+            declare
+               D : constant Draw := Random.Random (G);
+            begin
+               X := (if D < 9 then D + 1 else 8 - D);
+            end;
+         end loop;
+         Compare (9, L, E);
+      end loop;
+   end Mixed_Clauses;
+
    procedure Enumerate (N, Count : Natural) is
       L           : Literal_Array (1 .. Count * N);
       E           : End_Array (1 .. Count);
@@ -112,8 +136,48 @@ begin
    Check (not Valid (1, [2], [1]));
    Check (not Valid (1, [1], [1, 0, 1]));
    Check (not Valid (1, [1], [0]));
+   --  Both long reasons and the resolvent of two shorter reasons may
+   --  exceed the learning limit. The search must still report UNSAT.
+   Compare
+     (2,
+      [1, -2, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, 2],
+      [1, 2, 15]);
+   --  Independent split on 3,4 cannot fix the contradiction on 1,2.
+   Compare (4, [1, 2, 1, -2, -1, 2, -1, -2, 3, 4], [2, 4, 6, 8, 10]);
+   Mixed_Clauses;
    Enumerate (2, 3);
    if not Small then
+      Compare
+        (14,
+         [1,
+          2,
+          3,
+          4,
+          5,
+          6,
+          7,
+          8,
+          9,
+          10,
+          11,
+          12,
+          13,
+          -1,
+          -2,
+          -3,
+          -4,
+          -5,
+          -6,
+          -7,
+          14,
+          -8,
+          -9,
+          -10,
+          -11,
+          -12,
+          -13,
+          -14],
+         [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 21, 28]);
       Enumerate (3, 3);
       Enumerate (2, 5);
    end if;
