@@ -1,6 +1,7 @@
 with Ada.Command_Line;
 with SAT;         use SAT;
 with SAT.Reference;
+with SAT.DIMACS;
 with Test_Checks; use Test_Checks;
 
 procedure Sat_Tests is
@@ -47,6 +48,32 @@ procedure Sat_Tests is
          and then (not Expected or else Satisfies (L, E, M)));
    end Compare;
 
+   procedure Check_Parser is
+      use SAT.DIMACS;
+      Text    : constant String := "p cnf 2 3" & ASCII.LF & "2 -1 0 0 1 0";
+      L       : Literal_Array (1 .. 3);
+      E       : End_Array (1 .. 3);
+      N, A, B : Natural;
+      Status  : Parse_Status;
+   begin
+      for I in 0 .. 3 loop
+         for J in 0 .. 3 loop
+            Parse (Text, L (1 .. I), E (1 .. J), N, A, B, Status);
+            if I = 3 and J = 3 then
+               Check
+                 (Status = Success
+                  and N = 2
+                  and A = 3
+                  and B = 3
+                  and L = [2, -1, 1]
+                  and E = [2, 2, 3]);
+            else
+               Check (Status = Capacity_Exceeded);
+            end if;
+         end loop;
+      end loop;
+   end Check_Parser;
+
    procedure Enumerate (N, Count : Natural) is
       L           : Literal_Array (1 .. Count * N);
       E           : End_Array (1 .. Count);
@@ -73,6 +100,7 @@ procedure Sat_Tests is
    end Enumerate;
 begin
    Start ("SAT", Stop_On_Fail => True);
+   Check_Parser;
    Compare (0, [], []);
    Compare (0, [], [0]);
    Compare (4, [1, 1, -2, 2, -1, -1], [2, 4, 6]);

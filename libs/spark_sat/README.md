@@ -36,3 +36,5 @@ number of variables. Proof assumes sufficient memory, including stack.
 Run `make build test test-contracts flow prove format-check` here. Tests
 compare with a separate truth table evaluator. Contracts execute the
 exhaustive specification, so the contract test uses smaller cases.
+
+See [DIMACS](DIMACS.md) for the proved parser and accepted grammar.
