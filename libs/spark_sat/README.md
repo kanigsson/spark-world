@@ -79,3 +79,9 @@ input clause have different meanings.
 The proof shows resolution preserves the selected witness when it exists.
 This suffices to prove the verdict against the original formula. It does
 not export a proof trace or require callers to trust a learned clause.
+
+The branching heuristic prefers the first open clause in input order
+and tries to satisfy its second free occurrence. The solver restarts
+after 1,024 learned clauses, then after a further 4,096, retaining the
+cache. The final pass has no conflict budget and cannot
+request another restart. An interrupted pass yields no verdict.

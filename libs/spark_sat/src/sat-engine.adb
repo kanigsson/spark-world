@@ -275,8 +275,12 @@ is
                   null;
 
                when Decide           =>
-                  What := Decide;
-                  Choice := S.Choice;
+                  --  Prefer the first unresolved clause in input order.
+                  --  Keep scanning for units before taking the decision.
+                  if What = Done then
+                     Choice := S.Choice;
+                     What := Decide;
+                  end if;
 
                when Force | Conflict =>
                   What := S.What;
@@ -298,8 +302,12 @@ is
          end loop;
       end Inspect;
 
+      type Outcome is (Found, Failed, Restart);
+      --  Zero at entry means an unlimited final search. A bounded
+      --  pass returns Restart as soon as it spends the last credit.
+      Budget : Natural;
       procedure Explore
-        (Trigger : Integer; Answer : out Verdict; Why : out Clause)
+        (Trigger : Integer; Answer : out Outcome; Why : out Clause)
       with
         Pre                =>
           Context_OK
@@ -314,16 +322,19 @@ is
           and then Index.Clauses = Ends'Last
           and then Consistent
           and then Fixed = Fixed'Old
-          and then (if Answer = Satisfiable
+          and then (if Budget'Old = 0
+                    then Budget = 0 and then Answer /= Restart)
+          and then (if Answer = Restart then Budget = 0)
+          and then (if Answer = Found
                     then Satisfies (Literals, Ends, Model)
                     else
                       Model = Model'Old
-                      and then not Compatible
-                      and then Explains (Why)),
+                      and then (if Answer = Failed
+                                then not Compatible and then Explains (Why))),
         Subprogram_Variant => (Decreases => Remaining (Fixed));
 
       procedure Explore
-        (Trigger : Integer; Answer : out Verdict; Why : out Clause)
+        (Trigger : Integer; Answer : out Outcome; Why : out Clause)
       is
          What         : Action;
          Choice       : Literal;
@@ -338,10 +349,10 @@ is
          Why := (others => <>);
          case What is
             when Done           =>
-               Answer := Satisfiable;
+               Answer := Found;
 
             when Conflict       =>
-               Answer := Unsatisfiable;
+               Answer := Failed;
                Why := Reason;
 
             when Force | Decide =>
@@ -356,10 +367,13 @@ is
                   Model (V) := Choice > 0;
                   Explore (-Choice, Answer, A);
                   Fixed (V) := False;
-                  if Answer = Satisfiable then
+                  if Answer = Found then
                      return;
                   end if;
                   Model (V) := Old;
+                  if Answer = Restart then
+                     return;
+                  end if;
                   pragma Assert (Explains (A, -Choice));
                   if A.Size > 0 and then not Mentions (A, V) then
                      --  This conflict is independent of the latest
@@ -369,15 +383,25 @@ is
                      Combine (Reason, A, Choice, Why);
                   else
                      Learn (A);
+                     if A.Size > 0 and then Budget > 0 then
+                        Budget := Budget - 1;
+                        if Budget = 0 then
+                           Answer := Restart;
+                           return;
+                        end if;
+                     end if;
                      Fixed (V) := True;
                      Decrease (Prev, Fixed, V);
                      Model (V) := Choice < 0;
                      Explore (Choice, Answer, B);
                      Fixed (V) := False;
-                     if Answer = Satisfiable then
+                     if Answer = Found then
                         return;
                      end if;
                      Model (V) := Old;
+                     if Answer = Restart then
+                        return;
+                     end if;
                      pragma Assert (Explains (B, Choice));
                      if B.Size > 0 and then not Mentions (B, V) then
                         Why := B;
@@ -389,13 +413,31 @@ is
          end case;
       end Explore;
       Final : Clause;
+      State : Outcome;
    begin
       Model := [others => False];
       Watches.Build (Index.all, Literals, Ends);
-      Explore (0, Result, Final);
-      pragma Assert (Consistent and Sound (Cache (Slot)));
-      pragma Assert (if Result = Unsatisfiable then Final.Size = 0);
+      --  Retain learned clauses and watch positions across restarts.
+      --  The final pass cannot request another restart.
+      for Pass in 1 .. 3 loop
+         Budget :=
+           (case Pass is
+              when 1      => 1024,
+              when 2      => 4096,
+              when others => 0);
+         Explore (0, State, Final);
+         exit when State /= Restart;
+         pragma Assert (Budget = 0);
+         pragma Loop_Invariant (Pass < 3 and then Consistent);
+         pragma
+           Loop_Invariant
+             (Index /= null
+                and then Index.Variables = N
+                and then Index.Clauses = Ends'Last);
+         pragma Loop_Invariant (for all B of Fixed => not B);
+      end loop;
+      pragma Assert (if State = Failed then Final.Size = 0);
+      Result := (if State = Found then Satisfiable else Unsatisfiable);
       Free (Index);
-      pragma Assert (for all B of Fixed => not B);
    end Solve;
 end SAT.Engine;

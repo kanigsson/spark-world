@@ -102,6 +102,28 @@ procedure Sat_Tests is
       end loop;
    end Mixed_Clauses;
 
+   --  Every possible assignment is excluded by exactly one clause.
+   --  The proof tree is large enough to exercise the restart path.
+   procedure All_Excluded is
+      N : constant := 12;
+      L : Literal_Array (1 .. N * 2**N);
+      E : End_Array (1 .. 2**N);
+      R : Verdict;
+      M : Assignment (1 .. N);
+   begin
+      for C in E'Range loop
+         for V in M'Range loop
+            L ((C - 1) * N + V) :=
+              (if (C - 1) / 2**(V - 1) mod 2 = 0 then V else -V);
+         end loop;
+         E (C) := C * N;
+      end loop;
+      Solve (L, E, R, M);
+      Check (R = Unsatisfiable);
+      Solve (L (1 .. L'Last - N), E (1 .. E'Last - 1), R, M);
+      Check (R = Satisfiable and then (for all X of M => X));
+   end All_Excluded;
+
    procedure Enumerate (N, Count : Natural) is
       L           : Literal_Array (1 .. Count * N);
       E           : End_Array (1 .. Count);
@@ -178,6 +200,7 @@ begin
           -13,
           -14],
          [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 21, 28]);
+      All_Excluded;
       Enumerate (3, 3);
       Enumerate (2, 5);
    end if;
