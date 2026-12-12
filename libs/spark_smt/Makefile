@@ -1,7 +1,7 @@
 include ../../tools/project.mk
 GNATPROVE ?= $(SPARK_WORLD_PROVE)
 PROOF_FLAGS = -P spark_smt.gpr --no-subprojects -j$(JOBS) --checks-as-errors=on
-TESTS = gate_tests cycle_tests idl_tests
+TESTS = gate_tests cycle_tests idl_tests euf_tests
 
 .PHONY: build test test-contracts prove flow
 build:

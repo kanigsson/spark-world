@@ -30,3 +30,15 @@ previous potential and works after adding or removing rows. There are
 at most 2**20 variables. Step costs are bounded by the number of passes
 times the largest possible magnitude, so all labels fit in 64 bits.
 The proof assumes sufficient memory including stack for the work arrays.
+
+## Equality with uninterpreted functions
+
+`SMT.EUF.Check` takes a topologically ordered term DAG. Use the same
+symbol number for all applications of a given function. Constants
+are zero-argument applications. Each row tests equality of two terms.
+True selects equality, false selects disequality. On success the class
+labels form a model. Applications with equal argument classes have
+the same result class. Interpret unobserved tuples arbitrarily in the
+result sort. On failure the conflict mask selects asserted equalities
+and a violated disequality. `Completeness` proves that no congruent
+partition can satisfy these rows. The caller supplies well-sorted terms.
