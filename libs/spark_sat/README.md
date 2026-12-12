@@ -56,8 +56,10 @@ For clauses of length at least two, the solver indexes two watched
 occurrences by signed literal.
 After an assignment the solver tries the list for the newly false literal.
 It moves watches to other non-false occurrences and immediately rechecks
-a reported unit or conflicting clause. If the index gives no candidate,
-a full scan finds outstanding units and conflicts before any decision.
+a reported unit or conflicting clause. It retains up to 64 pending watch
+lists so it can return to an assignment that forced several implications.
+If the index gives no candidate, a full scan finds outstanding units
+and conflicts before any decision.
 The index can retain changes across backtracking. Proof establishes that
 each reported candidate is unit or conflicting. Completeness of the index
 is unnecessary for correctness and is not claimed. The index uses about
@@ -87,7 +89,7 @@ This suffices to prove the verdict against the original formula. It does
 not export a proof trace or require callers to trust a learned clause.
 
 The branching heuristic prefers the first open clause in input order
-and tries to satisfy its second free occurrence. The solver restarts
-after 1,024 learned clauses, then after a further 4,096, retaining the
-cache. The final pass has no conflict budget and cannot request another
+and tries making the first free literal false to expose further units.
+The solver restarts after 1,024 learned clauses, then after a further
+4,096, retaining the cache. The final pass has no conflict budget and cannot request another
 restart. An interrupted pass yields no verdict.

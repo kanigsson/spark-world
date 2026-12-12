@@ -181,7 +181,7 @@ is
          for I in Row'Range loop
             if not Fixed (abs Row (I)) then
                if First /= 0 then
-                  return (Decide, Row (I));
+                  return (Decide, Row (First));
                end if;
                First := I;
             elsif Holds (Row (I), Model) then
@@ -289,7 +289,7 @@ is
                   --  Prefer the first unresolved clause in input order.
                   --  Keep scanning for units before taking the decision.
                   if What = Done then
-                     Choice := S.Choice;
+                     Choice := -S.Choice;
                      What := Decide;
                   end if;
 
@@ -312,6 +312,55 @@ is
                            Holds (Literals (J), Model))));
          end loop;
       end Inspect;
+
+      --  One assignment may expose several units. Return to its
+      --  watch list after propagating the first implication. Keeping
+      --  only a bounded set of outstanding lists is sufficient since
+      --  Inspect falls back to a complete scan.
+      Pending : Literal_Array (1 .. 64) := [others => 1];
+      Top     : Natural range 0 .. Pending'Last := 0;
+      procedure Propagate (Trigger : Literal; Hint : out Natural)
+      with
+        Pre  =>
+          Context_OK
+          and then abs Trigger in 1 .. N
+          and then Index /= null
+          and then Index.Variables = N
+          and then Index.Clauses = Ends'Last,
+        Post =>
+          Hint <= Ends'Last
+          and then Index /= null
+          and then Index.Variables = N
+          and then Index.Clauses = Ends'Last
+      is
+      begin
+         if Top < Pending'Last then
+            Top := Top + 1;
+         end if;
+         Pending (Top) := Trigger;
+         Hint := 0;
+         while Top > 0 loop
+            pragma Loop_Variant (Decreases => Top);
+            pragma
+              Loop_Invariant
+                (Index /= null
+                   and then Index.Variables = N
+                   and then Index.Clauses = Ends'Last);
+            pragma Loop_Invariant (Hint = 0);
+            if abs Pending (Top) in 1 .. N then
+               Watches.Probe
+                 (Index.all,
+                  Literals,
+                  Ends,
+                  Fixed,
+                  Model,
+                  Pending (Top),
+                  Hint);
+               exit when Hint /= 0;
+            end if;
+            Top := Top - 1;
+         end loop;
+      end Propagate;
 
       --  A unit at level zero holds in every solution. Keep it through
       --  restarts, without saving a recursive frame or a conflict reason.
@@ -355,8 +404,7 @@ is
                Decrease (Prev, Fixed, abs Choice);
             end;
             Model (abs Choice) := Choice > 0;
-            Watches.Probe
-              (Index.all, Literals, Ends, Fixed, Model, -Choice, Hint);
+            Propagate (-Choice, Hint);
          end loop;
       end Propagate_Root;
 
@@ -400,8 +448,7 @@ is
          Reason, A, B : Clause;
       begin
          if Trigger /= 0 then
-            Watches.Probe
-              (Index.all, Literals, Ends, Fixed, Model, Trigger, Hint);
+            Propagate (Trigger, Hint);
          end if;
          Inspect (Hint, What, Choice, Reason);
          Why := (others => <>);
