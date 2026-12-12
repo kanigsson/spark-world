@@ -137,6 +137,22 @@ is
       Hi : constant Natural := Ends (C);
       A  : Natural := 0;
    begin
+      --  A binary clause has no replacement watch. Check its two
+      --  literals directly, without loading or writing a watch pair.
+      if Hi = Lo + 1 then
+         declare
+            X : constant Literal := Literals (Lo);
+            Y : constant Literal := Literals (Hi);
+         begin
+            OK :=
+              (if Fixed (abs X)
+               then
+                 Holds (X, Model)
+                 or else (Fixed (abs Y) and then Holds (Y, Model))
+               else Live (Y, Fixed, Model));
+            return;
+         end;
+      end if;
       if W.A in Lo .. Hi
         and then W.B in Lo .. Hi
         and then W.A /= W.B
