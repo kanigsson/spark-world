@@ -102,6 +102,28 @@ procedure Sat_Tests is
       end loop;
    end Mixed_Clauses;
 
+   procedure Implication_Chain is
+      N : constant := 50_000;
+      L : Literal_Array (1 .. 2 * N);
+      E : End_Array (1 .. N + 1);
+      R : Verdict;
+      M : Assignment (1 .. N);
+   begin
+      L (1) := 1;
+      E (1) := 1;
+      for I in 2 .. N loop
+         L (2 * I - 2) := 1 - I;
+         L (2 * I - 1) := I;
+         E (I) := 2 * I - 1;
+      end loop;
+      Solve (L (1 .. 2 * N - 1), E (1 .. N), R, M);
+      Check (R = Satisfiable and then (for all B of M => B));
+      L (2 * N) := -N;
+      E (N + 1) := 2 * N;
+      Solve (L, E, R, M);
+      Check (R = Unsatisfiable);
+   end Implication_Chain;
+
    --  Every possible assignment is excluded by exactly one clause.
    --  The proof tree is large enough to exercise the restart path.
    procedure All_Excluded is
@@ -200,6 +222,7 @@ begin
           -13,
           -14],
          [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 21, 28]);
+      Implication_Chain;
       All_Excluded;
       Enumerate (3, 3);
       Enumerate (2, 5);

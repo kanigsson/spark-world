@@ -45,11 +45,21 @@ is
 
    type Action is (Done, Conflict, Force, Decide);
 
-   procedure Solve
+   procedure Run
      (Literals : Literal_Array;
       Ends     : End_Array;
       Result   : out Verdict;
-      Model    : out Assignment)
+      Model    : out Assignment;
+      Fixed    : in out Assignment)
+   with
+     Pre  =>
+       Model'First = 1
+       and then Model'Last >= 0
+       and then Valid (Model'Last, Literals, Ends)
+       and then Fixed'First = 1
+       and then Fixed'Last = Model'Last
+       and then (for all B of Fixed => not B),
+     Post => Correct (Literals, Ends, Result, Model)
    is
       N     : constant Natural := Model'Last;
       type Index_Access is access Watches.Table;
@@ -57,14 +67,15 @@ is
         Ada.Unchecked_Deallocation (Watches.Table, Index_Access);
       Index : Index_Access := new Watches.Table (N, Ends'Last);
 
-      Fixed    : Assignment (1 .. N) := [others => False];
       W        : constant Assignment := Example (Literals, Ends, N)
       with Ghost;
       Possible : constant Boolean := Satisfies (Literals, Ends, W)
       with Ghost;
 
       function Context_OK return Boolean
-      is (Model'First = 1
+      is (Fixed'First = 1
+          and then Fixed'Last = N
+          and then Model'First = 1
           and then Model'Last = N
           and then Valid (N, Literals, Ends)
           and then W'First = 1
@@ -302,6 +313,53 @@ is
          end loop;
       end Inspect;
 
+      --  A unit at level zero holds in every solution. Keep it through
+      --  restarts, without saving a recursive frame or a conflict reason.
+      procedure Propagate_Root
+      with
+        Pre  =>
+          Context_OK
+          and then Consistent
+          and then (if Possible then Compatible)
+          and then Index /= null
+          and then Index.Variables = N
+          and then Index.Clauses = Ends'Last,
+        Post =>
+          (if Possible then Compatible)
+          and then Index /= null
+          and then Index.Variables = N
+          and then Index.Clauses = Ends'Last
+      is
+         Hint   : Natural := 0;
+         What   : Action;
+         Choice : Literal;
+         Reason : Clause;
+      begin
+         loop
+            pragma Loop_Invariant (if Possible then Compatible);
+            pragma Loop_Invariant (Hint <= Ends'Last);
+            pragma
+              Loop_Invariant
+                (Index /= null
+                   and then Index.Variables = N
+                   and then Index.Clauses = Ends'Last);
+            pragma Loop_Variant (Decreases => Remaining (Fixed));
+            Inspect (Hint, What, Choice, Reason);
+            exit when What /= Force;
+            pragma Assert (Explains (Reason, Choice));
+            declare
+               Prev : constant Assignment := Fixed
+               with Ghost;
+            begin
+               Fixed (abs Choice) := True;
+               Decrease (Prev, Fixed, abs Choice);
+            end;
+            Model (abs Choice) := Choice > 0;
+            Watches.Probe
+              (Index.all, Literals, Ends, Fixed, Model, -Choice, Hint);
+         end loop;
+      end Propagate_Root;
+
       type Outcome is (Found, Failed, Restart);
       --  Zero at entry means an unlimited final search. A bounded
       --  pass returns Restart as soon as it spends the last credit.
@@ -317,11 +375,11 @@ is
           and then Index.Variables = N
           and then Index.Clauses = Ends'Last,
         Post               =>
-          Index /= null
+          Fixed = Fixed'Old
+          and then Index /= null
           and then Index.Variables = N
           and then Index.Clauses = Ends'Last
           and then Consistent
-          and then Fixed = Fixed'Old
           and then (if Budget'Old = 0
                     then Budget = 0 and then Answer /= Restart)
           and then (if Answer = Restart then Budget = 0)
@@ -417,6 +475,7 @@ is
    begin
       Model := [others => False];
       Watches.Build (Index.all, Literals, Ends);
+      Propagate_Root;
       --  Retain learned clauses and watch positions across restarts.
       --  The final pass cannot request another restart.
       for Pass in 1 .. 3 loop
@@ -434,10 +493,25 @@ is
              (Index /= null
                 and then Index.Variables = N
                 and then Index.Clauses = Ends'Last);
-         pragma Loop_Invariant (for all B of Fixed => not B);
+         pragma Loop_Invariant (if Possible then Compatible);
       end loop;
-      pragma Assert (if State = Failed then Final.Size = 0);
+      pragma Assert (if State = Failed then Explains (Final));
       Result := (if State = Found then Satisfiable else Unsatisfiable);
       Free (Index);
+   end Run;
+
+   procedure Solve
+     (Literals : Literal_Array;
+      Ends     : End_Array;
+      Result   : out Verdict;
+      Model    : out Assignment)
+   is
+      type Mask_Access is access Assignment;
+      procedure Free is new
+        Ada.Unchecked_Deallocation (Assignment, Mask_Access);
+      Mask : Mask_Access := new Assignment'(1 .. Model'Last => False);
+   begin
+      Run (Literals, Ends, Result, Model, Mask.all);
+      Free (Mask);
    end Solve;
 end SAT.Engine;

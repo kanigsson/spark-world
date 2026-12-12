@@ -19,7 +19,7 @@ end Example_Client;
 
 The length of Model declares the number of variables. Check `Valid`
 for untrusted arrays. The limits on variables, clauses and literal
-occurrences are each 2**24 - 1. A formula with no clauses is true,
+occurrences are each `2**24 - 1`. A formula with no clauses is true,
 even with no variables. Any empty clause makes a formula false.
 
 `SAT.Correct` requires that a SAT result satisfies every input clause
@@ -33,9 +33,10 @@ a branch on an empty residual clause, and explores both values of a free
 variable when there is no unit. A separate mask records fixed variables.
 The proof tracks a model selected by the exhaustive specification in ghost
 code only. Failure restores the input state and rules out agreement with
-that model on all fixed variables. At the root the mask is empty, so
-failure proves that no model exists. Each recursive call fixes one more
-variable, including calls after backtracking.
+that model on all fixed variables. The initial units preserve agreement
+with the witness whenever one exists, so root failure rules out any model.
+Each recursive call fixes one more variable, including calls after
+backtracking.
 
 `SAT.Reference.Solve` enumerates truth assignments. Use it on small inputs
 only. Its worst-case time is exponential and stack use quadratic in the
@@ -45,11 +46,14 @@ Run `make build test test-contracts flow prove format-check` here. Tests
 compare with a separate truth table evaluator. Contracts execute the
 exhaustive specification, so the contract test uses smaller cases.
 
-See [DIMACS](DIMACS.md) for the proved parser and accepted grammar.
+See [DIMACS](DIMACS.md) for the proved parser and accepted grammar,
+[the CLI](../../apps/sat_cli/README.md) for file input and
+[the benchmark](bench/README.md) for optional AdaSAT comparisons.
 
 ## Propagation
 
-Two watched occurrences per non-unit clause are indexed by signed literal.
+For clauses of length at least two, the solver indexes two watched
+occurrences by signed literal.
 After an assignment the solver tries the list for the newly false literal.
 It moves watches to other non-false occurrences and immediately rechecks
 a reported unit or conflicting clause. If the index gives no candidate,
@@ -57,8 +61,10 @@ a full scan finds outstanding units and conflicts before any decision.
 The index can retain changes across backtracking. Proof establishes that
 each reported candidate is unit or conflicting. Completeness of the index
 is unnecessary for correctness and is not claimed. The index uses about
-24 bytes per clause on the heap. Recursive search uses stack space linear
-in the number of variables.
+24 bytes per clause on the heap. The fixed mask uses a byte per variable.
+Initial units propagate iteratively. After the first decision, search
+uses a stack frame per assignment, including subsequent implications.
+Very deep searches may require a larger stack.
 
 ## Conflict analysis
 
@@ -83,5 +89,5 @@ not export a proof trace or require callers to trust a learned clause.
 The branching heuristic prefers the first open clause in input order
 and tries to satisfy its second free occurrence. The solver restarts
 after 1,024 learned clauses, then after a further 4,096, retaining the
-cache. The final pass has no conflict budget and cannot
-request another restart. An interrupted pass yields no verdict.
+cache. The final pass has no conflict budget and cannot request another
+restart. An interrupted pass yields no verdict.
