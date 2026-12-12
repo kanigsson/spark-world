@@ -52,18 +52,23 @@ See [DIMACS](DIMACS.md) for the proved parser and accepted grammar,
 
 ## Propagation
 
-For clauses of length at least two, the solver indexes two watched
-occurrences by signed literal.
-After an assignment the solver tries the list for the newly false literal.
-It moves watches to other non-false occurrences and immediately rechecks
-a reported unit or conflicting clause. It retains up to 64 pending watch
-lists so it can return to an assignment that forced several implications.
-If the index gives no candidate, a full scan finds outstanding units
-and conflicts before any decision.
-The index can retain changes across backtracking. Proof establishes that
-each reported candidate is unit or conflicting. Completeness of the index
-is unnecessary for correctness and is not claimed. The index uses about
-24 bytes per clause on the heap. The fixed mask uses a byte per variable.
+The solver indexes every occurrence by signed literal in a flat table.
+A single initial sweep finds root units and empty clauses. Each assignment
+queues the range of clauses indexed by the newly false literal. Buckets
+can contain extra clauses when variable numbers are sparse. Each clause
+caches two positions. If both still hold true or unassigned literals,
+there is no need to search for replacements.
+
+The proof shows that each original clause is satisfied, has at least
+two surviving occurrences, or is still pending. Once the queue drains,
+the solver checks the learned clauses and can stop at the first branch
+candidate. Repeated occurrences count separately. After backtracking,
+the solver discards pending work only when it has restored a state
+that was already fully propagated. It can safely reuse cached positions
+because it rechecks both against the current assignment.
+
+On this build the heap workspace uses about eight bytes per literal
+occurrence, eight per clause and nine per variable including the mask.
 Initial units propagate iteratively. After the first decision, search
 uses a stack frame per assignment, including subsequent implications.
 Very deep searches may require a larger stack.

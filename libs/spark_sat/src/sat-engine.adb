@@ -43,6 +43,18 @@ is
       end loop;
    end Decrease;
 
+   procedure Has_Free (Fixed : Assignment; V : Variable)
+   with
+     Ghost,
+     Pre  => Fixed'First = 1 and then V <= Fixed'Last and then not Fixed (V),
+     Post => Remaining (Fixed) > 0
+   is
+   begin
+      for I in V .. Fixed'Last loop
+         pragma Loop_Invariant (Count (Fixed, I) > 0);
+      end loop;
+   end Has_Free;
+
    type Action is (Done, Conflict, Force, Decide);
 
    procedure Run
@@ -65,7 +77,7 @@ is
       type Index_Access is access Watches.Table;
       procedure Free is new
         Ada.Unchecked_Deallocation (Watches.Table, Index_Access);
-      Index : Index_Access := new Watches.Table (N, Ends'Last);
+      Index : Index_Access := new Watches.Table (N, Literals'Last, Ends'Last);
 
       W        : constant Assignment := Example (Literals, Ends, N)
       with Ghost;
@@ -156,6 +168,17 @@ is
          end if;
       end Combine;
 
+      function Available return Boolean
+      is (Index /= null
+          and then Index.Variables = N
+          and then Watches.Indexed (Index.all, Literals, Ends))
+      with Ghost;
+      function Prepared return Boolean
+      is (Available
+          and then Watches.Ready (Index.all, Literals, Ends, Fixed, Model)
+          and then Watches.Used (Index.all) <= N - Remaining (Fixed))
+      with Ghost, Pre => Context_OK;
+
       --  One surviving occurrence forces its variable. Two occurrences
       --  suffice for a split, even when they name the same variable.
       function Examine (Row : Literal_Array) return Step
@@ -166,11 +189,20 @@ is
              S : constant Step := Examine'Result;
            begin
              (case S.What is
-                when Done           => (for some L of Row => Holds (L, Model)),
+                when Done           =>
+                  (for some L of Row => Fixed (abs L) and Holds (L, Model)),
                 when Conflict       => (for all L of Row => Blocked (L)),
                 when Force | Decide =>
                   abs S.Choice in 1 .. N
                   and then not Fixed (abs S.Choice)
+                  and then (if S.What = Decide
+                            then
+                              (for some I in Row'Range =>
+                                 not Fixed (abs Row (I))
+                                 and then (for some J in Row'Range =>
+                                             J /= I
+                                             and then not Fixed
+                                                            (abs Row (J)))))
                   and then (if S.What = Force
                             then
                               (for all L of Row =>
@@ -204,18 +236,22 @@ is
       with
         Pre  => Context_OK and then C in Ends'Range,
         Post =>
-          (case S.What is
-             when Done           =>
-               (for some I in Start (Ends, C) .. Ends (C) =>
-                  Holds (Literals (I), Model)),
-             when Conflict       => not Compatible and then Explains (Reason),
-             when Force | Decide =>
-               abs S.Choice in 1 .. N
-               and then not Fixed (abs S.Choice)
-               and then (if S.What = Force
-                         then
-                           Explains (Reason, S.Choice)
-                           and then (if Compatible then Holds (S.Choice, W))))
+          (if S.What in Done | Decide
+           then Watches.Stable (Literals, Ends, Fixed, Model, C))
+          and then (case S.What is
+                      when Done           =>
+                        (for some I in Start (Ends, C) .. Ends (C) =>
+                           Holds (Literals (I), Model)),
+                      when Conflict       =>
+                        not Compatible and then Explains (Reason),
+                      when Force | Decide =>
+                        abs S.Choice in 1 .. N
+                        and then not Fixed (abs S.Choice)
+                        and then (if S.What = Force
+                                  then
+                                    Explains (Reason, S.Choice)
+                                    and then (if Compatible
+                                              then Holds (S.Choice, W))))
       is
          Row : Literal_Array renames Literals (Start (Ends, C) .. Ends (C));
       begin
@@ -242,28 +278,36 @@ is
          Choice : out Literal;
          Reason : out Clause)
       with
-        Pre  => Context_OK and then Consistent and then Hint <= Ends'Last,
+        Pre  =>
+          Context_OK
+          and then Consistent
+          and then Hint <= Ends'Last
+          and then (if Hint = 0
+                    then Watches.Closed (Literals, Ends, Fixed, Model)
+                    else
+                      not Watches.Stable (Literals, Ends, Fixed, Model, Hint)),
         Post =>
-          (case What is
-             when Done           => Satisfies (Literals, Ends, Model),
-             when Conflict       => not Compatible and then Explains (Reason),
-             when Force | Decide =>
-               abs Choice in 1 .. N
-               and then not Fixed (abs Choice)
-               and then (if What = Force
-                         then
-                           Explains (Reason, Choice)
-                           and then (if Compatible then Holds (Choice, W))))
+          (if What = Decide then Watches.Closed (Literals, Ends, Fixed, Model))
+          and then (case What is
+                      when Done           => Satisfies (Literals, Ends, Model),
+                      when Conflict       =>
+                        not Compatible and then Explains (Reason),
+                      when Force | Decide =>
+                        abs Choice in 1 .. N
+                        and then not Fixed (abs Choice)
+                        and then (if What = Force
+                                  then
+                                    Explains (Reason, Choice)
+                                    and then (if Compatible
+                                              then Holds (Choice, W))))
       is
          S : Step;
       begin
          if Hint /= 0 then
             Check_Clause (Hint, S, Reason);
-            if S.What in Force | Conflict then
-               What := S.What;
-               Choice := S.Choice;
-               return;
-            end if;
+            What := S.What;
+            Choice := S.Choice;
+            return;
          end if;
          for C of Cache loop
             if C.Size > 0 then
@@ -286,147 +330,125 @@ is
                   null;
 
                when Decide           =>
-                  --  Prefer the first unresolved clause in input order.
-                  --  Keep scanning for units before taking the decision.
-                  if What = Done then
-                     Choice := -S.Choice;
-                     What := Decide;
-                  end if;
+                  --  The queue certified closure before this scan.
+                  Choice := -S.Choice;
+                  What := Decide;
+                  return;
 
                when Force | Conflict =>
                   What := S.What;
                   Choice := S.Choice;
                   return;
             end case;
-            pragma Loop_Invariant (What in Done | Decide);
+            pragma Loop_Invariant (What = Done);
             pragma
               Loop_Invariant
-                (if What = Decide
-                   then abs Choice in 1 .. N and then not Fixed (abs Choice));
-            pragma
-              Loop_Invariant
-                (if What = Done
-                   then
-                     (for all K in 1 .. C =>
-                        (for some J in Start (Ends, K) .. Ends (K) =>
-                           Holds (Literals (J), Model))));
+                (for all K in 1 .. C =>
+                   (for some J in Start (Ends, K) .. Ends (K) =>
+                      Holds (Literals (J), Model)));
          end loop;
       end Inspect;
 
-      --  One assignment may expose several units. Return to its
-      --  watch list after propagating the first implication. Keeping
-      --  only a bounded set of outstanding lists is sufficient since
-      --  Inspect falls back to a complete scan.
-      Pending : Literal_Array (1 .. 64) := [others => 1];
-      Top     : Natural range 0 .. Pending'Last := 0;
-      procedure Propagate (Trigger : Literal; Hint : out Natural)
+      procedure Push (Choice : Literal)
       with
         Pre  =>
           Context_OK
-          and then abs Trigger in 1 .. N
-          and then Index /= null
-          and then Index.Variables = N
-          and then Index.Clauses = Ends'Last,
+          and then Prepared
+          and then abs Choice in 1 .. N
+          and then not Fixed (abs Choice),
         Post =>
-          Hint <= Ends'Last
-          and then Index /= null
-          and then Index.Variables = N
-          and then Index.Clauses = Ends'Last
+          Prepared
+          and then Remaining (Fixed) < Remaining (Fixed'Old)
+          and then (for all V in Fixed'Range =>
+                      Fixed (V)
+                      = (if V = abs Choice then True else Fixed'Old (V))
+                      and Model (V)
+                          = (if V = abs Choice
+                             then Choice > 0
+                             else Model'Old (V)))
       is
+         Prev : constant Assignment := Fixed
+         with Ghost;
       begin
-         if Top < Pending'Last then
-            Top := Top + 1;
-         end if;
-         Pending (Top) := Trigger;
-         Hint := 0;
-         while Top > 0 loop
-            pragma Loop_Variant (Decreases => Top);
-            pragma
-              Loop_Invariant
-                (Index /= null
-                   and then Index.Variables = N
-                   and then Index.Clauses = Ends'Last);
-            pragma Loop_Invariant (Hint = 0);
-            if abs Pending (Top) in 1 .. N then
-               Watches.Probe
-                 (Index.all,
-                  Literals,
-                  Ends,
-                  Fixed,
-                  Model,
-                  Pending (Top),
-                  Hint);
-               exit when Hint /= 0;
-            end if;
-            Top := Top - 1;
-         end loop;
-      end Propagate;
+         Has_Free (Fixed, abs Choice);
+         Watches.Assign (Index.all, Literals, Ends, Fixed, Model, Choice);
+         Decrease (Prev, Fixed, abs Choice);
+      end Push;
 
       --  A unit at level zero holds in every solution. Keep it through
       --  restarts, without saving a recursive frame or a conflict reason.
-      procedure Propagate_Root
+      procedure Propagate_Root (Conflict_Found : out Boolean)
       with
         Pre  =>
           Context_OK
           and then Consistent
-          and then (if Possible then Compatible)
-          and then Index /= null
-          and then Index.Variables = N
-          and then Index.Clauses = Ends'Last,
+          and then Prepared
+          and then (if Possible then Compatible),
         Post =>
-          (if Possible then Compatible)
-          and then Index /= null
-          and then Index.Variables = N
-          and then Index.Clauses = Ends'Last
+          Available
+          and then (if Possible then Compatible and then not Conflict_Found)
+          and then (if not Conflict_Found
+                    then Watches.Closed (Literals, Ends, Fixed, Model))
       is
-         Hint   : Natural := 0;
-         What   : Action;
-         Choice : Literal;
+         Hint   : Natural;
+         S      : Step;
          Reason : Clause;
       begin
          loop
             pragma Loop_Invariant (if Possible then Compatible);
-            pragma Loop_Invariant (Hint <= Ends'Last);
-            pragma
-              Loop_Invariant
-                (Index /= null
-                   and then Index.Variables = N
-                   and then Index.Clauses = Ends'Last);
+            pragma Loop_Invariant (Prepared);
             pragma Loop_Variant (Decreases => Remaining (Fixed));
-            Inspect (Hint, What, Choice, Reason);
-            exit when What /= Force;
-            pragma Assert (Explains (Reason, Choice));
-            declare
-               Prev : constant Assignment := Fixed
-               with Ghost;
-            begin
-               Fixed (abs Choice) := True;
-               Decrease (Prev, Fixed, abs Choice);
-            end;
-            Model (abs Choice) := Choice > 0;
-            Propagate (-Choice, Hint);
+            Watches.Next (Index.all, Literals, Ends, Fixed, Model, Hint);
+            if Hint = 0 then
+               Conflict_Found := False;
+               return;
+            end if;
+            Check_Clause (Hint, S, Reason);
+            if S.What = Conflict then
+               Conflict_Found := True;
+               return;
+            end if;
+            pragma
+              Assert (S.What = Force and then Explains (Reason, S.Choice));
+            Push (S.Choice);
          end loop;
       end Propagate_Root;
+
+      --  Re-establish the propagation invariant after undoing a branch.
+      procedure Restore (Before, Values : Assignment)
+      with
+        Ghost,
+        Pre  =>
+          Context_OK
+          and then Before'First = 1
+          and then Before'Last = N
+          and then Values'First = 1
+          and then Values'Last = N
+          and then Before = Fixed
+          and then Values = Model
+          and then Watches.Closed (Literals, Ends, Before, Values),
+        Post => Watches.Closed (Literals, Ends, Fixed, Model)
+      is
+      begin
+         for C in Ends'Range loop
+            pragma Assert (Watches.Stable (Literals, Ends, Before, Values, C));
+            pragma
+              Loop_Invariant
+                (for all I in 1 .. C =>
+                   Watches.Stable (Literals, Ends, Fixed, Model, I));
+         end loop;
+      end Restore;
 
       type Outcome is (Found, Failed, Restart);
       --  Zero at entry means an unlimited final search. A bounded
       --  pass returns Restart as soon as it spends the last credit.
       Budget : Natural;
-      procedure Explore
-        (Trigger : Integer; Answer : out Outcome; Why : out Clause)
+      procedure Explore (Answer : out Outcome; Why : out Clause)
       with
-        Pre                =>
-          Context_OK
-          and then Consistent
-          and then Trigger in -N .. N
-          and then Index /= null
-          and then Index.Variables = N
-          and then Index.Clauses = Ends'Last,
+        Pre                => Context_OK and then Consistent and then Prepared,
         Post               =>
           Fixed = Fixed'Old
-          and then Index /= null
-          and then Index.Variables = N
-          and then Index.Clauses = Ends'Last
+          and then Available
           and then Consistent
           and then (if Budget'Old = 0
                     then Budget = 0 and then Answer /= Restart)
@@ -439,17 +461,13 @@ is
                                 then not Compatible and then Explains (Why))),
         Subprogram_Variant => (Decreases => Remaining (Fixed));
 
-      procedure Explore
-        (Trigger : Integer; Answer : out Outcome; Why : out Clause)
-      is
-         What         : Action;
-         Choice       : Literal;
-         Hint         : Natural := 0;
-         Reason, A, B : Clause;
+      procedure Explore (Answer : out Outcome; Why : out Clause) is
+         What      : Action;
+         Choice    : Literal;
+         Hint      : Natural;
+         Reason, A : Clause;
       begin
-         if Trigger /= 0 then
-            Propagate (Trigger, Hint);
-         end if;
+         Watches.Next (Index.all, Literals, Ends, Fixed, Model, Hint);
          Inspect (Hint, What, Choice, Reason);
          Why := (others => <>);
          case What is
@@ -462,15 +480,15 @@ is
 
             when Force | Decide =>
                declare
-                  V    : constant Variable := abs Choice;
-                  Old  : constant Boolean := Model (V);
-                  Prev : constant Assignment := Fixed
+                  V      : constant Variable := abs Choice;
+                  Old    : constant Boolean := Model (V);
+                  Values : constant Assignment := Model
+                  with Ghost;
+                  Prev   : constant Assignment := Fixed
                   with Ghost;
                begin
-                  Fixed (V) := True;
-                  Decrease (Prev, Fixed, V);
-                  Model (V) := Choice > 0;
-                  Explore (-Choice, Answer, A);
+                  Push (Choice);
+                  Explore (Answer, A);
                   Fixed (V) := False;
                   if Answer = Found then
                      return;
@@ -495,10 +513,13 @@ is
                            return;
                         end if;
                      end if;
-                     Fixed (V) := True;
+                     Restore (Prev, Values);
+                     Watches.Reset
+                       (Index.all, Literals, Ends, Fixed, Model, False);
+                     Push (-Choice);
                      Decrease (Prev, Fixed, V);
-                     Model (V) := Choice < 0;
-                     Explore (Choice, Answer, B);
+                     --  A decision has no antecedent. Reuse its storage.
+                     Explore (Answer, Reason);
                      Fixed (V) := False;
                      if Answer = Found then
                         return;
@@ -507,11 +528,11 @@ is
                      if Answer = Restart then
                         return;
                      end if;
-                     pragma Assert (Explains (B, Choice));
-                     if B.Size > 0 and then not Mentions (B, V) then
-                        Why := B;
+                     pragma Assert (Explains (Reason, Choice));
+                     if Reason.Size > 0 and then not Mentions (Reason, V) then
+                        Why := Reason;
                      else
-                        Combine (B, A, Choice, Why);
+                        Combine (Reason, A, Choice, Why);
                      end if;
                   end if;
                end;
@@ -522,25 +543,41 @@ is
    begin
       Model := [others => False];
       Watches.Build (Index.all, Literals, Ends);
-      Propagate_Root;
+      Watches.Reset (Index.all, Literals, Ends, Fixed, Model, True);
+      declare
+         Conflict_Found : Boolean;
+      begin
+         Propagate_Root (Conflict_Found);
+         if Conflict_Found then
+            Result := Unsatisfiable;
+            Free (Index);
+            return;
+         end if;
+      end;
       --  Retain learned clauses and watch positions across restarts.
       --  The final pass cannot request another restart.
       for Pass in 1 .. 3 loop
+         pragma Loop_Invariant (Consistent);
+         pragma Loop_Invariant (Available);
+         pragma Loop_Invariant (Watches.Closed (Literals, Ends, Fixed, Model));
+         pragma Loop_Invariant (if Possible then Compatible);
          Budget :=
            (case Pass is
               when 1      => 1024,
               when 2      => 4096,
               when others => 0);
-         Explore (0, State, Final);
-         exit when State /= Restart;
-         pragma Assert (Budget = 0);
-         pragma Loop_Invariant (Pass < 3 and then Consistent);
-         pragma
-           Loop_Invariant
-             (Index /= null
-                and then Index.Variables = N
-                and then Index.Clauses = Ends'Last);
-         pragma Loop_Invariant (if Possible then Compatible);
+         Watches.Reset (Index.all, Literals, Ends, Fixed, Model, False);
+         declare
+            Before : constant Assignment := Fixed
+            with Ghost;
+            Values : constant Assignment := Model
+            with Ghost;
+         begin
+            Explore (State, Final);
+            exit when State /= Restart;
+            Restore (Before, Values);
+         end;
+         pragma Assert (Budget = 0 and then Pass < 3);
       end loop;
       pragma Assert (if State = Failed then Explains (Final));
       Result := (if State = Found then Satisfiable else Unsatisfiable);

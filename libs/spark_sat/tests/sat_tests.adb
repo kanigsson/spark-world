@@ -124,6 +124,33 @@ procedure Sat_Tests is
       Check (R = Unsatisfiable);
    end Implication_Chain;
 
+   --  Setting variable 1 false leaves a long queue of implications.
+   --  The first and last consequences conflict. Retry with 1 true,
+   --  then make the failing choice mandatory with a late root unit.
+   procedure Fan_Out is
+      N : constant := 130;
+      L : Literal_Array (1 .. 4 * N + 3);
+      E : End_Array (1 .. 2 * N + 2);
+      R : Verdict;
+      M : Assignment (1 .. 2 * N + 1);
+   begin
+      for I in 1 .. N loop
+         L (4 * I - 3 .. 4 * I) := [1, I + 1, -(I + 1), N + I + 1];
+         E (2 * I - 1) := 4 * I - 2;
+         E (2 * I) := 4 * I;
+      end loop;
+      L (4 * N + 1 .. L'Last) := [-(N + 2), -(2 * N + 1), -1];
+      E (2 * N + 1) := 4 * N + 2;
+      E (2 * N + 2) := L'Last;
+      Solve (L (1 .. L'Last - 1), E (1 .. E'Last - 1), R, M);
+      Check
+        (R = Satisfiable
+         and then M (1)
+         and then Satisfies (L (1 .. L'Last - 1), E (1 .. E'Last - 1), M));
+      Solve (L, E, R, M);
+      Check (R = Unsatisfiable);
+   end Fan_Out;
+
    --  Every possible assignment is excluded by exactly one clause.
    --  The proof tree is large enough to exercise the restart path.
    procedure All_Excluded is
@@ -188,6 +215,8 @@ begin
       [1, 2, 15]);
    --  Independent split on 3,4 cannot fix the contradiction on 1,2.
    Compare (4, [1, 2, 1, -2, -1, 2, -1, -2, 3, 4], [2, 4, 6, 8, 10]);
+   --  Sparse signed literals can share an occurrence bucket.
+   Compare (5, [1, 5, -5, 1, -1, 5, -5, -1], [2, 4, 6, 8]);
    Mixed_Clauses;
    Enumerate (2, 3);
    if not Small then
@@ -222,6 +251,7 @@ begin
           -13,
           -14],
          [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 21, 28]);
+      Fan_Out;
       Implication_Chain;
       All_Excluded;
       Enumerate (3, 3);
