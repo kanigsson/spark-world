@@ -1,6 +1,6 @@
 include ../../tools/project.mk
 
-.PHONY: build test test-contracts prove flow
+.PHONY: build test test-contracts prove flow differential bench
 build:
 	$(GPRBUILD) -p -P smt_cli.gpr -j$(JOBS)
 test: build
@@ -11,3 +11,7 @@ test-contracts:
 # Command parsing, type checking and lowering live outside the library proof.
 prove flow:
 	$(MAKE) -C ../../libs/spark_smt $@
+differential: build
+	python3 tests/differential.py
+bench: build
+	python3 bench/schedule.py

@@ -72,7 +72,8 @@ for unseen argument tuples.
 ## Verification
 
 `make test` and `make test-contracts` exercise the protocol and model
-queries.
+queries. See the [benchmark instructions](bench/README.md) for differential
+testing against exhaustive oracles, Z3 and cvc5, and for scheduling examples.
 
 `make prove` and `make flow` delegate to [spark_smt](../../libs/spark_smt/README.md).
 The library receives typed ground theory data and a propositional CNF.
