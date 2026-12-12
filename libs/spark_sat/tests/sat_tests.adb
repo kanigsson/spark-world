@@ -46,6 +46,10 @@ procedure Sat_Tests is
       Check
         ((R = Satisfiable) = Expected
          and then (not Expected or else Satisfies (L, E, M)));
+      Solve (L, E, R, M);
+      Check
+        ((R = Satisfiable) = Expected
+         and then (not Expected or else Satisfies (L, E, M)));
    end Compare;
 
    procedure Check_Parser is

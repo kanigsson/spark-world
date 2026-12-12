@@ -7,13 +7,12 @@ including that clause. Adjacent equal ends denote an empty clause.
 
 ```ada
 with SAT; use SAT;
-with SAT.Reference;
 procedure Example_Client is
    Model : Assignment (1 .. 2);
    Result : Verdict;
 begin
    --  (x or y) and (not x)
-   Reference.Solve ([1, 2, -1], [2, 3], Result, Model);
+   Solve ([1, 2, -1], [2, 3], Result, Model);
    pragma Assert (Result = Satisfiable and then not Model (1) and then Model (2));
 end Example_Client;
 ```
@@ -28,6 +27,15 @@ and that an UNSAT result has no model. The latter uses a constructive
 existence test. The ghost procedure `Completeness` follows any satisfying
 assignment through the exhaustive search to prove that the search must
 succeed. The selected witness can differ from the supplied assignment.
+
+`SAT.Solve` uses DPLL. It propagates a lone remaining literal, abandons
+a branch on an empty residual clause, and explores both values of a free
+variable when there is no unit. A separate mask records fixed variables.
+The proof tracks a model selected by the exhaustive specification in ghost
+code only. Failure restores the input state and rules out agreement with
+that model on all fixed variables. At the root the mask is empty, so
+failure proves that no model exists. Each recursive call fixes one more
+variable, including calls after backtracking.
 
 `SAT.Reference.Solve` enumerates truth assignments. Use it on small inputs
 only. Its worst-case time is exponential and stack use quadratic in the

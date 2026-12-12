@@ -1,3 +1,5 @@
+with SAT.Engine;
+
 package body SAT
   with SPARK_Mode
 is
@@ -77,4 +79,13 @@ is
    begin
       Follow (Blank (Candidate'Last), Candidate'Last);
    end Completeness;
+
+   procedure Solve
+     (Literals : Literal_Array;
+      Ends     : End_Array;
+      Result   : out Verdict;
+      Model    : out Assignment) is
+   begin
+      Engine.Solve (Literals, Ends, Result, Model);
+   end Solve;
 end SAT;
