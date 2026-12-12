@@ -9,7 +9,14 @@ is
    is (N <= Max_Variables);
    function Admits (P : Plain; M : Assignment) return Boolean
    is (M'First = 1);
-   package Boolean_Models is new SAT.Modulo (Plain, Fits, Admits);
+   procedure Preserve (P : Plain; Source, Target : Assignment)
+   with
+     Ghost,
+     Pre  =>
+       Source'First = 1 and then Target'First = 1 and then Admits (P, Source),
+     Post => Admits (P, Target);
+   procedure Preserve (P : Plain; Source, Target : Assignment) is null;
+   package Boolean_Models is new SAT.Modulo (Plain, Fits, Admits, Preserve);
 
    function Count (P : Plain) return Natural
    is (0);

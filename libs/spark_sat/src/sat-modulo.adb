@@ -77,6 +77,7 @@ is
       begin
          if Left = 0 then
             pragma Assert (Trial = Candidate);
+            Preserve (P, Candidate, Trial);
          else
             if Candidate (Left) then
                Follow (Set (Trial, Left, True), Left - 1);

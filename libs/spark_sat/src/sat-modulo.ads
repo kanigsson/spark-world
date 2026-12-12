@@ -5,6 +5,11 @@ generic
    type Problem (<>) is private;
    with function Fits (P : Problem; N : Natural) return Boolean;
    with function Admits (P : Problem; Model : Assignment) return Boolean;
+   --  Connect pointwise equality of assignments to the theory
+   --  predicate, even when its definition calls an opaque solver.
+   with
+     procedure Preserve (P : Problem; Source, Target : Assignment)
+     with Ghost;
 package SAT.Modulo with SPARK_Mode, Always_Terminates is
    function Solution
      (P : Problem; L : Literal_Array; E : End_Array; M : Assignment)
