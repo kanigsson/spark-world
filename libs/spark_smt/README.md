@@ -47,3 +47,39 @@ partition can satisfy these rows. The caller supplies well-sorted terms.
 atoms become fixed. It preserves every previous merge. If a branch
 changes an old decision, start again with `Check`. A caller can ratify
 an old result using the ghost predicate `Certified`.
+
+## Boolean search
+
+Use `SMT.IDL.Solver.Solve`. Number theory
+atoms first. A Boolean assignment can have additional variables for
+gates and purely propositional choices. Both solvers accept the same
+one-based literal and cumulative clause-end arrays as SAT. The bounds
+of the output arrays supply variable counts.
+
+```ada
+with SAT;
+with SMT.IDL; use SMT.IDL;
+with SMT.IDL.Solver;
+procedure Example is
+   Verdict : SAT.Verdict;
+   Model : SAT.Assignment (1 .. 2);
+   Values : Value_Array (1 .. 2);
+begin
+   --  X1 < X2 or X2 < X1
+   Solver.Solve ([(1, 2, -1), (2, 1, -1)], [1, 2], [2],
+                 Verdict, Model, Values);
+end Example;
+```
+
+The Boolean solver checks partial assignments after unit propagation
+and again on complete candidates. Set `Incremental => False` to defer
+all checks to complete candidates. A conflict on a free atom causes a
+split. A conflict on fixed atoms can be resolved with Boolean reasons.
+Explanations wider than the SAT cache can hold still prune the branch.
+
+A SAT result provides both the Boolean assignment and a theory model.
+For UNSAT, each solver proves that the exhaustive specification has no
+model. Its ghost `Completeness` lemma relates that specification to
+arbitrary Boolean assignments paired with mathematical integer values
+or a congruent partition. Only the proof and contract builds need to
+evaluate the exhaustive specification. Use small contract tests.
