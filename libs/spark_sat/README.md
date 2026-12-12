@@ -98,3 +98,25 @@ and tries making the first free literal false to expose further units.
 The solver restarts after 1,024 learned clauses, then after a further
 4,096, retaining the cache. The final pass has no conflict budget and cannot request another
 restart. An interrupted pass yields no verdict.
+
+## Theory interface
+
+`SAT.Modulo` takes a problem type, a size predicate and a predicate
+`Admits` on total assignments. Its specification and completeness lemma
+use the conjunction of Boolean and theory satisfaction. Plain SAT uses
+a theory that accepts every assignment.
+
+Instantiate its generic child `Engine` with a workspace and a `Probe`
+procedure. Theory atoms occupy the first `Atom_Count` variables.
+A full probe checks all atom values. With incremental checking enabled
+the engine also probes the current partial assignment before each
+Boolean decision. A rejecting probe marks conflicting atoms in `Core`.
+If it mentions an unfixed variable, the engine explores both signs.
+Otherwise it can explain the conflict with a clause, subject to the
+same width limit as Boolean explanations.
+
+Verify each instantiation with GNATprove. A full acceptance must
+establish `Admits`. A rejection must preserve the specification witness
+whenever one exists, as stated by `Valid_Answer`. The solver reuses the
+workspace across backtracking and restarts. The theory must validate
+any cached facts against the current assignment before using them.

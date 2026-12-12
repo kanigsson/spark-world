@@ -1,5 +1,5 @@
 with SAT.Modulo;
-with SAT.Engine;
+with SAT.Modulo.Engine;
 
 package body SAT
   with SPARK_Mode
@@ -10,6 +10,28 @@ is
    function Admits (P : Plain; M : Assignment) return Boolean
    is (M'First = 1);
    package Boolean_Models is new SAT.Modulo (Plain, Fits, Admits);
+
+   function Count (P : Plain) return Natural
+   is (0);
+   function Ready (P, Work : Plain) return Boolean
+   is (True);
+   procedure Probe
+     (P            : Plain;
+      L            : Literal_Array;
+      E            : End_Array;
+      Fixed, Model : Assignment;
+      Full         : Boolean;
+      Work         : in out Plain;
+      OK           : out Boolean;
+      Core         : out Assignment)
+   with Post => OK
+   is
+      pragma Unreferenced (P, L, E, Fixed, Model, Full, Work);
+   begin
+      OK := True;
+      Core := [others => False];
+   end Probe;
+   package Engine is new Boolean_Models.Engine (Plain, Count, Ready, Probe);
 
    function Example
      (Literals : Literal_Array; Ends : End_Array; Variables : Natural)
@@ -26,8 +48,10 @@ is
      (Literals : Literal_Array;
       Ends     : End_Array;
       Result   : out Verdict;
-      Model    : out Assignment) is
+      Model    : out Assignment)
+   is
+      Work : Plain;
    begin
-      Engine.Solve (Literals, Ends, Result, Model);
+      Engine.Solve ((null record), Work, Literals, Ends, Result, Model, False);
    end Solve;
 end SAT;

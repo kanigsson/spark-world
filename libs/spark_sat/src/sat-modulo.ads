@@ -63,4 +63,29 @@ package SAT.Modulo with SPARK_Mode, Always_Terminates is
        and then M'Last >= 0
        and then Valid (M'Last, L, E)
        and then Fits (P, M'Last);
+   --  A conflict blocks the proposed values on Core. To preserve
+   --  completeness it must leave the specification's witness intact.
+   function Valid_Answer
+     (P        : Problem;
+      L        : Literal_Array;
+      E        : End_Array;
+      Model    : Assignment;
+      Full, OK : Boolean;
+      Core     : Assignment) return Boolean
+   is (if OK
+       then (if Full then Admits (P, Model))
+       elsif Has_Model (P, L, E, Model'Last)
+       then
+         (for some V in Core'Range =>
+            Core (V) and then Example (P, L, E, Model'Last) (V) /= Model (V))
+       else True)
+   with
+     Ghost,
+     Pre =>
+       Model'First = 1
+       and then Model'Last >= 0
+       and then Valid (Model'Last, L, E)
+       and then Fits (P, Model'Last)
+       and then Core'First = 1
+       and then Core'Last <= Model'Last;
 end SAT.Modulo;

@@ -2,7 +2,7 @@ with Ada.Unchecked_Deallocation;
 with SAT.Watches;
 with SAT.Reasons; use SAT.Reasons;
 
-package body SAT.Engine
+package body SAT.Modulo.Engine
   with SPARK_Mode
 is
    function Count (Fixed : Assignment; K : Natural) return Natural
@@ -58,20 +58,27 @@ is
    type Action is (Done, Conflict, Force, Decide);
 
    procedure Run
-     (Literals : Literal_Array;
-      Ends     : End_Array;
-      Result   : out Verdict;
-      Model    : out Assignment;
-      Fixed    : in out Assignment)
+     (P           : Problem;
+      Work        : in out Workspace;
+      Incremental : Boolean;
+      Literals    : Literal_Array;
+      Ends        : End_Array;
+      Result      : out Verdict;
+      Model       : out Assignment;
+      Fixed       : in out Assignment)
    with
      Pre  =>
        Model'First = 1
        and then Model'Last >= 0
        and then Valid (Model'Last, Literals, Ends)
+       and then Fits (P, Model'Last)
+       and then Atom_Count (P) <= Model'Last
+       and then Ready (P, Work)
        and then Fixed'First = 1
        and then Fixed'Last = Model'Last
        and then (for all B of Fixed => not B),
-     Post => Correct (Literals, Ends, Result, Model)
+     Post =>
+       Correct (P, Literals, Ends, Result, Model) and then Ready (P, Work)
    is
       N     : constant Natural := Model'Last;
       type Index_Access is access Watches.Table;
@@ -79,9 +86,9 @@ is
         Ada.Unchecked_Deallocation (Watches.Table, Index_Access);
       Index : Index_Access := new Watches.Table (N, Literals'Last, Ends'Last);
 
-      W        : constant Assignment := Example (Literals, Ends, N)
+      W        : constant Assignment := Example (P, Literals, Ends, N)
       with Ghost;
-      Possible : constant Boolean := Satisfies (Literals, Ends, W)
+      Possible : constant Boolean := Solution (P, Literals, Ends, W)
       with Ghost;
 
       function Context_OK return Boolean
@@ -90,9 +97,11 @@ is
           and then Model'First = 1
           and then Model'Last = N
           and then Valid (N, Literals, Ends)
+          and then Fits (P, N)
+          and then Atom_Count (P) <= N
           and then W'First = 1
           and then W'Last = N
-          and then Possible = Satisfies (Literals, Ends, W))
+          and then Possible = Solution (P, Literals, Ends, W))
       with Ghost;
       function Compatible return Boolean
       is (Possible
@@ -287,7 +296,8 @@ is
                     else
                       not Watches.Stable (Literals, Ends, Fixed, Model, Hint)),
         Post =>
-          (if What = Decide then Watches.Closed (Literals, Ends, Fixed, Model))
+          (if What in Done | Decide
+           then Watches.Closed (Literals, Ends, Fixed, Model))
           and then (case What is
                       when Done           => Satisfies (Literals, Ends, Model),
                       when Conflict       =>
@@ -439,22 +449,97 @@ is
          end loop;
       end Restore;
 
+      procedure Consult
+        (What : in out Action; Choice : in out Literal; Reason : out Clause)
+      with
+        Pre  =>
+          Context_OK
+          and then Ready (P, Work)
+          and then What in Done | Decide
+          and then (if What = Done
+                    then Satisfies (Literals, Ends, Model)
+                    else
+                      abs Choice in Fixed'Range
+                      and then not Fixed (abs Choice)),
+        Post =>
+          Ready (P, Work)
+          and then (case What is
+                      when Done     => Solution (P, Literals, Ends, Model),
+                      when Conflict =>
+                        not Compatible and then Explains (Reason),
+                      when Decide   =>
+                        abs Choice in Fixed'Range
+                        and then not Fixed (abs Choice),
+                      when Force    => False)
+      is
+         Core : Assignment (1 .. Atom_Count (P));
+         OK   : Boolean;
+      begin
+         Probe (P, Literals, Ends, Fixed, Model, What = Done, Work, OK, Core);
+         pragma
+           Assert
+             (Valid_Answer (P, Literals, Ends, Model, What = Done, OK, Core));
+         Reason := (others => <>);
+         if OK then
+            return;
+         end if;
+         --  A rejected total candidate can depend on a value which
+         --  Boolean search left free. Split on it before backtracking.
+         for V in Core'Range loop
+            if Core (V) and then not Fixed (V) then
+               What := Decide;
+               Choice := (if Model (V) then -V else V);
+               return;
+            end if;
+            pragma
+              Loop_Invariant
+                (for all I in 1 .. V => (if Core (I) then Fixed (I)));
+         end loop;
+         What := Conflict;
+         pragma Assert (not Compatible);
+         for V in Core'Range loop
+            if Core (V) then
+               if Reason.Size = Limit then
+                  Reason.Size := 0;
+                  return;
+               end if;
+               Reason.Size := Reason.Size + 1;
+               Reason.Data (Reason.Size) := (if Model (V) then -V else V);
+            end if;
+            pragma
+              Loop_Invariant
+                (for all I in 1 .. Reason.Size =>
+                   abs Reason.Data (I) in Fixed'Range
+                   and then Blocked (Reason.Data (I)));
+            pragma
+              Loop_Invariant
+                (for all I in 1 .. V =>
+                   (if Core (I)
+                    then Contains (Reason, (if Model (I) then -I else I))));
+         end loop;
+      end Consult;
+
       type Outcome is (Found, Failed, Restart);
       --  Zero at entry means an unlimited final search. A bounded
       --  pass returns Restart as soon as it spends the last credit.
       Budget : Natural;
       procedure Explore (Answer : out Outcome; Why : out Clause)
       with
-        Pre                => Context_OK and then Consistent and then Prepared,
+        Pre                =>
+          Context_OK
+          and then Consistent
+          and then Prepared
+          and then Ready (P, Work),
         Post               =>
           Fixed = Fixed'Old
+          and then Ready (P, Work)
           and then Available
           and then Consistent
           and then (if Budget'Old = 0
                     then Budget = 0 and then Answer /= Restart)
           and then (if Answer = Restart then Budget = 0)
           and then (if Answer = Found
-                    then Satisfies (Literals, Ends, Model)
+                    then Solution (P, Literals, Ends, Model)
                     else
                       Model = Model'Old
                       and then (if Answer = Failed
@@ -469,6 +554,9 @@ is
       begin
          Watches.Next (Index.all, Literals, Ends, Fixed, Model, Hint);
          Inspect (Hint, What, Choice, Reason);
+         if What = Done or else (What = Decide and then Incremental) then
+            Consult (What, Choice, Reason);
+         end if;
          Why := (others => <>);
          case What is
             when Done           =>
@@ -557,7 +645,7 @@ is
       --  Retain learned clauses and watch positions across restarts.
       --  The final pass cannot request another restart.
       for Pass in 1 .. 3 loop
-         pragma Loop_Invariant (Consistent);
+         pragma Loop_Invariant (Consistent and then Ready (P, Work));
          pragma Loop_Invariant (Available);
          pragma Loop_Invariant (Watches.Closed (Literals, Ends, Fixed, Model));
          pragma Loop_Invariant (if Possible then Compatible);
@@ -585,17 +673,20 @@ is
    end Run;
 
    procedure Solve
-     (Literals : Literal_Array;
-      Ends     : End_Array;
-      Result   : out Verdict;
-      Model    : out Assignment)
+     (P           : Problem;
+      Work        : in out Workspace;
+      Literals    : Literal_Array;
+      Ends        : End_Array;
+      Result      : out Verdict;
+      Model       : out Assignment;
+      Incremental : Boolean := True)
    is
       type Mask_Access is access Assignment;
       procedure Free is new
         Ada.Unchecked_Deallocation (Assignment, Mask_Access);
       Mask : Mask_Access := new Assignment'(1 .. Model'Last => False);
    begin
-      Run (Literals, Ends, Result, Model, Mask.all);
+      Run (P, Work, Incremental, Literals, Ends, Result, Model, Mask.all);
       Free (Mask);
    end Solve;
-end SAT.Engine;
+end SAT.Modulo.Engine;
