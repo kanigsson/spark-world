@@ -1,0 +1,18 @@
+with "../../libs/spark_sat/spark_sat.gpr";
+with "../../libs/spark_smt/spark_smt.gpr";
+
+project SMT_CLI is
+   for Source_Dirs use ("cli");
+   for Main use ("spark_smt_cli.adb");
+   for Object_Dir use "obj/" & Spark_Sat.Mode;
+   case Spark_Sat.Mode is
+      when "normal" => for Exec_Dir use "bin";
+      when "contracts" => for Exec_Dir use "bin/contracts";
+   end case;
+
+   package Builder is
+      for Executable ("spark_smt_cli.adb") use "spark-smt";
+   end Builder;
+
+   package Compiler renames Spark_Sat.Compiler;
+end SMT_CLI;
