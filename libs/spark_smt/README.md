@@ -50,7 +50,7 @@ an old result using the ghost predicate `Certified`.
 
 ## Boolean search
 
-Use `SMT.IDL.Solver.Solve`. Number theory
+Use `SMT.IDL.Solver.Solve` or `SMT.EUF.Solver.Solve`. Number theory
 atoms first. A Boolean assignment can have additional variables for
 gates and purely propositional choices. Both solvers accept the same
 one-based literal and cumulative clause-end arrays as SAT. The bounds
