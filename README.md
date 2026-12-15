@@ -5,6 +5,7 @@ at various stages of completion. A more or less complete list:
 
 ## Tools
 
+- [spark-bmc](apps/spark_bmc/README.md) checks Boolean circuits for shortest counterexamples and replays a crash-consistency failure.
 - [spark-smt](apps/smt_cli/README.md) checks SMT-LIB scripts over integer differences or uninterpreted functions and prints models.
 - [spark-sat](apps/sat_cli/README.md) solves DIMACS CNF formulas and prints a model or UNSAT.
 - [spark-impact](apps/spark_impact/README.md) selects affected spark-world components in dependency order, explains each selection and can run their Make targets.
