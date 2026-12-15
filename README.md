@@ -50,6 +50,9 @@ at various stages of completion. A more or less complete list:
 
 ## Experiments
 
+- [spark-check](experiments/spark_check/PLAN.md) is a plan for checking
+  sequences of Ada API calls and replaying counterexamples as Ada tests.
+
 - [crash_kv](experiments/crash_kv/README.md) proves atomic updates on shadow
   and journal stores and checks their persistence ordering with spark-bmc.
 
