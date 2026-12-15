@@ -24,6 +24,7 @@ at various stages of completion. A more or less complete list:
 
 ## Libraries
 
+- [fast_strings](libs/fast_strings/README.md) provides proved byte search, counting, replacement and ASCII operations on Ada strings.
 - [spark_smt](libs/spark_smt/README.md) proves Boolean search with integer difference constraints and congruence closure for ground terms.
 - [spark_sat](libs/spark_sat/README.md) proves SAT and UNSAT results for Boolean CNF formulas.
 - [persistent_btree](libs/persistent_btree/README.md) stores ordered 32-bit

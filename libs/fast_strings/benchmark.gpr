@@ -1,0 +1,14 @@
+with "fast_strings.gpr";
+with "../../tools/testing/testing.gpr";
+
+project Benchmark is
+   for Languages use ("Ada", "C");
+   for Source_Dirs use ("bench");
+   for Object_Dir use "obj/bench-" & Fast_Strings.Mode;
+   for Main use ("string_bench.adb");
+
+   package Compiler is
+      for Default_Switches ("Ada") use ("-gnat2022", "-O3", "-march=native");
+      for Default_Switches ("C") use ("-O3", "-march=native");
+   end Compiler;
+end Benchmark;
