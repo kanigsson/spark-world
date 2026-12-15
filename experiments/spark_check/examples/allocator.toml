@@ -1,0 +1,6 @@
+project = "examples.gpr"
+api = "Arena"
+state = ["Arena.Owner","Arena.Span","Arena.Fragmented"]
+operations = ["Allocate","Release","Try_Release"]
+invariant = "Arena.Valid"
+calls = 4

@@ -1,0 +1,5 @@
+project = "examples.gpr"
+api = "Rings"
+constructor = "Empty"
+operations = ["Push","Pop","Clear","Length","First"]
+calls = 6

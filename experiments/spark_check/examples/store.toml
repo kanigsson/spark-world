@@ -1,0 +1,16 @@
+project = "../../crash_kv/crash_kv.gpr"
+api = "Store"
+state = ["Device.D"]
+operations = ["Put","Recover","Commit"]
+invariant = "Store.Valid"
+observe = "Store.View"
+calls = 3
+[scenario]
+BACKEND = "journal"
+[environment]
+model = "persistence"
+write = "Device.Write"
+flush = "Device.Flush"
+image = "Device.D"
+policy = "sync"
+split = [1,2]

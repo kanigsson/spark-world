@@ -1,0 +1,28 @@
+example,capacity,calls,backend,policy,fault,target,status,depth,state,inputs,gates,clauses,extraction_s,solve_s,peak_KiB,replay
+queue,2,3,,,,,no hit,3,12,5,403,3790,0.319,0.0086,92188,no witness
+queue,2,6,,,,,no hit,6,12,5,403,7579,0.3227,14.395,91940,no witness
+queue,3,3,,,,,no hit,3,17,5,736,6832,0.34,0.0229,92372,no witness
+queue,2,6,,,wrong_index,,violation,3,12,5,391,3682,0.3155,0.0075,92472,matched
+queue,2,6,,,stale_value,,violation,1,12,5,395,1240,0.3228,0.0052,92316,matched
+queue,3,6,,,wrong_index,,violation,3,17,5,673,6265,0.3296,0.0168,92692,matched
+queue,3,6,,,stale_value,,violation,1,17,5,724,2242,0.3343,0.0041,92588,matched
+allocator,3,4,,,,,no hit,4,14,4,1069,13057,0.6088,0.2913,92856,no witness
+allocator,3,4,,,,Arena.Fragmented,reached,4,14,4,1078,13165,0.6034,0.2333,92300,matched
+allocator,4,4,,,,,no hit,4,26,5,2133,25981,0.8216,1.5483,92644,no witness
+allocator,4,4,,,,Arena.Fragmented,reached,4,26,5,2142,26089,0.812,1.1685,92600,matched
+store,,3,shadow,sync,,,no hit,3,31,15,1261,11773,1.095,0.008,92264,no witness
+store,,3,journal,sync,,,no hit,3,31,15,2926,26758,5.5809,0.0117,94464,no witness
+store,,,shadow,sync,,,no hit,1,31,15,1261,3925,1.0705,0.0069,92516,no witness
+store,,,shadow,fifo,,,no hit,1,31,19,1465,4549,1.663,0.0064,93180,no witness
+store,,,shadow,reorder,,,no hit,1,31,19,1385,4309,2.0858,0.0059,93712,no witness
+store,,,journal,sync,,,no hit,1,31,15,2926,8920,5.643,0.0113,95680,no witness
+store,,,journal,fifo,,,no hit,1,31,19,3207,9775,8.5039,0.0089,95900,no witness
+store,,,journal,reorder,,,no hit,1,31,19,3180,9694,9.8469,0.0111,96052,no witness
+store,,2,journal,sync,early_clear,,violation,2,31,10,1861,11419,3.5145,0.0105,93984,matched
+store,,2,journal,sync,skip_checkpoint,,violation,2,31,10,1569,9667,2.539,0.0114,93896,matched
+store,,3,shadow,sync,early_publish,,violation,3,31,10,893,8416,0.8468,10.0462,92116,matched
+store,,1,journal,sync,early_snapshot,,violation,1,31,15,3033,9241,5.5998,0.0114,94700,matched
+store,,1,journal,reorder,no_log_flush,,violation,1,31,14,2476,7567,6.2729,0.0095,94756,matched
+store,,2,journal,reorder,no_home_flush,,violation,2,31,14,1954,12001,5.687,0.0116,94436,matched
+store,,2,shadow,reorder,no_bank_flush,,violation,2,31,14,993,6235,1.8472,1.1917,92940,matched
+store,,1,journal,fifo,no_commit_flush,,violation,1,31,14,1797,5530,4.9959,0.006,94372,matched
