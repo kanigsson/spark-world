@@ -7,7 +7,7 @@ import subprocess
 import tempfile
 
 ROOT = Path(__file__).resolve().parents[1]
-counts = dict(operations=0, put_crashes=0, recovery_crashes=0, restarts=0)
+counts = dict(operations=0, client_crashes=0, put_crashes=0, recovery_crashes=0, restarts=0)
 with tempfile.TemporaryDirectory(prefix='crash-kv-') as tmp:
     image = Path(tmp) / 'disk'
     for backend in ('shadow', 'journal'):
@@ -26,6 +26,20 @@ with tempfile.TemporaryDirectory(prefix='crash-kv-') as tmp:
             counts['restarts'] += 1
             return state
         crashed_images = {}
+        def check(snapshot, args, after, counter):
+            before = read(snapshot)
+            counts['operations'] += 1
+            for cut in range(20):
+                code, disk, state = run(snapshot, args, cut)
+                if code == 0:
+                    assert state == after and read(disk) == after, (backend, before, args, state)
+                    return disk
+                recovered = read(disk)
+                assert recovered in (before, after), (backend, args, before, after, recovered)
+                counts[counter] += 1
+                crashed_images[disk] = recovered
+            raise AssertionError('cut bound too small')
+
         for before in itertools.product((0, 1, 7), repeat=3):
             snapshot = b'0\n' * 10
             for key, value in enumerate(before, 1):
@@ -34,20 +48,22 @@ with tempfile.TemporaryDirectory(prefix='crash-kv-') as tmp:
             for key, value in itertools.product(range(1, 4), (0, 1, 7)):
                 after = list(before)
                 after[key - 1] = value
-                after = tuple(after)
-                counts['operations'] += 1
-                for cut in range(20):
-                    code, disk, state = run(snapshot, (key, value), cut)
-                    if code == 0:
-                        assert state == after, (backend, before, key, value, state)
-                        assert read(disk) == after
-                        break
-                    recovered = read(disk)
-                    assert recovered in (before, after), (backend, before, after, recovered)
-                    counts['put_crashes'] += 1
-                    crashed_images[disk] = recovered
-                else:
-                    raise AssertionError('cut bound too small')
+                check(snapshot, (key, value), tuple(after), 'put_crashes')
+
+        # Chain the completed snapshots. On the journal backend every
+        # following call must checkpoint the previous entry before reuse.
+        _, snapshot, _ = run(b'0\n' * 10, ('commit', 7, 7, 7))
+        for args, after in [
+            (('replace', 1, 5), (5, 7, 7)),
+            (('swap', 1, 2), (7, 5, 7)),
+            (('swap', 2, 2), (7, 5, 7)),
+            (('transfer', 1, 2, 2), (5, 7, 7)),
+            (('batch', 1, 0, 3, 4, 3, 6), (0, 7, 6)),
+            (('batch',), (0, 7, 6)),
+            ((2, 0), (0, 0, 6)),
+            (('commit', 7, 1, 0), (7, 1, 0)),
+        ]:
+            snapshot = check(snapshot, args, after, 'client_crashes')
         for disk, expected in crashed_images.items():
             for cut in range(10):
                 code, recovered_disk, state = run(disk, ('recover',), cut)

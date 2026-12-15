@@ -17,14 +17,14 @@ obtained by recovery, including a committed journal entry not yet checkpointed.
 `KV_Model.Updated` is the common functional specification. `Volatile_Store.Put`
 proves it for an ordinary array. Both persistent implementations compile against
 one generated `Store` specification; `BACKEND=shadow|journal` selects bodies and
-recovery functions. Clients use `View`, `Put`, and `Recover` unchanged.
+recovery functions. Clients use the same `View`, `Put`, `Commit` and `Recover` on both backends.
 
 | Backend | Durable layout | Put protocol | Recovery |
 | --- | --- | --- | --- |
 | Shadow | root at 1, maps at 2..4 and 5..7 | write inactive map, publish root | select active map; no writes |
-| Journal | valid bit at 1, key/value at 2..3, home map at 4..6 | checkpoint prior entry, prepare key/value, set valid bit | overlay valid entry; checkpoint it to home before clearing bit |
+| Journal | tag at 1, key/value at 2..3, home at 4..6, snapshot at 7..9 | checkpoint prior entry, prepare key/value, set tag to 1 | overlay valid entry; checkpoint it to home before clearing bit |
 
-Normal return means the *durable recovered map* equals `Updated(old, K, V)`.
+For `Put`, normal return means the *durable recovered map* equals `Updated(old, K, V)`.
 Program exit permits exactly the old or updated recovered map and requires a
 valid representation. `Recover` preserves the recovered map on return and crash.
 Repeated crashes during journal checkpoint are covered by that same invariant.
@@ -33,11 +33,76 @@ and its view function names the backend decoder; full state encapsulation is not
 part of this experiment. Both implementations use the same word device, with
 different layouts and persistence algorithms.
 
+## Transactions and proof reuse
+
+`Store.Commit (Target)` atomically replaces the whole recovered map. Build
+a target from `Store.View` in volatile memory, then publish once. Two calls
+to `Put` would allow an intermediate map to survive. Shadow paging shares
+the same publication code between `Put` and `Commit`. The journal keeps the
+single-key path and adds a full snapshot in words 7..9. Tag 0 means no pending entry,
+1 overlays a single entry, and 2 overlays the full snapshot. Checkpoint
+copies the selected entry or snapshot home before clearing the tag. A crash
+during that copy still leaves the overlay in force.
+
+[Clients](src/clients.ads) relies only on the public contract. Its four
+operations prove both normal and crash results. The transfer contract also
+preserves the sum of all balances in both outcomes. The batch accepts any
+number of edits, uses zero for deletion and applies the last edit to each key.
+
+| Client | Prover checks on each backend | Additional obligations |
+| --- | ---: | --- |
+| Replace | 3 | Exact single-key update |
+| Swap | 3 | Both exchanged values, including equal keys |
+| Transfer | 8 | Arithmetic bounds, exact balances and conserved sum |
+| Batch | 17 | Untouched keys and last edit wins |
+
+These are GNATprove's per-subprogram proof counts, including the clients'
+pure functions. Each build proves 31 client checks. Switching backends requires no changes
+to clients, helper lemmas or loop invariants. The remaining repetition is
+in the four explicit old-or-new policies. The shared interface still exposes
+the device in its global contract.
+
+## Symbolic checks
+
+[The spark-bmc example](../../apps/spark_bmc/README.md#crash-consistency)
+extracts the Store code and recovery expressions using Libadalang. Run
+`make -C ../../apps/spark_bmc test-crash` with the Python bindings available.
+It checks an arbitrary call on an arbitrary valid image for each backend
+under synchronous, FIFO and reordered persistence. All six checks pass with
+snapshot commits enabled. Each symbolic call ends with a restart. The
+empty image satisfies the invariant and every checked outcome preserves it,
+so the argument composes across repeated crashes under those assumptions.
+
+The Ada simulator retains the synchronous proof model. Its `Flush` has
+no effect on the image. Setting `KV_TRACE` to an existing log file
+records writes and barriers for separate replay under the weaker models.
+The buffered policies belong to the circuit and replay only. Their
+correctness depends on the extractor and on the modeled flush behavior.
+
+The following mutations all have a reachable counterexample from empty.
+Counts minimize calls in the indicated search. The early snapshot case
+enables `Commit`. The other searches use `Put` and `Recover` only.
+
+| Mutation | Device | Calls | Observed failure |
+| --- | --- | ---: | --- |
+| Journal skips checkpoint | Synchronous | 2 | Reusing a live log slot can move a value to a different key |
+| Journal clears early | Synchronous | 2 | Recovery loses a committed value |
+| Shadow publishes bank 1 early | Synchronous | 3 | The selected bank exposes stale data |
+| Journal publishes snapshot early | Synchronous | 1 | Only part of a batch survives |
+| Journal omits log flush | Reordered | 1 | The tag can survive without a valid key |
+| Journal omits home flush | Reordered | 2 | Clearing the tag can overtake copying home |
+| Shadow omits bank flush | Reordered | 2 | The selector can expose a mix of snapshots |
+| Journal omits final flush | FIFO | 1 | A successful return can lose the new value |
+
+With FIFO persistence, the three mutations that drop ordering barriers
+pass the arbitrary-image check. The missing final flush still fails because FIFO permits
+a pending suffix to be lost, including the publication write.
+
 ## Trust boundary and crash coverage
 
 `Device.Write` is **trusted**, synchronous, durable on return, and atomic for one
 word. On crash its entire image is either unchanged or updated at that word only.
-There are no pending writes, tearing within a word, reordering, corruption,
+In this proof there are no pending writes, tearing, reordering, corruption,
 concurrent writers, or filesystem durability claims. Only this primitive mutates
 durable storage in the proved algorithms. A crash between calls sees the last
 completed image, already one of the admitted outcomes. Initial images must be
@@ -69,7 +134,7 @@ Program_Exit => Valid and View = View'Old;
 The generator checks freshness, rejects unknown Crash_* syntax, and introduces
 no axioms. It supports only this experiment's literal forms and Store naming
 conventions. It is **syntax sugar**, not automatic inference of helper contracts.
-Three policy annotations remain: public Put, public Recover, private Checkpoint.
+Four policy annotations cover Put, Commit, Recover and private Checkpoint.
 The low-level device retains its explicit physical `Program_Exit` relation.
 
 A useful next language feature would declare a **crash domain** once, associating
@@ -140,31 +205,35 @@ make format-check
 checked for freshness first. `--checks-as-errors=on` makes unproved checks fatal.
 `make test` builds both implementations with runtime assertions. It enumerates
 27 initial maps and nine operations per map per backend using values 0, 1, 7,
-then cuts execution before/after every write. It restarts every image and tests
-crashes during recovery plus repeat recovery. The proof covers all values 0..7;
+then cuts execution before/after every write. It also chains eight client and
+store operations on each backend, including a repeated-key batch, an empty
+batch and a single-key update after a committed snapshot. It restarts every
+image and tests crashes during recovery plus repeat recovery. The proof covers all values 0..7;
 these executable tests cover the stated subset, not every reachable image.
 
 `make negative` copies sources into temporary directories and expects crash-VC
-failure for early root publication, early journal clearing, loss of the device
-write frame, and removal of Checkpoint's physical readiness postcondition.
+failure for early root or snapshot publication, early journal clearing,
+skipping checkpoint, loss of the device write frame, and removal of
+Checkpoint's physical readiness postcondition.
 A nonzero exit alone does not pass this test.
 
-### Receipt, 2026-11-05
+### Receipt, 2026-12-15
 
 The repository-pinned prover passed at level 2:
 
 | Backend (including volatile baseline) | Flow | Prover | Unproved | Justified |
 | --- | ---: | ---: | ---: | ---: |
-| Shadow | 7 | 6 | 0 | 0 |
-| Journal | 8 | 10 | 0 | 0 |
+| Shadow | 13 | 40 | 0 | 0 |
+| Journal | 14 | 44 | 0 | 0 |
 
 The shared Recover contract produces one benign shadow-only warning: `D` is
 not modified and could be Input. Journal recovery does modify it, so the common
 interface keeps In_Out. No warning is suppressed.
 
-Executable tests passed 486 operations, 4,374 Put crashes, 972 recovery crashes,
-and 6,822 restart reads, with 450 distinct shadow and 486 distinct journal crash
-images. All four mutation controls were rejected by a crash-contract VC. Both
+Executable tests passed 502 operations, 4,374 single-key cuts, 186 cuts in
+the additional sequences, 1,100 recovery crashes and 7,713 restart reads,
+with 476 distinct shadow and 519 distinct journal crash images. All six
+proof mutation controls were rejected by a crash-contract VC. Both
 format scenarios and generated-file freshness checks passed. Proof summaries
 are generated under `obj/<backend>/gnatprove/gnatprove.out`; no generated proof
 sessions or executable artifacts are committed.

@@ -14,4 +14,9 @@ is
      Always_Terminates,
      Post         => D = D'Old'Update (A => V),
      Program_Exit => D = D'Old or D = D'Old'Update (A => V);
+
+   --  A barrier is redundant for the synchronous device. The symbolic
+   --  buffered device makes all pending writes durable here.
+   procedure Flush
+   with Global => null, Always_Terminates;
 end Device;

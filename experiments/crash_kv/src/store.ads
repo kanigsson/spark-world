@@ -23,4 +23,11 @@ is
      Post         => Valid and View = Updated (View'Old, K, V),
      Program_Exit =>
        Valid and (View = View'Old or View = Updated (View'Old, K, V));
+   --  Publish one complete snapshot, regardless of how many keys changed.
+   procedure Commit (Target : Map)
+   with
+     Global       => (In_Out => Device.D),
+     Pre          => Valid,
+     Post         => Valid and View = Target,
+     Program_Exit => Valid and (View = View'Old or View = Target);
 end Store;

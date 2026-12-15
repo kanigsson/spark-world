@@ -10,6 +10,8 @@ a.add_argument('--check', action='store_true')
 args = a.parse_args()
 for name in ('src/store.ads', 'journal/store.adb'):
     s = (p / (name + '.in')).read_text()
+    s = s.replace('Crash_Atomic => Target;',
+        "Program_Exit => Valid and (View = View'Old or View = Target);")
     s = s.replace('Crash_Preserves => View;',
         "Program_Exit => Valid and View = View'Old;")
     s = s.replace("Crash_Atomic => Updated (View'Old, K, V);",

@@ -5,6 +5,7 @@ import argparse
 import shutil
 import subprocess
 import tempfile
+from mutations import FAULTS, mutate
 
 root = Path(__file__).resolve().parents[1]
 parser = argparse.ArgumentParser()
@@ -12,20 +13,15 @@ parser.add_argument('--prover', required=True)
 args = parser.parse_args()
 prover = str(Path(args.prover).resolve())
 for mutation, backend in [('early_publish', 'shadow'), ('early_clear', 'journal'),
+                          ('early_snapshot', 'journal'), ('skip_checkpoint', 'journal'),
                           ('missing_write_frame', 'shadow'), ('weak_checkpoint', 'journal')]:
     with tempfile.TemporaryDirectory(prefix='crash-kv-negative-') as tmp:
         dst = Path(tmp) / 'experiment'
         shutil.copytree(root, dst, ignore=shutil.ignore_patterns('obj', 'proof', 'bin', 'local.mk'))
         body = dst / backend / 'store.adb'
         s = body.read_text()
-        if mutation == 'early_publish':
-            s = s.replace('         Device.Write (1, 1);\n', '')
-            s = s.replace('         Device.Write (5, Target (1));',
-                          '         Device.Write (1, 1);\n         Device.Write (5, Target (1));')
-        elif mutation == 'early_clear':
-            s = s.replace('         Device.Write (1, 0);\n', '')
-            s = s.replace('         Device.Write (Device.D (2) + 3, Device.D (3));',
-                          '         Device.Write (1, 0);\n         Device.Write (Device.D (2) + 3, Device.D (3));')
+        if mutation in FAULTS:
+            s = mutate(s, mutation)
         elif mutation == 'weak_checkpoint':
             s = s.replace(" and Device.D (1) = 0", '')
         else:

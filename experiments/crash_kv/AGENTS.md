@@ -16,3 +16,7 @@ Read README.md for the device assumptions before strengthening any claim.
   generated file, mirror the layout into its template and check generation.
 - `make negative` expects specific failed crash VCs in temporary copies;
   compilation failures do not count as successful negative controls.
+- Keep the common transaction clients independent of Device and Recovery.
+  The synchronous proof treats Flush as a no-op. The buffered models use
+  the explicit barriers in both Store bodies. Rerun
+  `make -C ../../apps/spark_bmc test-crash` after protocol changes.

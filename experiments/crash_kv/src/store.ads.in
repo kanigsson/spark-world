@@ -21,4 +21,11 @@ is
      Pre          => Valid,
      Post         => Valid and View = Updated (View'Old, K, V),
      Crash_Atomic => Updated (View'Old, K, V);
+   --  Publish one complete snapshot, regardless of how many keys changed.
+   procedure Commit (Target : Map)
+   with
+     Global       => (In_Out => Device.D),
+     Pre          => Valid,
+     Post         => Valid and View = Target,
+     Crash_Atomic => Target;
 end Store;

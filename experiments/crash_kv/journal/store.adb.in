@@ -10,9 +10,19 @@ is
      Crash_Preserves => View;
    procedure Checkpoint is
    begin
+      if Device.D (1) = 2 then
+         Device.Write (4, Device.D (7));
+         Device.Write (5, Device.D (8));
+         Device.Write (6, Device.D (9));
+         Device.Flush;
+         Device.Write (1, 0);
+         Device.Flush;
+      end if;
       if Device.D (1) = 1 then
          Device.Write (Device.D (2) + 3, Device.D (3));
+         Device.Flush;
          Device.Write (1, 0);
+         Device.Flush;
       end if;
    end Checkpoint;
    procedure Recover is
@@ -24,6 +34,18 @@ is
       Checkpoint;
       Device.Write (2, K);
       Device.Write (3, V);
+      Device.Flush;
       Device.Write (1, 1);
+      Device.Flush;
    end Put;
+   procedure Commit (Target : Map) is
+   begin
+      Checkpoint;
+      Device.Write (7, Target (1));
+      Device.Write (8, Target (2));
+      Device.Write (9, Target (3));
+      Device.Flush;
+      Device.Write (1, 2);
+      Device.Flush;
+   end Commit;
 end Store;

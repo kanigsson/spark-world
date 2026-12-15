@@ -27,38 +27,64 @@ follow declaration order. Inputs on the final frame can affect the property.
 
 ## Crash consistency
 
-Run `python3 examples/journal.py --replay` after building. The example
-models the [journal in crash_kv](../../experiments/crash_kv/README.md)
-and the `early_clear` mutation from its negative tests. One symbolic
-`Put` starts from an empty image, with all three keys and all eight
-values possible. A step performs one atomic durable word write or idles
-after completion. A fresh input decides whether to crash immediately
-after the write. Crashing drops the program counter and recovery retries
-the checkpoint if the journal is valid.
+The [crash_kv](../../experiments/crash_kv/README.md) experiment turns
+the Ada shadow and journal backends into AIGER circuits. The example
+and `make test` require Python 3.11 or newer with the Libadalang Python
+bindings. Set `BMC_PYTHON` in an ignored `local.mk` to use a dedicated
+interpreter. The checker itself has no Python dependency.
 
-The model checks the recovered map after crashes and checkpoint completion.
-Publication commits the requested update. Before that write, recovery must
-give the empty map. Recovery overlays a valid entry on the three home words.
+```sh
+make crash ARGS='--fault skip_checkpoint --replay'
+make crash ARGS='--backend shadow --fault early_publish --replay'
+make crash ARGS='--device reorder --fault no_log_flush --replay'
+make crash ARGS='--arbitrary --transactions --device reorder --emit obj/journal.aag'
+make test-crash
+```
 
-The example checks through seven steps. The original checkpoint copies the
-value home before clearing the journal. Swapping these writes admits a
-four-step failure.
+One frame chooses a call and an interruption within it. The next frame
+starts from its durable image after restart. Each call can be a fresh
+`Put` (including deletion), `Recover`, or, with `--transactions`, a
+`Commit` of any three values. Successful returns require a valid image
+with exactly the requested map. Crashes allow the incoming or target
+map, and recovery requires the incoming map in both cases.
 
-1. Write the journal key.
-2. Write a nonzero value.
-3. Publish the journal. The recovered map now includes the new value.
-4. Clear the valid bit and crash. The home word is still zero.
+- `--calls N` searches up to N calls from empty (default three). Since
+  the property observes the call in the current frame, the AIGER bound
+  is N minus one. Witnesses minimize calls. For the chosen final call
+  the example also checks earlier cuts with the same persistence choices.
+- `--arbitrary` checks one call from every valid disk, including stale
+  inactive data. The extractor also checks that the empty disk is valid.
+  Passing these checks gives an induction argument for any sequence of
+  calls with restart between them in this finite model. A failure may
+  start from an unreachable disk. Use `--calls` to find a reachable trace.
+- `--device sync` makes each word durable immediately. With `fifo` any
+  prefix of writes since the last flush can survive. With `reorder` any
+  subset can survive. A completed flush makes all prior writes durable.
+  An interrupted flush can leave any of the pre-completion outcomes.
+  The example allows up to four writes per group and 14 events per call.
 
-A crash after step 3 is also possible. The trace shows the actual choices.
-Replay builds the original driver and a modified copy in a temporary
-directory. It uses the driver's crash cuts, compares the six durable words
-to the faulty execution and reads the map before and after the interruption
-on both implementations. A further recovery checks whether the loss persists.
+[extract.py](examples/extract.py) follows the Store bodies, resolves
+the local helper calls and evaluates the Valid and Decode expression
+functions from the selected backend. It handles the concrete control
+flow and addresses of this experiment, positional map aggregates, simple
+bounded expressions and selected array operations. It assumes the
+crash_kv package names, word widths, layouts and meaning of `Updated`.
+It uses syntax trees without Ada name resolution. Unsupported statements on
+explored paths raise errors. The extraction, storage model and replay are
+trusted Python code outside the SPARK proof. The proof starts at the
+Boolean circuit supplied to BMC.
 
-This is a bounded, hand-written model of one operation and recovery, with
-the experiment's atomic word assumption. The Ada replay tests the link to
-the implementation on the reported path. The existing SPARK contracts in
-crash_kv cover the general case separately.
+`--replay` builds a temporary Ada driver from the same optionally mutated
+source. Trace line numbers refer to that source. For synchronous cuts the
+driver exits at the selected write. For buffered cuts the driver records
+the actual event stream and Python applies the survival choices to its
+prefix before restarting Ada. Replay checks the events, durable words,
+decoded views and contract violation. These are simulated device outcomes.
+There is no claim about an actual power cut, write tearing or I/O errors.
+
+`make test-crash` also compares the original and early-clear journal
+on the same schedule. See [the experiment results](../../experiments/crash_kv/README.md#symbolic-checks)
+for the eight mutations and proof boundaries.
 
 ## Input
 
