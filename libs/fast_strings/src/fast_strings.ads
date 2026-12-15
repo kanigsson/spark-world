@@ -26,6 +26,37 @@ is
           and then (for all J in S'Range =>
                       (if J > Reverse_Find'Result then S (J) /= Item)));
 
+   --  An empty pattern has no occurrence. Overlapping matches count.
+   function Matches (S, Pattern : String; I : Positive) return Boolean
+   is (I in S'Range
+       and then Pattern'Length > 0
+       and then Pattern'Length - 1 <= S'Last - I
+       and then S (I .. I + (Pattern'Length - 1)) = Pattern)
+   with Ghost;
+
+   function Find (S, Pattern : String) return Natural
+   with
+     Post =>
+       (if Find'Result = 0
+        then (for all I in S'Range => not Matches (S, Pattern, I))
+        else
+          Find'Result in S'Range
+          and then Matches (S, Pattern, Find'Result)
+          and then (for all I in S'First .. Find'Result - 1 =>
+                      not Matches (S, Pattern, I)));
+
+   function Reverse_Find (S, Pattern : String) return Natural
+   with
+     Post =>
+       (if Reverse_Find'Result = 0
+        then (for all I in S'Range => not Matches (S, Pattern, I))
+        else
+          Reverse_Find'Result in S'Range
+          and then Matches (S, Pattern, Reverse_Find'Result)
+          and then (for all I in S'Range =>
+                      (if I > Reverse_Find'Result
+                       then not Matches (S, Pattern, I))));
+
    --  Reference count on the first N characters
    function Prefix_Count
      (S : String; Item : Character; N : Natural) return Natural
@@ -54,6 +85,13 @@ is
 
    function Is_ASCII (S : String) return Boolean
    with Post => Is_ASCII'Result = (for all C of S => C <= ASCII.DEL);
+
+   --  Every byte is legal in context and the last sequence is complete.
+   function Valid_UTF8 (S : String) return Boolean
+   with Ghost;
+
+   function Is_UTF8 (S : String) return Boolean
+   with Post => Is_UTF8'Result = Valid_UTF8 (S);
 
    --  Change only ASCII letters. Bytes above 127 are preserved.
    procedure To_Lower_ASCII (S : in out String)

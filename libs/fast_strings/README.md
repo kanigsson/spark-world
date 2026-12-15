@@ -23,15 +23,34 @@ end;
 | Operation | Result or effect |
 | --- | --- |
 | `Find (S, Item)`, `Reverse_Find (S, Item)` | First or last matching index in the original bounds of S, or zero if absent |
+| `Find (S, Pattern)`, `Reverse_Find (S, Pattern)` | First or last starting index of a byte string, including overlapping occurrences. Zero for an empty or absent pattern |
 | `Count (S, Item)` | Number of occurrences |
 | `Replace (S, From, To)` | Replace every occurrence in place |
 | `Is_ASCII (S)` | True if every byte is in 0 .. 127, including for an empty S |
+| `Is_UTF8 (S)` | True for complete UTF-8 encodings of Unicode scalar values, including the empty string |
 | `To_Lower_ASCII (S)`, `To_Upper_ASCII (S)` | Convert ASCII letters in place, preserving all other bytes |
 
 The [specification](src/fast_strings.ads) gives the exact postconditions.
 The entire library is SPARK, including the recursive ghost model for
 counting. GNATprove checks functional correctness, absence of runtime errors
 and termination. The test and benchmark drivers are outside the proof.
+
+Search skips blocks of 256 bytes when no byte matches. Substring search
+starts with the first byte of the pattern. After a false positive it uses
+a mismatching byte, then tests the first, middle and last bytes together
+at 128 possible starts. Full slice equality decides a match. Worst-case
+time is still proportional to the product of the two lengths when the
+filters repeatedly pass.
+
+Count sums blocks of 224 bytes before widening. Even an all-match block
+fits in an 8-bit counter. The proof relates each subtotal to the same
+prefix count as the tail loop.
+
+UTF-8 validation skips the ASCII prefix. Each remaining byte is checked
+against its three predecessors, so adjacent checks can run in parallel.
+The predicate also checks for a truncated final sequence. The proof uses
+these byte rules as its model. Tests compare them with an independent
+decoder that reconstructs scalar values and checks encoding widths.
 
 ## Building and checking
 
@@ -51,7 +70,8 @@ Run these targets in `libs/fast_strings` with GNAT, GPRbuild and GNATprove.
 first with GCC vectorization disabled, then with native optimization.
 The C column uses a one-based wrapper around libc `memchr` for search and
 optimized C loops for counting and replacement. Both C builds use
-`-O3 -march=native`. No C code is linked into the library.
+`-O3 -march=native`. The library has no foreign bindings. GCC can lower Ada string
+equality to a call to `memcmp`.
 
 Each entry is the best of three batches in nanoseconds per call on a
 reused, 64-byte-aligned buffer. Search covers misses and hits at both
@@ -60,23 +80,67 @@ alternates directions to keep the match density constant. These are
 warm-buffer microbenchmarks, sensitive to the CPU, compiler and input size.
 Short searches and early hits can favor scalar code.
 
-### Future benchmark targets
+### Comparing with simdutf, StringZilla and Std.Byte_Ops
 
-The experimental Ada runtime `std` at commit `35db832` bundles StringZilla
-4.6.0 and simdutf 9.5.1. Its `Std.Byte_Ops` package uses both libraries.
-These comparisons are planned and are outside the current `make bench` run.
+With a checkout of the experimental Ada runtime `std` at `35db832` and
+a C++17 compiler that accepts its build flags, run
 
-| Operation | Comparison target |
+```sh
+make bench-std STD_PROJECT=/path/to/checkout/std/std.gpr
+```
+
+The optional target builds the runtime in `obj/runtime/` using its PROD
+Ada settings and `-O3 -march=native` for C and C++. It links the native
+SPARK library and checks both implementations against expected results
+for every timed batch. It uses the runtime's bundled StringZilla 4.6.0
+and simdutf 9.5.1. The library and ordinary targets have no dependency on
+the runtime. Set `STD_PROJECT` in an untracked `local.mk` to reuse a checkout.
+
+| Rows | Library column |
 | --- | --- |
-| `Find` | simdutf `simdutf_find` |
-| `Reverse_Find` | StringZilla `sz_rfind_byte` |
-| `Count` | `Std.Byte_Ops.Count`, combining `simdutf_find` and `std_count_byte` |
-| `Is_ASCII` | simdutf `simdutf_validate_ascii` |
-| Future substring search | StringZilla `sz_find` and `sz_rfind` |
-| Future UTF-8 validation | simdutf `simdutf_validate_utf8` |
+| FIND | simdutf `simdutf_find` |
+| RFIND | StringZilla `sz_rfind_byte` |
+| COUNT | `Std.Byte_Ops.Count` on a borrowed buffer prepared before timing |
+| ASCII | simdutf `simdutf_validate_ascii` |
+| SUB, RSUB | StringZilla `sz_find`, `sz_rfind` |
+| UTF8 | simdutf `simdutf_validate_utf8` |
 
-For `Count`, measure both sparse and dense matches. The runtime's
-`std/src/byte_ops/std-byte_ops.adb` uses repeated searches until it sees
-two consecutive gaps of at most 256 bytes. It then counts up to 2,048
-bytes in one batch. The helper in `std/src/byte_ops/std_count_byte.c`
-accumulates matches in 16 byte-sized counters before widening the sum.
+FIRST and LAST refer to positions in the buffer in both directions.
+Count covers no matches, one every 1,024 bytes, one every eight and all
+matches, starting at byte one. This exercises both repeated searches
+and the runtime's dense `std_count_byte` path. After two consecutive
+gaps of at most 256 bytes the runtime counts up to 2,048 bytes at a time.
+
+Substring cases search for `xyz123` in an all-`a` buffer with or without a
+single inserted match, `aaaaax` in the same fill (PREFIX), and `there ` in
+repeated `the three trees ` (TEXT). MIXED uses six ASCII bytes followed by
+a two-byte é. BAD cases use byte FF.
+
+### Results on a Ryzen 9 3950X
+
+These are median times in microseconds per 1 MiB call across five runs
+of the native comparison on Linux with GCC 16.2.1. The library column
+uses the operation mapping above. Smaller times are better.
+
+| Input | SPARK | Library |
+| --- | ---: | ---: |
+| Forward byte miss | 11.18 | 14.97 |
+| Reverse byte miss | 11.00 | 13.74 |
+| Count, no matches | 14.28 | 14.88 |
+| Count, one per 1,024 | 14.24 | 36.18 |
+| Count, one per eight | 14.34 | 23.55 |
+| Count, all matches | 14.39 | 19.72 |
+| ASCII, valid | 11.22 | 10.97 |
+| Forward substring miss | 11.10 | 37.03 |
+| Reverse substring miss | 11.36 | 41.38 |
+| Forward substring, TEXT | 47.42 | 76.23 |
+| Reverse substring, TEXT | 41.10 | 41.48 |
+| UTF-8, ASCII only | 11.28 | 11.13 |
+| UTF-8, MIXED | 147.76 | 54.02 |
+
+Forward TEXT varied from 36.87 to 103.00 µs for StringZilla and from
+46.87 to 52.22 µs for SPARK. At 4 KiB StringZilla won that case, 176 ns
+to 220 ns. simdutf also had a clear lead on mixed UTF-8 and short ASCII
+buffers. The results depend on vectorization. With vectorization disabled
+a 1 MiB byte miss took 594 µs, up from 248 µs in the original loop.
+With the default portable `-O3` build it fell from 248 µs to 18 µs.

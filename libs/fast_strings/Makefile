@@ -26,3 +26,14 @@ bench:
 	$(GPRBUILD) -p -P benchmark.gpr -j$(JOBS) -XMODE=native
 	./obj/bench-scalar/string_bench
 	./obj/bench-native/string_bench
+
+# The optional runtime is a benchmark dependency only. Keep its native
+# objects out of the external checkout (STD_OBJECT_ROOT needs a trailing /).
+STD_PROJECT ?= std.gpr
+.PHONY: bench-std
+bench-std:
+	$(GPRBUILD) -p -P benchmark.gpr -j$(JOBS) -XMODE=native library_bench.adb \
+	  --implicit-with=$(STD_PROJECT) -XSTD_BUILD_MODE=PROD \
+	  -XSTD_OBJECT_ROOT=$(CURDIR)/obj/runtime/ \
+	  -cargs:C -O3 -march=native -cargs:C++ -O3 -march=native
+	./obj/bench-native/library_bench
