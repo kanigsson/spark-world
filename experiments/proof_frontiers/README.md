@@ -74,3 +74,21 @@ An unsupported installation, tool or coverage error, failed native test,
 flow failure or open level-2 check in simple or block fails the command.
 Budget exhaustion and open checks in omit remain visible measurements.
 A future prover may legitimately prove omit.
+
+## Block width study
+
+`make widths` runs the [first vectorization experiment](WIDTHS.md).
+It compares simple, block128 and block. Only the block width and its comment
+change between the two blocked bodies. This target also needs GNU objdump.
+It keeps the original benchmark's Measure procedure and restricts the
+driver to counting, adding sizes around both block boundaries. Tests run
+with GCC vectorization enabled and disabled. Look in each variant's
+`tests-native.log` for GCC's vectorization report and `count-*.asm` for
+the corresponding machine code.
+
+The generated Markdown groups proof settings by the variants that passed
+every repetition. For each input size the native frontier minimizes median
+time and number of loop invariants in the isolated body. Here the two
+blocked variants share the same helper contract and loop variant, so
+counting those as well would give the same ordering. Ties are retained.
+This comparison uses the observed medians without a noise threshold.

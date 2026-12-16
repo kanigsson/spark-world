@@ -79,6 +79,12 @@ each replay, follow these checks.
 
 ### 2. Study vectorization and proof
 
+The [first block width experiment](../experiments/proof_frontiers/WIDTHS.md)
+compares a simple counter with 128-byte and 224-byte blocks. Both block
+widths required the same proof guidance. The faster choice depended on
+input size. The next question is how that result changes with alignment,
+match density and tail handling.
+
 Use [Fast_Strings](../libs/fast_strings/README.md) to compare counting, byte
 and substring search, and ASCII operations. Vary one choice at a time where
 possible, including accumulator width, block size, early exits, conditional

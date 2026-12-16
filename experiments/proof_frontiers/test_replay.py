@@ -4,14 +4,15 @@ from pathlib import Path
 import tempfile
 import unittest
 
-from count import BOUND, VARIANTS, function, hashes, sources, write_inputs
+from count import BOUND, VARIANTS, WIDTHS, function, hashes, sources, write_inputs
 from proof import inspect_report
+from replay import frontier
 
 
 class CountTest(unittest.TestCase):
     def test_same_body_in_proof_and_binary(self):
         spec = sources("block", True)["src/fast_strings.ads"]
-        for variant in VARIANTS:
+        for variant in set(VARIANTS + WIDTHS):
             isolated = sources(variant, True)
             library = sources(variant, False)
             self.assertEqual(isolated["src/fast_strings.ads"], spec)
@@ -23,6 +24,19 @@ class CountTest(unittest.TestCase):
         self.assertEqual(
             body.replace(BOUND, ""), sources("omit", True)["src/fast_strings.adb"]
         )
+
+    def test_width_only(self):
+        def code(name):
+            return [
+                line
+                for line in sources(name, True)["src/fast_strings.adb"].splitlines()
+                if not line.strip().startswith("--")
+            ]
+
+        self.assertEqual(
+            code("block128"), [line.replace("224;", "128;") for line in code("block")]
+        )
+        self.assertIn("      Width : constant := 128;", code("block128"))
 
     def test_changed_inputs(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -68,3 +82,12 @@ class CountTest(unittest.TestCase):
         data["pragma_assume"] = [1]
         with self.assertRaisesRegex(ValueError, "assumed"):
             inspect_report(data, "omit")
+
+    def test_frontier(self):
+        costs = {"simple": 1, "a": 5, "b": 5}
+        self.assertEqual(
+            frontier({"simple": 3, "a": 2, "b": 1}, costs), ["simple", "b"]
+        )
+        self.assertEqual(frontier({"simple": 1, "a": 1, "b": 2}, costs), ["simple"])
+        self.assertEqual(frontier({"a": 1, "b": 1}, costs), ["a", "b"])
+        self.assertEqual(frontier({}, costs), [])

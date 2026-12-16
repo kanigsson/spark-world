@@ -8,6 +8,7 @@ ROOT = Path(__file__).resolve().parents[2]
 BASE = "dcbe2de1419cc264062e83f1ae6ecbea951b13b2"
 OLD = "0d8e5a7acd3f0905e488e2389e21b42d661055c5"
 VARIANTS = ("simple", "block", "omit")
+WIDTHS = ("simple", "block128", "block")
 BOUND = "            pragma Loop_Invariant (Natural (Part) <= J);"
 
 
@@ -35,6 +36,10 @@ def sources(variant, isolated):
         code = function(snapshot("src/fast_strings.adb", OLD))
     elif variant == "block":
         code = original
+    elif variant == "block128":
+        code = original.replace("Seven 32-byte", "Four 32-byte").replace(
+            "Width : constant := 224;", "Width : constant := 128;"
+        )
     elif variant == "omit":
         if original.count(BOUND) != 1:
             raise ValueError("expected one subtotal bound")

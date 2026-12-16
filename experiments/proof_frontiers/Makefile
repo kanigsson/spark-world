@@ -7,12 +7,12 @@ REPS ?= 2
 WORKERS ?= 3
 export GPRBUILD
 
-.PHONY: build test bench prove flow replay check
-test replay: check
+.PHONY: build test bench prove flow replay widths check
+test replay widths: check
 check:
 	python3 -m unittest -v test_replay
 
 build test bench:
 	python3 replay.py $@
-prove flow replay:
+prove flow replay widths:
 	python3 replay.py $@ --reps $(REPS) --workers $(WORKERS) $(PROVERS)
