@@ -139,6 +139,60 @@ Extend the study to [edit distance](../experiments/sequence_diff/README.md),
 implementations currently prove different properties, establish a common
 guarantee before comparing them.
 
+### 5. Discover proof-sensitive source transformations
+
+**Which equivalent Ada formulations make a proof easier without slowing
+down the program?** Start by reproducing the [decimal digit count](../experiments/proof_frontiers/CASES.md#a-proof-sensitive-division).
+At 5,000 Z3 steps, all four installations proved the loop invariant with
+`Q / 10 / 10` and left preservation open with `Q / 100`. GCC produced
+identical machine code for both versions on the test machine.
+
+Vary the factors and integer types in division and multiplication. Then
+compare named constants with inline expressions, conditional expressions
+with branches, expression functions with ordinary functions, and slid
+slices with explicit index translation. Try equivalent formulations of
+quantifiers and loop invariants as well.
+
+For each pair, state the preconditions for equivalence and check both
+results and run-time safety, including intermediate overflow. Record
+proof outcomes, proof cost, generated code and execution time under the
+same budgets and workloads. Publish a replayable example and any
+counterexample that limits the rule. Take promising rewrites to the
+[Lean formalization](#a-connection-to-lean) for a general theorem.
+
+### 6. Minimize proof guidance across the corpus
+
+**How much guidance can we remove while preserving the original
+guarantees?** Extend the [Count search](../experiments/proof_frontiers/SEARCH.md)
+to all of [Fast_Strings](../libs/fast_strings/README.md), then
+[Ore](../libs/ore/README.md) and [sequence_diff](../experiments/sequence_diff/README.md).
+
+Generate variants in scratch directories. Remove assertions, loop
+invariants and lemma calls individually and in groups. Freeze executable
+code, public contracts, ghost models and trusted assumptions. Check proof
+coverage independently, including nested helpers and generic instances.
+Rerun the full tests and proofs on each proposed reduction.
+
+Publish a table by project, release and budget showing the original and
+smallest successful annotation sets found, proof cost and repeatability.
+Replay each reduction across releases to distinguish guidance already
+removable on FSF 16.1 from guidance that becomes removable on later
+builds. Reserve claims of minimality for exhaustively searched sets.
+
+### 7. Track verification progress across releases
+
+**How does the performance and proof frontier move as SPARK evolves?**
+Periodically replay a versioned, frozen corpus against new GNATprove
+builds. Keep changes to the corpus and benchmark environment visible so
+readers can tell which runs are comparable.
+
+Generate a static dashboard with a short weekly summary of newly proved
+cases, regressions, obsolete workarounds, frontier changes and new proof
+patterns. Link each finding to the source pair, tool identities, budget,
+measurements and replay command. Show timeouts, inconsistent repetitions
+and unsupported configurations separately. Aim for a ten-minute weekly
+review with enough evidence to reproduce any surprising result.
+
 ## A connection to Lean
 
 Keep Ada semantics and rewrite theorems with the Lean formalization.
