@@ -1,5 +1,6 @@
 # Proof frontiers
 
+- [Regroup division and multiplication](ARITHMETIC.md) with `make arithmetic`.
 - [Search block widths and removable invariants](SEARCH.md) with `make search`.
 - [Compare two implementations of three more operations](CASES.md) with
   `make cases`. Each pair shares one specification.
@@ -22,6 +23,9 @@ The third body tests the proof harness. It is excluded from timing because
 it changes only a proof annotation.
 
 ## Replay
+
+For incremental release comparisons use the [shared runner](../../tools/research/README.md).
+The commands below run fresh proofs.
 
 Use a full Git clone on Linux, Python 3.11+, GNAT with C support, GPRbuild
 and a GNATprove distribution with its bundled runtime and solvers. Run from

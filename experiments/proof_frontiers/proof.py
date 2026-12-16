@@ -6,7 +6,8 @@ import sys
 from count import ROOT, hashes, removed, sources, write_inputs
 
 sys.path.insert(0, str(ROOT / "tools"))
-from research.gnat import checked_unit, run_proof, unproved
+from research import history
+from research.gnat import checked_unit, unproved
 
 PROFILES = {
     "level2": ["--level=2"],
@@ -67,8 +68,7 @@ def trial(directory, tool, variant, profile, rep):
     write_inputs(directory, files)
     flow = profile == "flow"
     flags = ["--mode=flow"] if flow else PROFILES[profile]
-    command = [
-        tool,
+    switches = [
         "-P",
         "fast_strings.gpr",
         "-j2",
@@ -77,9 +77,8 @@ def trial(directory, tool, variant, profile, rep):
         "--output-header",
         *flags,
     ]
-    result = run_proof(directory, command)
-    result.update(variant=variant, profile=profile, rep=rep)
-    try:
+
+    def validate(result):
         result["sources"] = hashes(directory, files)
         report = directory / "obj/normal/gnatprove/fast_strings.spark"
         data = json.loads(report.read_text())
@@ -98,8 +97,9 @@ def trial(directory, tool, variant, profile, rep):
                 else "unproved"
             )
         )
-    except (OSError, ValueError, KeyError, TypeError) as exc:
-        result.update(status="error", detail=str(exc))
+
+    result = history.measure(directory, tool, switches, rep, validate)
+    result.update(variant=variant, profile=profile, rep=rep)
     (directory / "result.json").write_text(json.dumps(result, indent=2))
     print(directory.name, result["status"], result.get("detail", ""), flush=True)
     return result

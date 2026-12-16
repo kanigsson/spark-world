@@ -139,6 +139,24 @@ Extend the study to [edit distance](../experiments/sequence_diff/README.md),
 implementations currently prove different properties, establish a common
 guarantee before comparing them.
 
+### Before Stage 5. Make release comparisons incremental
+
+Bring the storage and replay work from Stage 7 forward. Use a [single
+runner](../tools/research/README.md) for the existing experiments and
+new studies. Keep a local history outside Git, including the raw proof
+reports and the inputs needed to interpret them.
+
+Adding a release should run only the missing proof trials. Match the
+actual sources, project files, proof switches, toolchain, host and
+repetition. Recheck coverage before accepting historical evidence. Keep
+timeouts, tool failures and incomplete analyses out of the reusable set.
+Remeasure native performance in one session across the compared releases.
+
+The [first replay test](../tools/research/README.md#checking-reuse) added
+FSF 16.2 to a run of FSF 16.1. It reused the two earlier proofs and ran
+two new ones. Changing the budget reran all four. Use `--fresh` to audit
+the history with a cold run.
+
 ### 5. Discover proof-sensitive source transformations
 
 **Which equivalent Ada formulations make a proof easier without slowing
@@ -147,8 +165,13 @@ At 5,000 Z3 steps, all four installations proved the loop invariant with
 `Q / 10 / 10` and left preservation open with `Q / 100`. GCC produced
 identical machine code for both versions on the test machine.
 
-Vary the factors and integer types in division and multiplication. Then
-compare named constants with inline expressions, conditional expressions
+The [first arithmetic study](../experiments/proof_frontiers/ARITHMETIC.md)
+compares division and multiplication in bases 2, 10 and 16 on unsigned
+32-bit and 64-bit words. Only decimal division showed a difference in
+proof success. Run `make -C tools/research OPTIONS="--only arithmetic"`
+to repeat it with the current installations.
+
+Next compare named constants with inline expressions, conditional expressions
 with branches, expression functions with ordinary functions, and slid
 slices with explicit index translation. Try equivalent formulations of
 quantifiers and loop invariants as well.
@@ -182,7 +205,8 @@ builds. Reserve claims of minimality for exhaustively searched sets.
 ### 7. Track verification progress across releases
 
 **How does the performance and proof frontier move as SPARK evolves?**
-Periodically replay a versioned, frozen corpus against new GNATprove
+Build on the incremental runner introduced before Stage 5. Detect new
+releases and periodically replay a versioned, frozen corpus against GNATprove
 builds. Keep changes to the corpus and benchmark environment visible so
 readers can tell which runs are comparable.
 

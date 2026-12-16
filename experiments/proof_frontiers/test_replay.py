@@ -175,3 +175,38 @@ class SearchTest(unittest.TestCase):
                 {"entities": {"1": {"name": "Kernels"}}, "spark": {"1": "all"}},
                 "baseline",
             )
+
+
+class ArithmeticTest(unittest.TestCase):
+    def test_common_spec_and_single_edit(self):
+        import arithmetic
+
+        variants = dict(arithmetic.generate())
+        self.assertEqual(len(variants), 18)
+        for bits, radix in arithmetic.CONFIGS:
+            prefix = f"u{bits}-r{radix}-"
+            base = variants[prefix + "reference"]
+            for name, (_, before, after) in arithmetic.CHANGES.items():
+                files = variants[prefix + name]
+                self.assertEqual(
+                    base["arithmetic/steps.ads"], files["arithmetic/steps.ads"]
+                )
+                self.assertEqual(
+                    base["arithmetic/steps.adb"].replace(before, after),
+                    files["arithmetic/steps.adb"],
+                )
+
+    def test_only_the_edited_operation_may_be_open(self):
+        from arithmetic import classify
+
+        failure = dict(
+            entity="Steps.Places", rule="VC_LOOP_INVARIANT_PRESERV", reason="steps"
+        )
+        self.assertEqual(classify("divide", [failure]), "open")
+        for form in ("reference", "multiply"):
+            self.assertEqual(classify(form, [failure]), "unexpected")
+        self.assertEqual(
+            classify("divide", [dict(failure, rule="VC_RANGE_CHECK")]), "unexpected"
+        )
+        self.assertEqual(classify("divide", [dict(failure, reason="time")]), "timeout")
+        self.assertEqual(classify("divide", []), "pass")

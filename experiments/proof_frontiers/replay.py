@@ -1,4 +1,4 @@
-"""Replay the Count comparison in a fresh directory outside the checkout."""
+"""Replay a proof frontier study in a fresh directory outside the checkout."""
 
 import argparse
 from concurrent.futures import ThreadPoolExecutor
@@ -9,7 +9,6 @@ from pathlib import Path
 import platform
 import statistics
 import subprocess
-import tempfile
 import sys
 
 from count import (
@@ -30,7 +29,7 @@ from proof import PROFILES, trial
 from search import frontier, report
 
 sys.path.insert(0, str(ROOT / "tools"))
-from research import gnat
+from research import gnat, history
 
 
 def benchmark_driver(sizes):
@@ -172,9 +171,7 @@ def native(out, action, variants):
 
 
 def proofs(out, args, result):
-    tools = result["tools"] = {
-        str(i): gnat.identify(tool) for i, tool in enumerate(args.provers, 1)
-    }
+    tools = result["tools"] = history.tools(args.provers)
     results = result["runs"] = []
     profiles = {"flow": ["flow"], "search": ["5000", "7000"]}.get(
         args.action, list(PROFILES)
@@ -188,7 +185,7 @@ def proofs(out, args, result):
             # The simple loop is a small end-to-end installation check.
             smoke = trial(
                 out / f"smoke-{key}",
-                tool["exe"],
+                tool,
                 "simple",
                 "flow" if args.action == "flow" else "7000",
                 0,
@@ -205,9 +202,7 @@ def proofs(out, args, result):
                         jobs.append(
                             (
                                 key,
-                                pool.submit(
-                                    trial, path, tool["exe"], variant, profile, rep
-                                ),
+                                pool.submit(trial, path, tool, variant, profile, rep),
                             )
                         )
         for key, job in jobs:
@@ -373,6 +368,7 @@ def main():
             "widths",
             "search",
             "cases",
+            "arithmetic",
         ],
     )
     parser.add_argument("--workers", type=int, default=3)
@@ -382,8 +378,8 @@ def main():
     if args.reps < 1 or args.workers < 1:
         parser.error("reps and workers must be positive")
     args.provers = args.provers or ["gnatprove"]
-    out = Path(
-        tempfile.mkdtemp(prefix="kernels-" if args.action == "cases" else "count-")
+    out = history.output(
+        {"cases": "kernels-", "arithmetic": "arithmetic-"}.get(args.action, "count-")
     )
     print("Results in", out, flush=True)
     result = dict(
@@ -391,25 +387,36 @@ def main():
         revision=git("rev-parse", "HEAD").strip(),
         runner={
             p.name: gnat.digest(p)
-            for p in [*Path(__file__).parent.glob("*.py"), Path(gnat.__file__)]
+            for p in [
+                *Path(__file__).parent.glob("*.py"),
+                Path(gnat.__file__),
+                Path(history.__file__),
+            ]
         },
         host=platform.uname()._asdict(),
         options=vars(args),
-        cache="fresh directories, GNATPROVE_CACHE unset",
+        cache=history.policy(),
     )
     (out / "lscpu").write_bytes(subprocess.check_output(["lscpu"]))
-    if args.action == "cases":
-        import cases
+    if args.action in ("cases", "arithmetic"):
+        if args.action == "cases":
+            import cases as study
 
-        cases.replay(out, args, result)
+            allowed = ("pass",)
+        else:
+            import arithmetic as study
+
+            allowed = ("pass", "open")
+
+        study.replay(out, args, result)
         failed = any("unsupported" in t for t in result["tools"].values()) or any(
-            r["status"] != "pass" for r in result["runs"]
+            r["status"] not in allowed for r in result["runs"]
         )
     else:
         failed = replay_count(out, args, result)
     (out / "results.json").write_text(json.dumps(result, indent=2))
-    if args.action == "cases":
-        table = cases.report(result)
+    if args.action in ("cases", "arithmetic"):
+        table = study.report(result)
     elif args.action == "search":
         table = report(result, out)
     else:

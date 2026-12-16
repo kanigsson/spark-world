@@ -1,0 +1,10 @@
+with "arithmetic.gpr";
+with "../../tools/testing/testing.gpr";
+project Arith_Tests is
+   for Source_Dirs use ("tests_arithmetic");
+   for Object_Dir use "obj/driver";
+   for Main use ("check_steps.adb");
+   package Compiler is
+      for Default_Switches ("Ada") use ("-gnat2022", "-O3", "-march=native");
+   end Compiler;
+end Arith_Tests;

@@ -12,6 +12,10 @@ The two versions share the same public contracts, ghost models and algorithm.
 | [When should I split a bit operation?](#split-shifts-and-masks-selectively) | Extract a field | Round down |
 | [How do I connect a loop to recursion?](#track-the-model-of-the-processed-prefix) | Resume a count | Find a maximum |
 
+Run `make replay` for a cold comparison. To reuse earlier proofs when
+adding a release, run `make -C tools/research OPTIONS="--only patterns"`
+from the repository root with the [shared runner](../../tools/research/README.md).
+
 ## Results
 
 All ten guided examples proved on each installation. The table counts the

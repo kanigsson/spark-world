@@ -10,7 +10,6 @@ import platform
 import shutil
 import subprocess
 import sys
-import tempfile
 
 from alternatives import alternative
 
@@ -18,7 +17,7 @@ BUILD = os.environ.get("GPRBUILD", "gprbuild")
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parents[1]
 sys.path.insert(0, str(ROOT / "tools"))
-from research import gnat
+from research import gnat, history
 
 POST = "VC_POSTCONDITION"
 PRESERVE = "VC_LOOP_INVARIANT_PRESERV"
@@ -81,36 +80,32 @@ def classify(failures, guided, code):
     return "open"
 
 
-def trial(folder, tool, source, steps, guided):
+def trial(folder, tool, source, steps, guided, rep):
     folder.mkdir()
     shutil.copytree(source / "src", folder / "src")
     shutil.copy(source / "patterns.gpr", folder)
-    result = gnat.run_proof(
-        folder,
-        [
-            tool,
-            "-P",
-            "patterns.gpr",
-            "-j4",
-            f"-XFIELD_STEPS={steps}",
-            "--checks-as-errors=on",
-            "--report=statistics",
-            "--output-header",
-            "--counterexamples=off",
-            "--timeout=10",
-        ],
-    )
-    result.update(checks=0, failures=[])
-    try:
+    flags = [
+        "-P",
+        "patterns.gpr",
+        "-j4",
+        f"-XFIELD_STEPS={steps}",
+        "--checks-as-errors=on",
+        "--report=statistics",
+        "--output-header",
+        "--counterexamples=off",
+        "--timeout=10",
+    ]
+
+    def validate(result):
+        result.update(checks=0, failures=[])
         for unit in sorted(UNITS):
             report = folder / "obj/core/gnatprove" / (unit.lower() + ".spark")
             count, errors = inspect_unit(unit, json.loads(report.read_text()), guided)
             result["checks"] += count
             result["failures"].extend(errors)
         result["status"] = classify(result["failures"], guided, result["exit"])
-    except (OSError, ValueError, KeyError) as e:
-        result.update(status="error", error=str(e))
-    return result
+
+    return history.measure(folder, tool, flags, rep, validate)
 
 
 def prepare(out):
@@ -194,23 +189,24 @@ def main():
     args = parser.parse_args()
     if min(args.workers, args.reps, args.field_steps) < 1:
         parser.error("positive workers, repetitions and field steps required")
-    out = Path(tempfile.mkdtemp(prefix="patterns-"))
+    out = history.output("patterns-")
     print("Results in", out, flush=True)
-    tools = {str(i): gnat.identify(exe) for i, exe in enumerate(args.provers, 1)}
+    tools = history.tools(args.provers)
     result = dict(
         start=datetime.now(timezone.utc).isoformat(),
         revision=subprocess.check_output(
             ["git", "rev-parse", "HEAD"], cwd=ROOT, text=True
         ).strip(),
         runner={
-            p.name: gnat.digest(p) for p in [*HERE.glob("*.py"), Path(gnat.__file__)]
+            p.name: gnat.digest(p)
+            for p in [*HERE.glob("*.py"), Path(gnat.__file__), Path(history.__file__)]
         },
         tools=tools,
         host=platform.uname()._asdict(),
         compiler=subprocess.check_output(["gcc", "--version"], text=True),
         builder=subprocess.check_output([BUILD, "--version"], text=True),
         options=vars(args),
-        cache="fresh directories, GNATPROVE_CACHE unset",
+        cache=history.policy(),
         inputs=prepare(out),
         runs=[],
     )
@@ -227,10 +223,11 @@ def main():
                     job = pool.submit(
                         trial,
                         folder,
-                        tool["exe"],
+                        tool,
                         source,
                         args.field_steps,
                         variant == "guided",
+                        rep,
                     )
                     jobs.append((key, rep, variant, job))
         for key, rep, variant, job in jobs:

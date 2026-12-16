@@ -16,3 +16,7 @@ the generated code. A failed or incomplete run cannot enter a frontier.
 specification from the working tree. Check the assertion and invariant
 counts in `cases.py` after editing. Run `make format-check` with both
 `BODY=baseline` and `BODY=alternative`.
+
+`make arithmetic` generates the pairs from `arithmetic/steps.ad?`. Keep
+the model and proof guidance identical within a pair. Only the edited
+operation may leave an expected functional check open at the step limit.

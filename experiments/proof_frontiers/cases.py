@@ -12,7 +12,7 @@ from count import ROOT, hashes, write_inputs
 from search import frontier, outcome
 
 sys.path.insert(0, str(ROOT / "tools"))
-from research import gnat
+from research import gnat, history
 
 HERE = Path(__file__).resolve().parent
 BODIES = ("baseline", "alternative")
@@ -50,25 +50,22 @@ def inspect(data, body):
     return len(checks), gnat.unproved(names, checks)
 
 
-def prove(folder, exe, files, body):
+def prove(folder, tool, files, body, rep):
     write_inputs(folder, files)
-    run = gnat.run_proof(
-        folder,
-        [
-            exe,
-            "-Pcases.gpr",
-            "-XBODY=" + body,
-            "-j3",
-            "--prover=z3",
-            "--steps=5000",
-            "--timeout=10",
-            "--counterexamples=off",
-            "--report=statistics",
-            "--output-header",
-            "--checks-as-errors=on",
-        ],
-    )
-    try:
+    flags = [
+        "-Pcases.gpr",
+        "-XBODY=" + body,
+        "-j3",
+        "--prover=z3",
+        "--steps=5000",
+        "--timeout=10",
+        "--counterexamples=off",
+        "--report=statistics",
+        "--output-header",
+        "--checks-as-errors=on",
+    ]
+
+    def validate(run):
         run["sources"] = hashes(folder, files)
         path = folder / "obj" / body / "gnatprove/kernels.spark"
         count, failures = inspect(json.loads(path.read_text()), body)
@@ -78,8 +75,8 @@ def prove(folder, exe, files, body):
         if any(f["reason"] == "time" for f in failures):
             status = "timeout"
         run.update(status=status, checks=count, failures=failures)
-    except (KeyError, OSError, TypeError, ValueError) as e:
-        run.update(status="error", detail=str(e))
+
+    run = history.measure(folder, tool, flags, rep, validate)
     print(folder.name, run["status"], run.get("detail", ""), flush=True)
     return run
 
@@ -138,7 +135,7 @@ def replay(out, args, result):
         variants=BODIES,
         guidance=GUIDANCE,
         native=measure(out, files),
-        tools={str(i): gnat.identify(t) for i, t in enumerate(args.provers, 1)},
+        tools=history.tools(args.provers),
         runs=[],
     )
     with ThreadPoolExecutor(args.workers) as pool:
@@ -148,7 +145,7 @@ def replay(out, args, result):
                 continue
             for rep in range(1, args.reps + 1):
                 for b in BODIES:
-                    f = pool.submit(prove, out / f"{key}-{b}-{rep}", t["exe"], files, b)
+                    f = pool.submit(prove, out / f"{key}-{b}-{rep}", t, files, b, rep)
                     jobs.append((key, b, rep, f))
         for key, b, rep, f in jobs:
             result["runs"].append(dict(tool=key, variant=b, rep=rep, **f.result()))

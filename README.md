@@ -18,6 +18,10 @@ search in [Fast_Strings](libs/fast_strings/README.md). It describes how to
 compare implementations, measure proof costs and turn findings into executable
 examples. Each project documents its own verification scope and limitations.
 
+Run `make -C tools/research` to replay the studies. The [research
+runner](tools/research/README.md) keeps local proof results so you can add a
+GNATprove release and compare it with earlier builds.
+
 ## Tools
 
 - [spark-bmc](apps/spark_bmc/README.md) checks Boolean circuits for shortest counterexamples and replays crash-consistency failures.
