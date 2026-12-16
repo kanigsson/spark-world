@@ -19,6 +19,7 @@ SUITES = {
     "cases": ("proof_frontiers", "cases"),
     "patterns": ("proof_patterns",),
     "arithmetic": ("proof_frontiers", "arithmetic"),
+    "forms": ("proof_frontiers", "forms"),
 }
 
 
@@ -130,16 +131,21 @@ def main():
         "",
         "Proof trials excluding smoke tests",
         "",
-        "| Study | New | Reused | Missing | Run |",
-        "|---|---:|---:|---:|---|",
+        "| Study | New | Reused | Missing | Run | GNATprove time |",
+        "|---|---:|---:|---:|---|---|",
     ]
     for name in suites:
         e = run(args, root, name)
         entries.append(e)
         status = "check log" if e["exit"] else "complete"
         target = "run.log" if e["exit"] else "results.md"
+        timing = (
+            f"[Wall and CPU]({name}/timings.md)"
+            if (root / name / "timings.md").exists()
+            else "—"
+        )
         lines.append(
-            f"| [{name}]({name}/{target}) | {e['new']} | {e['reused']} | {e['missing']} | {status} |"
+            f"| [{name}]({name}/{target}) | {e['new']} | {e['reused']} | {e['missing']} | {status} | {timing} |"
         )
         (root / "index.md").write_text("\n".join(lines) + "\n")
         (root / "index.json").write_text(json.dumps(entries, indent=2))

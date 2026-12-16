@@ -21,6 +21,8 @@ examples. Each project documents its own verification scope and limitations.
 Run `make -C tools/research` to replay the studies. The [research
 runner](tools/research/README.md) keeps local proof results so you can add a
 GNATprove release and compare it with earlier builds.
+Use `make -C tools/research time OPTIONS="--only forms"` to measure
+[wall time and CPU time](experiments/proof_frontiers/FORMS.md) across releases.
 
 ## Tools
 

@@ -14,3 +14,9 @@ check:
 
 run: check
 	python3 run.py --workers $(WORKERS) --reps $(REPS) $(OPTIONS) $(PROVERS)
+
+# A timing comparison needs fresh processes and no concurrent trials.
+.PHONY: time
+time: REPS = 3
+time: check
+	python3 run.py --workers 1 --reps $(REPS) --fresh $(OPTIONS) $(PROVERS)

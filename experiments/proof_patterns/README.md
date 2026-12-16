@@ -114,6 +114,30 @@ sample leaves the **postcondition** open in both cases. The equality
 summarizes the entire processed prefix. See
 [BWT.FM_Index.Rank](../../experiments/BWT/src/bwt-fm_index.adb#L99).
 
+## Time to prove the guided examples
+
+On the ten guided examples, Pro 28.0w took **25% less wall time** than
+FSF 16.1 and **46% more CPU time**. The [first-match study](../proof_frontiers/FORMS.md#end-to-end-verification-time)
+also found lower elapsed time with higher CPU consumption, though the
+CPU difference was much smaller on that workload.
+
+| GNATprove | Wall seconds, median (range) | CPU seconds, median (range) |
+| --- | ---: | ---: |
+| FSF 15.0 | 4.598 (4.588–4.627) | 11.507 (11.344–11.570) |
+| FSF 16.1.0 | 4.634 (4.553–4.715) | 12.040 (11.926–12.043) |
+| FSF 16.2.0 | 4.780 (4.568–4.823) | 11.931 (11.885–12.030) |
+| Pro 27.1rc (20261210) | 3.325 (3.270–3.382) | 18.005 (17.857–18.058) |
+| Pro 28.0w (20261215) | 3.464 (3.251–3.489) | 17.613 (17.557–17.677) |
+
+Run `make -C tools/research time OPTIONS="--only patterns"` from the
+repository root. Each sample covers one fresh GNATprove command on all
+five packages at the default budgets, with four jobs. We ran three rounds
+on an AMD Ryzen 9 3950X, reversing installation order in the second.
+The alternative proofs have open checks and their times appear separately
+in `timings.md`. These results compare whole distributions. They cannot
+tell us how much of the difference comes from solver scheduling or from
+work before the solvers run.
+
 ## Replay
 
 Use Linux, Python 3.11+, GNAT with Ada 2022 support, GPRbuild and complete

@@ -1,0 +1,10 @@
+with "forms.gpr";
+with "../../tools/testing/testing.gpr";
+project Form_Tests is
+   for Source_Dirs use ("tests_forms");
+   for Object_Dir use "obj/driver";
+   for Main use ("check_windows.adb");
+   package Compiler is
+      for Default_Switches ("Ada") use ("-gnat2022", "-O3", "-march=native");
+   end Compiler;
+end Form_Tests;

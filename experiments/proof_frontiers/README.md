@@ -1,5 +1,6 @@
 # Proof frontiers
 
+- [Compare six first-match rewrites](FORMS.md) with `make forms`.
 - [Regroup division and multiplication](ARITHMETIC.md) with `make arithmetic`.
 - [Search block widths and removable invariants](SEARCH.md) with `make search`.
 - [Compare two implementations of three more operations](CASES.md) with
@@ -25,6 +26,8 @@ it changes only a proof annotation.
 ## Replay
 
 For incremental release comparisons use the [shared runner](../../tools/research/README.md).
+For end-to-end timing, run `make -C tools/research time OPTIONS="--only forms"`
+from the repository root. Each suite reports wall time and CPU time.
 The commands below run fresh proofs.
 
 Use a full Git clone on Linux, Python 3.11+, GNAT with C support, GPRbuild

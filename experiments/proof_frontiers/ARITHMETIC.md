@@ -62,6 +62,6 @@ using `Pairs - 1` iterations for scaling. Five passes alternate build order.
 
 Run `make -C experiments/proof_frontiers arithmetic` for cold proofs or
 `make -C tools/research OPTIONS="--only arithmetic"` to [add a release](../../tools/research/README.md#adding-a-release).
-The generated table pairs the proof outcomes, median package proof CPU
-seconds and median nanoseconds per call for each distribution. The run
+The generated table pairs the proof outcomes, median package proof wall
+and CPU seconds and median nanoseconds per call for each distribution. The run
 directory retains the samples, disassembly and individual GNATprove reports.

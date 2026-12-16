@@ -210,3 +210,54 @@ class ArithmeticTest(unittest.TestCase):
         )
         self.assertEqual(classify("divide", [dict(failure, reason="time")]), "timeout")
         self.assertEqual(classify("divide", []), "pass")
+
+
+class FormsTest(unittest.TestCase):
+    def test_frozen_interface(self):
+        import forms
+
+        variants = dict(forms.generate())
+        self.assertEqual(len(variants), 7)
+        self.assertEqual(len({f["forms/windows.adb"] for f in variants.values()}), 7)
+        for files in variants.values():
+            self.assertEqual(files.keys(), variants["reference"].keys())
+            for name in ("forms.gpr", "forms/windows.ads"):
+                self.assertEqual(files[name], variants["reference"][name])
+            body = files["forms/windows.adb"]
+            self.assertEqual(body.count("Loop_Invariant"), 1)
+            self.assertNotIn("From + I - 1", body)
+
+    def test_schedule(self):
+        from forms import schedule
+        from itertools import product
+
+        order = list(
+            schedule({"1": {}, "2": {"unsupported": "absent"}, "3": {}}, ["a", "b"], 3)
+        )
+        self.assertCountEqual(
+            order, product(("1", "3"), ("a", "b"), (1, 2, 3), ("flow", "proof"))
+        )
+        self.assertEqual(order[0], ("1", "a", 1, "flow"))
+        self.assertEqual(order[8][1:], ("b", 2, "proof"))
+
+    def test_scope_and_open_checks(self):
+        import forms
+
+        data = dict(
+            entities={"1": {"name": "Windows"}, "2": {"name": "Windows.Find"}},
+            spark={"1": "all", "2": "all"},
+        )
+        with self.assertRaisesRegex(ValueError, "scope"):
+            forms.inspect(data, False)
+        failure = dict(entity="Windows.Find", rule="VC_POSTCONDITION", reason="steps")
+        self.assertEqual(forms.classify("local", False, [failure]), "open")
+        self.assertEqual(forms.classify("reference", False, [failure]), "unexpected")
+        self.assertEqual(forms.classify("local", True, [failure]), "unexpected")
+        for update in (
+            dict(entity="Windows.Equal"),
+            dict(rule="VC_OVERFLOW_CHECK"),
+            dict(reason="unknown"),
+        ):
+            self.assertEqual(
+                forms.classify("local", False, [dict(failure, **update)]), "unexpected"
+            )

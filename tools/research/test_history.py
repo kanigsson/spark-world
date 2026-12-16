@@ -8,7 +8,7 @@ import unittest
 from unittest.mock import patch
 
 from run import history
-from research import gnat
+from research import gnat, timings
 
 
 class ReportTests(unittest.TestCase):
@@ -177,3 +177,64 @@ class HistoryTests(unittest.TestCase):
         )
         with self.assertRaisesRegex(ValueError, "source mismatch"):
             history.seed(self.store, self.root)
+
+
+class TimingTests(unittest.TestCase):
+    def setUp(self):
+        self.data = dict(
+            options=dict(workers=1, reps=3),
+            variants=["first", "second", "third"],
+            tools={"1": dict(version="FSF 1"), "2": dict(version="FSF 2")},
+            runs=[
+                dict(
+                    tool=key,
+                    variant=variant,
+                    rep=i + 1,
+                    wall=wall,
+                    cpu=2 * wall,
+                    status="open" if key == "2" and variant == "third" else "pass",
+                    reused=False,
+                )
+                for key in ("1", "2")
+                for variant, times in (
+                    ("first", [1, 1, 5]),
+                    ("second", [3, 5, 3]),
+                    ("third", [99, 99, 99]),
+                )
+                for i, wall in enumerate(times)
+            ],
+        )
+
+    def test_same_sources_and_median_of_sums(self):
+        table = timings.report(self.data)
+        # Per-repetition sums 4, 6 and 8. Summing separate medians would give 4.
+        self.assertEqual(
+            table.count("2 | 6.000 (4.000–8.000) | 12.000 (8.000–16.000)"), 2
+        )
+        self.assertIn("third | FSF 2 | open", table)
+
+    def test_missing_or_mixed(self):
+        self.data["runs"][0]["status"] = "timeout"
+        self.data["runs"].pop(3)
+        table = timings.report(self.data)
+        self.assertIn("mixed", table)
+        self.assertIn("missing", table)
+        self.assertIn("No common successful bodies", table)
+
+    def test_history_and_parallel_runs_are_descriptive(self):
+        self.data["options"]["workers"] = 2
+        self.assertNotIn("Total wall", timings.report(self.data))
+        self.data["options"]["workers"] = 1
+        self.data["runs"][0]["reused"] = True
+        table = timings.report(self.data)
+        self.assertIn("Descriptive timings only", table)
+        self.assertNotIn("Total wall", table)
+
+    def test_flow_is_separate(self):
+        for r in self.data["runs"]:
+            if r["variant"] == "first":
+                r["profile"] = "flow"
+        self.data["variants"] = ["second", "third", "first"]
+        table = timings.report(self.data)
+        self.assertIn("| flow | FSF 1 | 1 | 1.000", table)
+        self.assertIn("| proof | FSF 1 | 1 | 3.000", table)

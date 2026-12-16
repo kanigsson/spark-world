@@ -1,7 +1,7 @@
 # Comparing GNATprove releases
 
 From the repository root, run `make -C tools/research`. This checks the
-harnesses, runs the six suites in sequence and prints the output directory.
+harnesses, runs the seven suites in sequence and prints the output directory.
 Use a full clone on Linux, Python 3.11+, GNAT with C support, GPRbuild,
 GNU objdump and one or more GNATprove distributions with bundled solvers
 and runtime. Keep the native compiler fixed across a comparison.
@@ -14,6 +14,7 @@ and runtime. Keep the native compiler fixed across a comparison.
 | cases | [Distance, common prefix and digit count](../../experiments/proof_frontiers/CASES.md) |
 | patterns | [Five proof techniques](../../experiments/proof_patterns/README.md) |
 | arithmetic | [Grouping division and multiplication](../../experiments/proof_frontiers/ARITHMETIC.md) |
+| forms | [Six rewrites of a first-match search](../../experiments/proof_frontiers/FORMS.md) |
 
 ## Adding a release
 
@@ -45,19 +46,40 @@ can retry inconclusive trials. For an archived installation, missing
 evidence makes the comparison incomplete and the command exits nonzero.
 An executable that replaced it cannot fill that gap.
 
-To select studies, repeat `--only`. To measure proof CPU time afresh on a
-quiet machine, use `--fresh` with live installations and one worker.
+## Comparing end-to-end time
+
+Select the studies of interest with `--only`. The `time` target runs
+three fresh repetitions with one concurrent trial on live installations.
+Each suite keeps its normal GNATprove job count. Use a quiet machine.
 
 ```sh
-make -C tools/research OPTIONS="--only patterns --only arithmetic"
-make -C tools/research WORKERS=1 REPS=2 OPTIONS="--only arithmetic --fresh"
+make -C tools/research time OPTIONS="--only forms --only patterns"
 ```
+
+The timer covers one GNATprove invocation from launch to exit, including
+project processing, flow analysis, translation, prover work and reporting.
+Wall time uses a monotonic clock. CPU time adds the user and system time
+Linux charges to the process and its waited-for children via `wait4`.
+Multiple jobs can reduce wall time while increasing CPU time. Source
+generation, native testing and parsing the report are outside the timer.
+
+For each profile, the comparison includes only bodies proved in every
+repetition on every release. It sums their times within each repetition
+and reports the median and range of those sums. The set can shrink when
+you add a release. Check the individual rows before comparing two runs.
+The `forms` suite also times separate `--mode=flow` invocations. These
+include startup and omit VC generation. Subtracting this time from a
+full run would not isolate solver time.
+
+Use `python3 tools/research/timings.py "$SUITE_DIR"` to summarize an
+existing suite directory with a `results.json`. Concurrent and reused
+measurements remain visible by body and are excluded from release totals.
 
 ## Reading a run
 
 Open `index.md` for links and counts of new, reused and missing proof
 trials, excluding installation smoke tests. Each suite writes `run.log`,
-`results.md` and `results.json`. A completed experiment can include open
+`results.md`, `timings.md` and `results.json`. A completed experiment can include open
 checks. Read its table for the proof outcomes. The JSON records the
 individual measurements, source identities, commands and provenance.
 Reused proof times come from the original measurements. The runner

@@ -17,7 +17,7 @@ BUILD = os.environ.get("GPRBUILD", "gprbuild")
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parents[1]
 sys.path.insert(0, str(ROOT / "tools"))
-from research import gnat, history
+from research import gnat, history, timings
 
 POST = "VC_POSTCONDITION"
 PRESERVE = "VC_LOOP_INVARIANT_PRESERV"
@@ -199,7 +199,12 @@ def main():
         ).strip(),
         runner={
             p.name: gnat.digest(p)
-            for p in [*HERE.glob("*.py"), Path(gnat.__file__), Path(history.__file__)]
+            for p in [
+                *HERE.glob("*.py"),
+                Path(gnat.__file__),
+                Path(history.__file__),
+                Path(timings.__file__),
+            ]
         },
         tools=tools,
         host=platform.uname()._asdict(),
@@ -213,10 +218,11 @@ def main():
     (out / "lscpu").write_bytes(subprocess.check_output(["lscpu"]))
     with ThreadPoolExecutor(args.workers) as pool:
         jobs = []
-        for key, tool in tools.items():
-            if "unsupported" in tool:
-                continue
-            for rep in range(1, args.reps + 1):
+        for rep in range(1, args.reps + 1):
+            order = 1 if rep % 2 else -1
+            for key, tool in list(tools.items())[::order]:
+                if "unsupported" in tool:
+                    continue
                 for variant in result["inputs"]:
                     folder = out / f"{key}-{variant}-{rep}"
                     source = out / variant / HERE.relative_to(ROOT)
@@ -236,6 +242,7 @@ def main():
             )
     (out / "results.json").write_text(json.dumps(result, indent=2))
     table = summary(result)
+    table += timings.write(out, result)
     (out / "results.md").write_text(table)
     print(table)
     if any("unsupported" in t for t in tools.values()) or any(

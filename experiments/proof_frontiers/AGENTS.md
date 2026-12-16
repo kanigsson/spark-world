@@ -20,3 +20,9 @@ counts in `cases.py` after editing. Run `make format-check` with both
 `make arithmetic` generates the pairs from `arithmetic/steps.ad?`. Keep
 the model and proof guidance identical within a pair. Only the edited
 operation may leave an expected functional check open at the step limit.
+
+`make forms` compares each edit with the same first-match implementation.
+Keep the caller's indices in the public contract and test the last legal
+window. Time flow and full proof in separate fresh directories. Use
+`make -C tools/research time OPTIONS="--only forms"` from the root for
+release timings.

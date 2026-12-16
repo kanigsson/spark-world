@@ -25,7 +25,7 @@ and an extra invariant can make verification faster.
 | --- | --- |
 | How fast is the program? | Time per operation by input size and distribution, variation across runs, peak stack and heap use |
 | How much code does it take? | Executable source size, proof-only source size, counts of invariants, assertions, helper contracts and lemmas |
-| How expensive is a proof run? | CPU time, elapsed time, peak memory and outcome at each budget |
+| How expensive is a proof run? | End-to-end GNATprove wall time and CPU time, peak memory and outcome at each budget |
 | How robust is the proof? | Repeated runs, smaller budgets, small source edits and changes of toolchain |
 
 Count the shared specification separately. Keep the source and counting
@@ -47,6 +47,15 @@ Compare GNATprove FSF 15.0 (GCC 15.1.0), FSF 16.1 and 16.2, SPARK Pro
 solver, runtime and SPARKlib versions.
 Compare complete distributions first. Isolate individual components later
 where compatible. Solver steps are specific to the prover and its version.
+
+Measure **time to a complete proof** on a quiet machine. Use the
+[timing runner](../tools/research/README.md#comparing-end-to-end-time)
+to run one fresh GNATprove command at a time with a fixed job count.
+Compare both elapsed time and CPU consumption on the same successful
+bodies, and publish coverage alongside the times. Include failed attempts
+in the detailed results. Use separate flow runs to study changes that
+are visible even without solver calls. Keep step budgets as a way to
+probe proof robustness.
 
 ## Roadmap
 
@@ -172,10 +181,13 @@ compares division and multiplication in bases 2, 10 and 16 on unsigned
 proof success. Run `make -C tools/research OPTIONS="--only arithmetic"`
 to repeat it with the current installations.
 
-Next compare named constants with inline expressions, conditional expressions
-with branches, expression functions with ordinary functions, and slid
-slices with explicit index translation. Try equivalent formulations of
-quantifiers and loop invariants as well.
+The [first-match study](../experiments/proof_frontiers/FORMS.md) tests
+the six remaining transformations in one search loop, including sliding,
+quantifiers and invariant coordinates. It measures full proof and flow
+separately on all five installations. Run
+`make -C tools/research time OPTIONS="--only forms --only patterns"`
+to compare this small package with the multi-package proof patterns.
+Repeat a promising rewrite on a second application before generalizing.
 
 For each pair, state the preconditions for equivalence and check both
 results and run-time safety, including intermediate overflow. Record
@@ -198,7 +210,9 @@ coverage independently, including nested helpers and generic instances.
 Rerun the full tests and proofs on each proposed reduction.
 
 Publish a table by project, release and budget showing the original and
-smallest successful annotation sets found, proof cost and repeatability.
+smallest successful annotation sets found, wall time, CPU time and
+repeatability. Remeasure the original and reduced versions with fresh
+proofs to find reductions that make the remaining proof more expensive.
 Replay each reduction across releases to distinguish guidance already
 removable on FSF 15 from guidance that becomes removable on later
 builds. Reserve claims of minimality for exhaustively searched sets.

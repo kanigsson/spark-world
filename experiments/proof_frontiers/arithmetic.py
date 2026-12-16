@@ -1,15 +1,13 @@
 """Change one arithmetic expression at a time under a shared pair of contracts."""
 
 from concurrent.futures import ThreadPoolExecutor
-import hashlib
 import json
-import os
 from pathlib import Path
 import statistics
-import subprocess
 import sys
 
 from count import ROOT, hashes, write_inputs
+from rewrites import native
 from search import outcome
 
 sys.path.insert(0, str(ROOT / "tools"))
@@ -125,74 +123,13 @@ def prove(folder, tool, files, rep, form):
     return run
 
 
-def native(out, variants):
-    build = os.environ.get("GPRBUILD", "gprbuild")
-    support = {
-        str(p.relative_to(ROOT)): p.read_text()
-        for p in [
-            ROOT / "tools/testing/testing.gpr",
-            *ROOT.glob("tools/testing/src/*.ad?"),
-        ]
-    }
-    write_inputs(out, support)
-    driver = {
-        name: (HERE / name).read_text()
-        for name in ("arith_tests.gpr", "tests_arithmetic/check_steps.adb")
-    }
-    runs = {}
-    for name, files in variants.items():
-        cwd = out / "experiments" / name
-        write_inputs(cwd, {**files, **driver})
-        cmd = [build, "-p", "-Parith_tests.gpr", "-j4"]
-        with (cwd / "build.log").open("w") as log:
-            subprocess.run(
-                cmd, cwd=cwd, stdout=log, stderr=subprocess.STDOUT, check=True
-            )
-        tests = subprocess.check_output(
-            ["./obj/driver/check_steps"], cwd=cwd, text=True
-        )
-        entry = runs[name] = dict(
-            command=cmd,
-            tests=tests,
-            sources=hashes(cwd, {**files, **driver}),
-            assembly={},
-            samples={"Places": [], "Scale": []},
-        )
-        for op in entry["samples"]:
-            symbol = "steps__" + op.lower()
-            asm = subprocess.check_output(
-                ["objdump", "-d", "--disassemble=" + symbol, "obj/arithmetic/steps.o"],
-                cwd=cwd,
-            )
-            start = asm.index(("<" + symbol + ">:").encode())
-            entry["assembly"][op] = hashlib.sha256(asm[start:]).hexdigest()
-            (cwd / (op + ".asm")).write_bytes(asm)
-    for i in range(5):
-        for name in variants if i % 2 == 0 else reversed(variants):
-            output = subprocess.check_output(
-                ["./obj/driver/check_steps", "bench"],
-                cwd=out / "experiments" / name,
-                text=True,
-            )
-            samples = runs[name]["samples"]
-            for line in output.splitlines():
-                op, ns = line.split()
-                samples[op].append(float(ns))
-            if any(len(v) != i + 1 for v in samples.values()):
-                raise ValueError("incomplete benchmark")
-    return dict(
-        variants=runs,
-        testing=hashes(out, support),
-        compiler=subprocess.check_output(["gcc", "--version"], text=True),
-        builder=subprocess.check_output([build, "--version"], text=True),
-    )
-
-
 def replay(out, args, result):
     variants = dict(generate())
     result.update(
         variants=list(variants),
-        native=native(out, variants),
+        native=native(
+            out, variants, "arithmetic", "steps", ("Places", "Scale"), "arith_tests"
+        ),
         tools=history.tools(args.provers),
         runs=[],
     )
@@ -223,9 +160,9 @@ def report(result):
     lines = [
         "# Arithmetic rewrites",
         "",
-        "Each cell compares the reference with one edit. CPU seconds cover the whole package.",
+        "Each cell compares the reference with one edit. Wall and CPU seconds cover the whole package. See the timing report for reuse and concurrency.",
         "",
-        "| Type and base | Edit | Same code | Median ns/call | GNATprove | Proof | Median CPU s |",
+        "| Type and base | Edit | Same code | Median ns/call | GNATprove | Proof | Median wall / CPU s |",
         "|---|---|---|---|---|---|---|",
     ]
     for key, tool in result["tools"].items():
@@ -256,8 +193,13 @@ def report(result):
                         )
                     states.append(state)
                     costs.append(
-                        f"{statistics.median(r['cpu'] for r in runs):.2f}"
-                        if runs and all("cpu" in r for r in runs)
+                        " / ".join(
+                            f"{statistics.median(r[k] for r in runs):.2f}"
+                            for k in ("wall", "cpu")
+                        )
+                        if state not in ("mixed", "error", "missing")
+                        and runs
+                        and all("cpu" in r and "wall" in r for r in runs)
                         else "—"
                     )
                 lines.append(

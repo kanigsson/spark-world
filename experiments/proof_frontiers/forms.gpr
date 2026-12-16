@@ -1,0 +1,9 @@
+project Forms is
+   for Source_Dirs use ("forms");
+   for Object_Dir use "obj/forms";
+   package Compiler is
+      -- Separate sections let objdump compare each function from offset zero.
+      for Default_Switches ("Ada") use
+        ("-gnat2022", "-O3", "-march=native", "-ffunction-sections");
+   end Compiler;
+end Forms;

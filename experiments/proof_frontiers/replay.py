@@ -29,7 +29,7 @@ from proof import PROFILES, trial
 from search import frontier, report
 
 sys.path.insert(0, str(ROOT / "tools"))
-from research import gnat, history
+from research import gnat, history, timings
 
 
 def benchmark_driver(sizes):
@@ -369,6 +369,7 @@ def main():
             "search",
             "cases",
             "arithmetic",
+            "forms",
         ],
     )
     parser.add_argument("--workers", type=int, default=3)
@@ -379,7 +380,9 @@ def main():
         parser.error("reps and workers must be positive")
     args.provers = args.provers or ["gnatprove"]
     out = history.output(
-        {"cases": "kernels-", "arithmetic": "arithmetic-"}.get(args.action, "count-")
+        {"cases": "kernels-", "arithmetic": "arithmetic-", "forms": "forms-"}.get(
+            args.action, "count-"
+        )
     )
     print("Results in", out, flush=True)
     result = dict(
@@ -391,6 +394,7 @@ def main():
                 *Path(__file__).parent.glob("*.py"),
                 Path(gnat.__file__),
                 Path(history.__file__),
+                Path(timings.__file__),
             ]
         },
         host=platform.uname()._asdict(),
@@ -398,13 +402,18 @@ def main():
         cache=history.policy(),
     )
     (out / "lscpu").write_bytes(subprocess.check_output(["lscpu"]))
-    if args.action in ("cases", "arithmetic"):
+    study = None
+    if args.action in ("cases", "arithmetic", "forms"):
         if args.action == "cases":
             import cases as study
 
             allowed = ("pass",)
-        else:
+        elif args.action == "arithmetic":
             import arithmetic as study
+
+            allowed = ("pass", "open")
+        else:
+            import forms as study
 
             allowed = ("pass", "open")
 
@@ -415,12 +424,14 @@ def main():
     else:
         failed = replay_count(out, args, result)
     (out / "results.json").write_text(json.dumps(result, indent=2))
-    if args.action in ("cases", "arithmetic"):
+    if study:
         table = study.report(result)
     elif args.action == "search":
         table = report(result, out)
     else:
         table = summary(result)
+    if "runs" in result:
+        table += timings.write(out, result)
     (out / "results.md").write_text(table)
     print(table)
     if failed:
