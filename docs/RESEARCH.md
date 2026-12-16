@@ -1,0 +1,139 @@
+# Research plan
+
+**What does it cost to verify efficient software in SPARK, and how does that
+cost change as the tools improve?** Each substantial new project should pose
+a question we can answer with a proof, a measurement or a counterexample.
+
+## What to compare
+
+Start with one operation, a fixed public contract and a shared mathematical
+model. For example, [Fast_Strings.Count](../libs/fast_strings/src/fast_strings.ads)
+must count all occurrences of a byte in a string with arbitrary bounds. A
+single loop and a vectorizable block reduction can meet the same contract.
+
+For each workload, toolchain and proof budget, plot execution time against
+the amount of explicit proof guidance. The **Pareto frontier** contains the
+fully proved variants for which no other variant is at least as good on both
+axes and better on at least one. A short loop may win on small strings while
+a blocked loop earns its extra invariants on larger inputs. Show failed
+attempts alongside the plot so readers can see what a larger budget buys.
+
+Keep the measurements separate. A short proof can be expensive to discover,
+and an extra invariant can make verification faster.
+
+| Question | What to record |
+| --- | --- |
+| How fast is the program? | Time per operation by input size and distribution, variation across runs, peak stack and heap use |
+| How much code does it take? | Executable source size, proof-only source size, counts of invariants, assertions, helper contracts and lemmas |
+| How expensive is a proof run? | CPU time, elapsed time, peak memory and outcome at each budget |
+| How robust is the proof? | Repeated runs, smaller budgets, small source edits and changes of toolchain |
+
+Count the shared specification separately. Keep the source and counting
+rules available for inspection. Treat annotation size as a measure of what
+a maintainer reads. Measuring author effort requires separate evidence,
+such as a record of attempts to repair a proof after a change.
+
+### Distinguish tool progress from discoveries about programming
+
+1. **Replay frozen sources.** Run the same variants on each release. Hold
+   the benchmark compiler, hardware and workloads fixed when studying the
+   effect of changing the proof tools.
+2. **Explore new variants.** Give each toolchain the same search budget.
+   Replay the union of the resulting variants on every release. A technique
+   discovered with a new tool may also work with older ones.
+
+Start with GNATprove FSF 16.1 and 16.2, SPARK Pro 27.1 and dated SPARK 28w
+builds. Record the exact GNATprove, Why3, solver, runtime and SPARKlib versions.
+Compare complete distributions first. Isolate individual components later
+where compatible. Solver steps are specific to the prover and its version.
+
+## Roadmap
+
+### 1. Make one comparison reproducible
+
+The [Count replay](../experiments/proof_frontiers/README.md) is the first
+case. Run `make -C experiments/proof_frontiers replay` with the desired
+GNATprove installations. The [first results](../experiments/proof_frontiers/RESULTS.md)
+compare the single-loop body from `0d8e5a7` with the 224-byte block version
+from `dcbe2de` at four Alt-Ergo budgets and the project's ordinary proof
+level. Both use the same specification, ghost `Prefix_Count` and
+[benchmark driver](../libs/fast_strings/bench/string_bench.adb).
+
+Keep experimental variants separate from shipped implementations. Move
+measurement scripts to `tools/research/` when more cases need them. For
+each replay, follow these checks.
+
+- Record the revision, source hashes, tool identities, switches, machine,
+  workloads, repetitions and cache policy. Smoke-test each installation.
+  Use fresh proof directories and disable result caches for cold runs.
+- Check functional tests, run-time safety, termination and functional
+  correctness. Freeze the public contract, model and trusted assumptions.
+  Reject weakened guarantees, added assumptions and suppressed checks.
+- Check which bodies were analyzed. In the block version, proving only
+  `Count` can leave the nested `Tally` unchecked. Delete its
+  `Natural (Part) <= J` invariant in a test variant and check that the
+  runner still analyzes the preservation of the prefix-count equality.
+- Distinguish unproved checks, timeouts, tool failures and unsupported
+  configurations. Keep raw logs outside Git and commit the replay recipe
+  and small result tables.
+
+### 2. Study vectorization and proof
+
+Use [Fast_Strings](../libs/fast_strings/README.md) to compare counting, byte
+and substring search, and ASCII operations. Vary one choice at a time where
+possible, including accumulator width, block size, early exits, conditional
+stores, slice bounds and helper contracts. Check generated code to see
+whether the compiler actually vectorized each loop.
+
+Measure short and long inputs, sizes around block boundaries, different
+alignments, sparse and dense matches, and repeated prefixes. Include slices
+ending at `Positive'Last` in correctness tests. Publish the frontiers by
+workload and identify which changes affect code generation, proof or both.
+
+### 3. Build a collection of executable proof patterns
+
+For each pattern, keep a small proved example, a controlled alternative
+that leaves a specific obligation open under a stated budget, an explanation
+and a link to a real use. Try the technique on a second problem before
+recommending it generally. If a new release proves the difficult example,
+investigate whether the advice can be retired.
+
+| Candidate pattern | Where to investigate |
+| --- | --- |
+| Bound a modular subtotal by the number of elements processed | [Fast_Strings.Count](../libs/fast_strings/src/fast_strings.adb) |
+| Relate slices with different lower bounds to the caller's indices | [Fast_Strings.May_Match](../libs/fast_strings/src/fast_strings.adb) |
+| Preserve a quantified property across a local update | [Ore.Bit_Cursors](../libs/ore/AGENTS.md) |
+| Decompose a symbolic shift or mask into smaller proof steps | [Ore.Bits](../libs/ore/TODO.md) |
+| Relate an incremental computation to a recursive prefix model | [BWT.FM_Index.Rank](../experiments/BWT/src/bwt-fm_index.adb) |
+
+### 4. Automate exploration and release comparisons
+
+Once the runner checks proof coverage, automate annotation removal and
+implementation searches under fixed budgets. Summarize new frontier points,
+regressions, obsolete workarounds and unsuccessful approaches worth
+remembering. Start with generated tables and plots.
+
+Extend the study to [edit distance](../experiments/sequence_diff/README.md),
+[suffix sorting](../libs/spark-sais/README.md) and
+[floating-point conversion](../experiments/float_text/README.md). Where
+implementations currently prove different properties, establish a common
+guarantee before comparing them.
+
+## A connection to Lean
+
+Keep Ada semantics and rewrite theorems with the Lean formalization.
+Use spark-world to supply concrete transformations and test their effect
+on verification and performance.
+
+A first candidate is replacing a read-only slice with a one-based string
+of the same length. Suppose `S (41 .. 43)` contains `"abc"`. When we pass
+it to a parameter `P` of subtype `String (1 .. 3)`, the slice slides so that
+`P (2) = S (42)`. Searching for `'b'` returns 2 in the helper and 42 in
+the original slice.
+
+For a slice starting at `From`, a proposed rewrite for `Fast_Strings.Find`
+maps a local result `I` back with `(if I = 0 then 0 else From + (I - 1))`.
+The parentheses matter. If `From = Positive'Last` and `I = 1`, computing
+`From + I` first can overflow. A theorem should cover absence, the first
+matching index and the checks performed by both programs. State the
+hypotheses and the limits of the Ada model alongside the result.

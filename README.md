@@ -1,7 +1,22 @@
-# Verified (or not) SPARK code and tools
+# spark-world
 
-This repository contains a loose collection of SPARK code, tools, and experiments
-at various stages of completion. A more or less complete list:
+spark-world is a research platform for studying the verification of efficient
+software in SPARK. **How fast can we make a program while keeping it easy to
+prove, and how does that trade-off change as SPARK evolves?**
+
+We use the programs and libraries below to explore three questions.
+
+- **Performance and proof.** Given the same functional specification and a
+  fixed proof budget, which implementations run fastest on each workload?
+- **Proof patterns.** Which invariants, lemmas and ways of writing code make
+  proofs easier, and when do those techniques carry over to another program?
+- **Tool evolution.** Which proofs become easier or harder when we replay
+  unchanged sources across GNATprove releases?
+
+The [research plan](docs/RESEARCH.md) starts with byte counting and substring
+search in [Fast_Strings](libs/fast_strings/README.md). It describes how to
+compare implementations, measure proof costs and turn findings into executable
+examples. Each project documents its own verification scope and limitations.
 
 ## Tools
 
@@ -50,8 +65,17 @@ at various stages of completion. A more or less complete list:
 
 ## Experiments
 
-- [spark-check](experiments/spark_check/PLAN.md) is a plan for checking
-  sequences of Ada API calls and replaying counterexamples as Ada tests.
+- [proof_frontiers](experiments/proof_frontiers/README.md) replays a
+  [byte-counting study](experiments/proof_frontiers/RESULTS.md) across
+  GNATprove installations and proof budgets.
+
+- [spark-check](experiments/spark_check/README.md) searches for sequences of
+  Ada API calls that fail a check and generates Ada reproducers.
+
+- [sequence_diff](experiments/sequence_diff/README.md) compares sequences
+  using edit distances, edit scripts, common subsequences and alignments.
+- [float_text](experiments/float_text/README.md) explores decimal conversion
+  algorithms for IEEE binary32 and binary64 values.
 
 - [crash_kv](experiments/crash_kv/README.md) proves atomic updates on shadow
   and journal stores and checks their persistence ordering with spark-bmc.
