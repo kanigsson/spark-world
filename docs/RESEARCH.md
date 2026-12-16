@@ -98,18 +98,24 @@ workload and identify which changes affect code generation, proof or both.
 
 ### 3. Build a collection of executable proof patterns
 
+The [first five patterns](../experiments/proof_patterns/README.md) each
+have two applications. Run `make -C experiments/proof_patterns replay`
+to compare the guided and alternative proofs. The first comparison found
+that the benefit of splitting a bit operation depended on the operation,
+the GNATprove distribution and the step budget.
+
 For each pattern, keep a small proved example, a controlled alternative
 that leaves a specific obligation open under a stated budget, an explanation
 and a link to a real use. Try the technique on a second problem before
 recommending it generally. If a new release proves the difficult example,
 investigate whether the advice can be retired.
 
-| Candidate pattern | Where to investigate |
+| Pattern | Real use |
 | --- | --- |
 | Bound a modular subtotal by the number of elements processed | [Fast_Strings.Count](../libs/fast_strings/src/fast_strings.adb) |
 | Relate slices with different lower bounds to the caller's indices | [Fast_Strings.May_Match](../libs/fast_strings/src/fast_strings.adb) |
-| Preserve a quantified property across a local update | [Ore.Bit_Cursors](../libs/ore/AGENTS.md) |
-| Decompose a symbolic shift or mask into smaller proof steps | [Ore.Bits](../libs/ore/TODO.md) |
+| Preserve a quantified property across a local update | [Ore.Bit_Cursors.Put_Bits](../libs/ore/src/ore-bit_cursors.adb#L390) |
+| Decompose a symbolic shift or mask into smaller proof steps | [Ore.Bits.Lemma_Extract_Value](../libs/ore/src/ore-bits.adb#L664) |
 | Relate an incremental computation to a recursive prefix model | [BWT.FM_Index.Rank](../experiments/BWT/src/bwt-fm_index.adb) |
 
 ### 4. Automate exploration and release comparisons

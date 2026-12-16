@@ -3,19 +3,19 @@
 import argparse
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timezone
-import hashlib
 import json
 import os
 from pathlib import Path
 import platform
-import shutil
 import statistics
 import subprocess
 import tempfile
+import sys
 
 from count import (
     BASE,
     OLD,
+    ROOT,
     VARIANTS,
     WIDTHS,
     git,
@@ -26,38 +26,8 @@ from count import (
 )
 from proof import PROFILES, trial
 
-
-def digest(path):
-    with path.open("rb") as stream:
-        return hashlib.file_digest(stream, "sha256").hexdigest()
-
-
-def identify(name):
-    exe = shutil.which(name)
-    if not exe:
-        return {"unsupported": f"{name} unavailable"}
-    exe = Path(exe).resolve()
-    prefix = exe.parent.parent
-    spark = prefix / "libexec/spark"
-    try:
-        versions = subprocess.check_output([exe, "--version"], text=True)
-        gcc = subprocess.check_output(
-            [spark / "bin/gcc", "-dumpfullversion"], text=True
-        ).strip()
-        runtime = next((spark / "lib/gcc").glob(f"*/{gcc}/adainclude/system.ads"))
-        binaries = [exe, runtime] + [
-            spark / "bin" / n
-            for n in ("gnat2why", "gnatwhy3", "alt-ergo", "cvc5", "z3")
-        ]
-        return dict(
-            exe=str(exe),
-            version=versions,
-            runtime=gcc,
-            sha256={p.name: digest(p) for p in binaries},
-            sparklib="unused",
-        )
-    except (OSError, StopIteration, subprocess.CalledProcessError) as e:
-        return {"unsupported": f"{exe} incomplete distribution ({e})"}
+sys.path.insert(0, str(ROOT / "tools"))
+from research import gnat
 
 
 def benchmark_driver(sizes):
@@ -183,7 +153,7 @@ def native(out, action, variants):
 
 def proofs(out, args, result):
     tools = result["tools"] = {
-        str(i): identify(tool) for i, tool in enumerate(args.provers, 1)
+        str(i): gnat.identify(tool) for i, tool in enumerate(args.provers, 1)
     }
     results = result["runs"] = []
     profiles = ["flow"] if args.action == "flow" else list(PROFILES)
@@ -368,7 +338,10 @@ def main():
     result = dict(
         start=datetime.now(timezone.utc).isoformat(),
         revision=git("rev-parse", "HEAD").strip(),
-        runner={p.name: digest(p) for p in Path(__file__).parent.glob("*.py")},
+        runner={
+            p.name: gnat.digest(p)
+            for p in [*Path(__file__).parent.glob("*.py"), Path(gnat.__file__)]
+        },
         variants=WIDTHS if args.action == "widths" else VARIANTS,
         base=BASE,
         simple=OLD,

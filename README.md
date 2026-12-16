@@ -69,6 +69,10 @@ examples. Each project documents its own verification scope and limitations.
   [byte-counting study](experiments/proof_frontiers/RESULTS.md) across
   GNATprove installations and proof budgets.
 
+- [proof_patterns](experiments/proof_patterns/README.md) shows which
+  annotations help with modular arithmetic, slices, array updates, bit
+  operations and recursive models. Each example has a replayable alternative.
+
 - [spark-check](experiments/spark_check/README.md) searches for sequences of
   Ada API calls that fail a check and generates Ada reproducers.
 

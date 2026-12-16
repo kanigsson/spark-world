@@ -1,0 +1,104 @@
+with Fields;
+with Frames;
+with Interfaces;  use Interfaces;
+with Prefixes;
+with Sliding;
+with Subtotals;
+with Test_Checks; use Test_Checks;
+
+procedure Check_Patterns is
+   procedure Check_Subtotals is
+      Text  : String (1 .. 260) := [others => 'x'];
+      Sizes : Subtotals.Lengths (1 .. 90) := [others => 3];
+   begin
+      Check (Subtotals.Window (Text, 'x', 5, 255) = 255);
+      Check (Subtotals.Batch (Sizes, 5, 85) = 255);
+      Check (Subtotals.Window ("", 'x', 0, 0) = 0);
+      Check (Subtotals.Batch (Sizes, 90, 0) = 0);
+      for I in 1 .. 85 loop
+         Text (5 + I) := 'o';
+         Sizes (5 + I) := 1;
+         Check (Subtotals.Window (Text, 'x', 5, 255) = 255 - I);
+         Check (Subtotals.Batch (Sizes, 5, 85) = 255 - 2 * I);
+      end loop;
+   end Check_Subtotals;
+
+   procedure Check_Sliding is
+      -- The second slice ends at the largest possible string index.
+      S     : String (Positive'Last - Sliding.Width - 6 .. Positive'Last) :=
+        [others => '0'];
+      Start : constant Positive := S'First + 2;
+   begin
+      Check (not Sliding.Has_Pair (S, Start, 5, 'a', 'b'));
+      Check (Sliding.Has_Pair (S, Start, 0, '0', '0'));
+      Check (Sliding.All_Digits (S, Start));
+      for I in Start .. S'Last - 5 loop
+         S (I) := 'a';
+         S (I + 5) := 'b';
+         Check (Sliding.Has_Pair (S, Start, 5, 'a', 'b'));
+         Check (not Sliding.Has_Pair (S, Start, 4, 'a', 'b'));
+         Check (not Sliding.All_Digits (S, Start));
+         S (I) := '0';
+         S (I + 5) := '0';
+      end loop;
+   end Check_Sliding;
+
+   procedure Check_Frames is
+      Original : constant String (40 .. 46) := "a1b23cd";
+      S        : String (Original'Range);
+   begin
+      for First in S'Range loop
+         for Last in S'Range loop
+            S := Original;
+            Frames.Fill (S, First, Last, '#');
+            Check (S (S'First .. First - 1) = Original (S'First .. First - 1));
+            Check (S (First .. Last) = String'(First .. Last => '#'));
+            Check (S (Last + 1 .. S'Last) = Original (Last + 1 .. S'Last));
+         end loop;
+      end loop;
+      S := Original;
+      Frames.Redact (S);
+      Check (S = "a*b**cd");
+   end Check_Frames;
+
+   procedure Check_Fields is
+      Values : constant array (Positive range <>) of Unsigned_16 :=
+        [0, 1, 16#8000#, 16#A55A#, 16#FFFF#];
+   begin
+      for X of Values loop
+         for I in Fields.Distance loop
+            Check
+              (Natural (Fields.Round_Down (X, I))
+               = Natural (X) - Natural (X) mod 2**I);
+            for W in 0 .. Natural'Min (15, 16 - I) loop
+               Check
+                 (Natural (Fields.Extract (X, I, W))
+                  = Natural (X) / 2**I mod 2**W);
+            end loop;
+         end loop;
+      end loop;
+   end Check_Fields;
+
+   procedure Check_Prefixes is
+      Text  : constant String := "0101100";
+      Saved : Natural := 0;
+   begin
+      Check (Prefixes.Resume ("", 0, 0) = 0);
+      Check (Prefixes.Maximum ([]) = 0);
+      Check (Prefixes.Maximum ([3, Natural'Last, 1]) = Natural'Last);
+      for I in 0 .. Text'Length loop
+         Check (Prefixes.Resume (Text, I, Saved) = 3);
+         if I < Text'Length and then Text (I + 1) = '1' then
+            Saved := Saved + 1;
+         end if;
+      end loop;
+   end Check_Prefixes;
+begin
+   Start ("proof patterns");
+   Check_Subtotals;
+   Check_Sliding;
+   Check_Frames;
+   Check_Fields;
+   Check_Prefixes;
+   Report;
+end Check_Patterns;
