@@ -91,3 +91,87 @@ class CountTest(unittest.TestCase):
         self.assertEqual(frontier({"simple": 1, "a": 1, "b": 2}, costs), ["simple"])
         self.assertEqual(frontier({"a": 1, "b": 1}, costs), ["a", "b"])
         self.assertEqual(frontier({}, costs), [])
+
+
+class SearchTest(unittest.TestCase):
+    def test_search_space(self):
+        from count import BOUNDS, CANDIDATES, SEARCH
+
+        self.assertEqual(len(SEARCH), 29)
+        for v, (width, drop) in CANDIDATES.items():
+            files = sources(v, True)
+            code = function(files["src/fast_strings.adb"])
+            self.assertEqual(
+                files["src/fast_strings.ads"],
+                sources("block", True)["src/fast_strings.ads"],
+            )
+            self.assertIn(code, sources(v, False)["src/fast_strings.adb"])
+            self.assertIn(f"Width : constant := {width};", code)
+            self.assertEqual(code.count("Loop_Invariant"), 5 - len(drop))
+            for name, bound in BOUNDS.items():
+                self.assertEqual(bound in code, name not in drop)
+
+    def test_missing_or_inconsistent_repetitions(self):
+        from search import outcome
+
+        ok = dict(status="pass", rep=1)
+        self.assertEqual(outcome([ok], 2), "missing")
+        self.assertEqual(outcome([ok, ok], 2), "missing")
+        self.assertEqual(outcome([ok, dict(rep=2, status="unproved")], 2), "mixed")
+        self.assertEqual(outcome([ok, dict(rep=2, status="pass")], 2), "pass")
+
+    def test_no_change_claims_on_incomplete_data(self):
+        from search import changes
+
+        self.assertEqual(
+            changes(
+                dict(a="pass", b="unproved", c="missing", d="pass", e="timeout"),
+                dict(a="unproved", b="pass", c="pass", d="mixed", e="pass"),
+            ),
+            {"gained": ["b"], "lost": ["a"]},
+        )
+
+    def test_report_excludes_incomplete_candidates(self):
+        import xml.etree.ElementTree as ET
+        from search import report
+
+        result = dict(
+            tools={"one": dict(version="GNATprove test")},
+            profiles=["7000"],
+            options=dict(reps=2),
+            variants=["simple", "b32", "b32-done"],
+            native=dict(
+                sizes=[128],
+                variants={
+                    "simple": dict(
+                        invariants=1, timed_as="simple", samples={"128": [11, 12, 13]}
+                    ),
+                    "b32": dict(
+                        invariants=5, timed_as="b32", samples={"128": [4, 5, 6]}
+                    ),
+                    "b32-done": dict(invariants=4, timed_as="b32"),
+                },
+            ),
+            runs=[
+                dict(tool="one", profile="7000", rep=rep, variant=name, status="pass")
+                for rep in (1, 2)
+                for name in ("simple", "b32", "b32-done")
+                if (rep, name) != (2, "b32-done")
+            ],
+        )
+        with tempfile.TemporaryDirectory() as tmp:
+            out = Path(tmp)
+            table = report(result, out)
+            self.assertIn("missing 1", table)
+            self.assertIn("b32 (5, 5.00)", table)
+            self.assertNotIn("b32-done (4", table)
+            ET.parse(out / "frontier-1.svg")
+
+    def test_kernel_coverage(self):
+        from cases import inspect
+
+        with self.assertRaisesRegex(ValueError, "scope"):
+            inspect(
+                {"entities": {"1": {"name": "Kernels"}}, "spark": {"1": "all"}},
+                "baseline",
+            )

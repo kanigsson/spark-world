@@ -1,9 +1,18 @@
 # Proof frontiers
 
-The Python harness measures Ada/SPARK code extracted from fixed Git objects.
+The Count harness measures Ada/SPARK code extracted from fixed Git objects.
 Keep the full-library test and isolated proof on the same Count body. Never
 accept a caller-only proof. The `omit` control must still exercise Tally's
 prefix equality. A new prover may legitimately discharge it.
 
 Use `make test` for the harness and native checks, `make replay` for a fresh
 measurement. Keep tool paths in local.mk and raw results outside Git.
+
+`make search` varies the width and two bounds in Count. Each annotated
+body must pass the same native tests. Share timings only after comparing
+the generated code. A failed or incomplete run cannot enter a frontier.
+
+`make cases` freezes the two bodies under `cases/` and their shared
+specification from the working tree. Check the assertion and invariant
+counts in `cases.py` after editing. Run `make format-check` with both
+`BODY=baseline` and `BODY=alternative`.

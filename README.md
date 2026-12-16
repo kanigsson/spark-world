@@ -66,8 +66,9 @@ examples. Each project documents its own verification scope and limitations.
 ## Experiments
 
 - [proof_frontiers](experiments/proof_frontiers/README.md) replays a
-  [byte-counting study](experiments/proof_frontiers/RESULTS.md) across
-  GNATprove installations and proof budgets.
+  [search over block widths and loop invariants](experiments/proof_frontiers/SEARCH.md)
+  across GNATprove installations and compares [three more operations](experiments/proof_frontiers/CASES.md)
+  under shared contracts.
 
 - [proof_patterns](experiments/proof_patterns/README.md) shows which
   annotations help with modular arithmetic, slices, array updates, bit

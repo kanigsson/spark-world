@@ -1,0 +1,10 @@
+with "cases.gpr";
+with "../../tools/testing/testing.gpr";
+project Measure is
+   for Source_Dirs use ("tests");
+   for Object_Dir use "obj/tests-" & Cases.Mode;
+   for Main use ("check_kernels.adb","bench_kernels.adb");
+   package Compiler is
+      for Default_Switches ("Ada") use ("-gnat2022","-O3","-march=native");
+   end Compiler;
+end Measure;

@@ -1,0 +1,9 @@
+project Cases is
+   type Choice is ("baseline", "alternative");
+   Mode : Choice := external ("BODY", "baseline");
+   for Source_Dirs use ("cases", "cases/" & Mode);
+   for Object_Dir use "obj/" & Mode;
+   package Compiler is
+      for Default_Switches ("Ada") use ("-gnat2022", "-O3", "-march=native");
+   end Compiler;
+end Cases;

@@ -120,6 +120,14 @@ investigate whether the advice can be retired.
 
 ### 4. Automate exploration and release comparisons
 
+The [first automated search](../experiments/proof_frontiers/SEARCH.md)
+crosses seven Count block widths with every subset of two optional bounds.
+Run `make -C experiments/proof_frontiers search` to generate release
+comparisons, tables and plots. The [paired examples](../experiments/proof_frontiers/CASES.md)
+extend the comparison to Levenshtein distance, the common prefix of two
+suffixes and the decimal digit count used in formatting. Run
+`make -C experiments/proof_frontiers cases` for those comparisons.
+
 Once the runner checks proof coverage, automate annotation removal and
 implementation searches under fixed budgets. Summarize new frontier points,
 regressions, obsolete workarounds and unsuccessful approaches worth

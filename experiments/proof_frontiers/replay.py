@@ -16,15 +16,18 @@ from count import (
     BASE,
     OLD,
     ROOT,
+    SEARCH,
     VARIANTS,
     WIDTHS,
     git,
     hashes,
+    removed,
     snapshot,
     sources,
     write_inputs,
 )
 from proof import PROFILES, trial
+from search import frontier, report
 
 sys.path.insert(0, str(ROOT / "tools"))
 from research import gnat
@@ -70,7 +73,7 @@ def compile_variant(cwd, build, mode, action, measure, commands):
                     stderr=subprocess.STDOUT,
                     check=True,
                 )
-    if widths:
+    if widths or action == "search":
         assembly = subprocess.check_output(
             [
                 "objdump",
@@ -102,7 +105,7 @@ def native(out, action, variants):
         variants=runs,
     )
     widths = action == "widths"
-    sizes = BOUNDARIES if widths else DEFAULT_SIZES
+    sizes = BOUNDARIES if widths or action == "search" else DEFAULT_SIZES
     modes = ["native", "scalar"] if widths else ["native"]
     binaries = []
     for name in variants:
@@ -119,12 +122,29 @@ def native(out, action, variants):
         write_inputs(cwd, files)
         runs[name] = dict(commands=[], samples={})
         measure = action in ("bench", "replay", "widths") and name != "omit"
+        if action == "search":
+            measure = not removed(name)
         for mode in modes:
             compile_variant(cwd, build, mode, action, measure, runs[name]["commands"])
             if measure:
                 binaries.append((name, mode))
         runs[name]["sources"] = hashes(cwd, files)
 
+    if action == "search":
+        # Each annotation subset gets its own full build and tests. Only share
+        # timings after checking that Count disassembles identically.
+        def code(name):
+            asm = (out / "libs" / name / "count-native.asm").read_text()
+            return asm[asm.index("<fast_strings__count>:") :]
+
+        for name, data in runs.items():
+            timed = name.split("-")[0]
+            if code(name) != code(timed):
+                raise ValueError(f"Count code changed in {name}")
+            data["timed_as"] = timed
+            data["invariants"] = sources(name, True)["src/fast_strings.adb"].count(
+                "Loop_Invariant"
+            )
     if binaries:
         result["workload"] = (
             "FREQUENCY, every eighth byte, best of three batches, ns/call"
@@ -156,7 +176,9 @@ def proofs(out, args, result):
         str(i): gnat.identify(tool) for i, tool in enumerate(args.provers, 1)
     }
     results = result["runs"] = []
-    profiles = ["flow"] if args.action == "flow" else list(PROFILES)
+    profiles = {"flow": ["flow"], "search": ["5000", "7000"]}.get(
+        args.action, list(PROFILES)
+    )
     result["profiles"] = profiles
     with ThreadPoolExecutor(args.workers) as pool:
         jobs = []
@@ -172,7 +194,9 @@ def proofs(out, args, result):
                 0,
             )
             tool["smoke"] = smoke
-            if smoke["status"] == "error":
+            if smoke["status"] == "error" or (
+                args.action == "search" and smoke["status"] != "pass"
+            ):
                 continue
             for rep in range(1, args.reps + 1):
                 for profile in profiles:
@@ -188,19 +212,6 @@ def proofs(out, args, result):
                         )
         for key, job in jobs:
             results.append(dict(tool=key, **job.result()))
-
-
-def frontier(times, invariants):
-    """Minimize both median runtime and invariant count. Keep exact ties."""
-
-    def dominates(a, b):
-        return (
-            times[a] <= times[b]
-            and invariants[a] <= invariants[b]
-            and (times[a] < times[b] or invariants[a] < invariants[b])
-        )
-
-    return [v for v in times if not any(dominates(w, v) for w in times)]
 
 
 def matching_trials(result, key, profile, name):
@@ -320,46 +331,20 @@ def summary(result):
     return "\n".join(lines) + "\n"
 
 
-def main():
-    parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument(
-        "action",
-        choices=["build", "test", "bench", "flow", "prove", "replay", "widths"],
-    )
-    parser.add_argument("--workers", type=int, default=3)
-    parser.add_argument("--reps", type=int, default=2)
-    parser.add_argument("provers", nargs="*")
-    args = parser.parse_intermixed_args()
-    if args.reps < 1 or args.workers < 1:
-        parser.error("reps and workers must be positive")
-    args.provers = args.provers or ["gnatprove"]
-    out = Path(tempfile.mkdtemp(prefix="count-"))
-    print("Results in", out, flush=True)
-    result = dict(
-        start=datetime.now(timezone.utc).isoformat(),
-        revision=git("rev-parse", "HEAD").strip(),
-        runner={
-            p.name: gnat.digest(p)
-            for p in [*Path(__file__).parent.glob("*.py"), Path(gnat.__file__)]
-        },
-        variants=WIDTHS if args.action == "widths" else VARIANTS,
+def replay_count(out, args, result):
+    result.update(
+        variants={"widths": WIDTHS, "search": SEARCH}.get(args.action, VARIANTS),
         base=BASE,
         simple=OLD,
-        host=platform.uname()._asdict(),
-        options=vars(args),
-        cache="fresh directories, GNATPROVE_CACHE unset",
     )
-    (out / "lscpu").write_bytes(subprocess.check_output(["lscpu"]))
     if args.action not in ("prove", "flow"):
         result["native"] = native(out, args.action, result["variants"])
-    if args.action in ("prove", "flow", "replay", "widths"):
+    if args.action in ("prove", "flow", "replay", "widths", "search"):
         proofs(out, args, result)
-    (out / "results.json").write_text(json.dumps(result, indent=2))
-    table = summary(result)
-    (out / "results.md").write_text(table)
-    print(table)
-    if any(
-        "unsupported" in t or t["smoke"]["status"] == "error"
+    return any(
+        "unsupported" in t
+        or t["smoke"]["status"] == "error"
+        or (args.action == "search" and t["smoke"]["status"] != "pass")
         for t in result.get("tools", {}).values()
     ) or any(
         r["status"] == "error"
@@ -371,7 +356,67 @@ def main():
             )
         )
         for r in result.get("runs", [])
-    ):
+    )
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument(
+        "action",
+        choices=[
+            "build",
+            "test",
+            "bench",
+            "flow",
+            "prove",
+            "replay",
+            "widths",
+            "search",
+            "cases",
+        ],
+    )
+    parser.add_argument("--workers", type=int, default=3)
+    parser.add_argument("--reps", type=int, default=2)
+    parser.add_argument("provers", nargs="*")
+    args = parser.parse_intermixed_args()
+    if args.reps < 1 or args.workers < 1:
+        parser.error("reps and workers must be positive")
+    args.provers = args.provers or ["gnatprove"]
+    out = Path(
+        tempfile.mkdtemp(prefix="kernels-" if args.action == "cases" else "count-")
+    )
+    print("Results in", out, flush=True)
+    result = dict(
+        start=datetime.now(timezone.utc).isoformat(),
+        revision=git("rev-parse", "HEAD").strip(),
+        runner={
+            p.name: gnat.digest(p)
+            for p in [*Path(__file__).parent.glob("*.py"), Path(gnat.__file__)]
+        },
+        host=platform.uname()._asdict(),
+        options=vars(args),
+        cache="fresh directories, GNATPROVE_CACHE unset",
+    )
+    (out / "lscpu").write_bytes(subprocess.check_output(["lscpu"]))
+    if args.action == "cases":
+        import cases
+
+        cases.replay(out, args, result)
+        failed = any("unsupported" in t for t in result["tools"].values()) or any(
+            r["status"] != "pass" for r in result["runs"]
+        )
+    else:
+        failed = replay_count(out, args, result)
+    (out / "results.json").write_text(json.dumps(result, indent=2))
+    if args.action == "cases":
+        table = cases.report(result)
+    elif args.action == "search":
+        table = report(result, out)
+    else:
+        table = summary(result)
+    (out / "results.md").write_text(table)
+    print(table)
+    if failed:
         raise SystemExit(1)
 
 

@@ -3,7 +3,7 @@
 import json
 import sys
 
-from count import ROOT, hashes, sources, write_inputs
+from count import ROOT, hashes, removed, sources, write_inputs
 
 sys.path.insert(0, str(ROOT / "tools"))
 from research.gnat import checked_unit, run_proof, unproved
@@ -28,17 +28,23 @@ def inspect_report(data, variant, flow=False):
         required.add("Fast_Strings.Count.Tally")
     names, checks = checked_unit(data, required | {"Fast_Strings"}, flow)
     if not flow:
-        # Tally has one preservation check per invariant. Removing the bound
-        # must leave the equality, even when Count alone proves successfully.
+        # Removing a bound must leave the prefix equalities in the report.
+        counts = {"Fast_Strings.Count": 1}
         if variant != "simple":
-            tally = [
-                c
-                for c in checks
-                if names[c["entity"]] == "Fast_Strings.Count.Tally"
-                and c["rule"] == "VC_LOOP_INVARIANT_PRESERV"
-            ]
-            if len(tally) != (1 if variant == "omit" else 2):
-                raise ValueError("missing Tally preservation checks")
+            drop = removed(variant)
+            counts = {
+                "Fast_Strings.Count.Tally": 2 - ("part" in drop),
+                "Fast_Strings.Count": 3 - ("done" in drop),
+            }
+        for name, count in counts.items():
+            for rule in ("VC_LOOP_INVARIANT_PRESERV", "VC_LOOP_INVARIANT_INIT"):
+                found = sum(
+                    names[c["entity"]] == name and c["rule"] == rule for c in checks
+                )
+                if found != count:
+                    raise ValueError(
+                        f"missing preservation or initialization checks for {name}: expected {count} {rule}"
+                    )
         for name in required:
             rules = {c["rule"] for c in checks if names[c["entity"]] == name}
             expected = {
@@ -48,8 +54,8 @@ def inspect_report(data, variant, flow=False):
             }
             if name.endswith("Prefix_Count"):
                 expected.add("VC_SUBPROGRAM_VARIANT")
-            else:
-                expected.add("VC_LOOP_INVARIANT_PRESERV")
+            elif name == "Fast_Strings.Count" and variant != "simple":
+                expected.add("VC_LOOP_VARIANT")
             if expected - rules:
                 raise ValueError(f"{name} missing {expected - rules}")
     return unproved(names, checks)

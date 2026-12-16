@@ -1,4 +1,12 @@
-# Which byte counter can we afford to prove?
+# Proof frontiers
+
+- [Search block widths and removable invariants](SEARCH.md) with `make search`.
+- [Compare two implementations of three more operations](CASES.md) with
+  `make cases`. Each pair shares one specification.
+- [Replay the original Count study](RESULTS.md) with `make replay` or
+  [compare vectorization](WIDTHS.md) with `make widths`.
+
+## Which byte counter can we afford to prove?
 
 This is the first case in the [research plan](../../docs/RESEARCH.md).
 It compares two implementations of [Fast_Strings.Count](../../libs/fast_strings/src/fast_strings.ads)
