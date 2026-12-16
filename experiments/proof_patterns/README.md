@@ -24,6 +24,7 @@ cold runs agreed in every cell on x86-64 Linux on 2026-12-16.
 
 | GNATprove | Subtotals | Sliding | Frames | Fields | Prefixes | Guided checks proved |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| FSF 15.0 | 0 | 0 | 0 | 1 | 0 | 199/199 |
 | FSF 16.1.0 | 0 | 0 | 0 | 1 | 0 | 199/199 |
 | FSF 16.2.0 | 0 | 0 | 0 | 1 | 0 | 199/199 |
 | Pro 27.1rc (20261210) | 0 | 0 | 0 | 2 | 0 | 202/202 |
@@ -82,21 +83,22 @@ See [Ore.Bit_Cursors.Put_Bits](../../libs/ore/src/ore-bit_cursors.adb#L390).
 two, then a mask to a remainder. The arithmetic [contract](src/fields.ads)
 limits both distances to 0 through 15 because `2**16` would be zero in
 `Unsigned_16`. Omitting both assertions leaves the **postcondition** open
-on the two FSF installations at 2,500 steps.
+on the three FSF installations at 2,500 steps.
 
 Try the direct proof first. Both Pro builds proved `Extract` directly at
-that budget. At 10,000 steps all four proved it directly. The figures
+that budget. At 10,000 steps all five proved it directly. The figures
 below are the step counts reported for individual `Extract` obligations
 in that second experiment. The split reduces the largest step count.
 It also adds two obligations, so this alone cannot establish a time saving.
 
 | GNATprove | Direct postcondition | Shift assertion | Mask assertion | Remaining postcondition |
 | --- | ---: | ---: | ---: | ---: |
+| FSF 15.0 | 2,699 | 1,127 | 792 | 1 |
 | FSF 16.1.0 | 2,639 | 1,174 | 804 | 1 |
 | FSF 16.2.0 | 3,893 | 1,758 | 1,736 | 1 |
 | Pro 27.1rc and 28.0w | 2,313 | 815 | 725 | 1 |
 
-All four proved `Round_Down` directly at both budgets, even though it also
+All five proved `Round_Down` directly at both budgets, even though it also
 combines two operations. The [Ore.Bits lemmas](../../libs/ore/src/ore-bits.adb#L660)
 include a 64-bit case beyond the scope of this experiment.
 

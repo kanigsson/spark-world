@@ -1,10 +1,10 @@
 # Count replay, 2026-12-16
 
 The 224-byte loop ran **5.75 times as fast** as the simple loop on a warm
-1 MiB input. At 16 bytes the simple loop won. At 3,000 and 5,000 Alt-Ergo
-steps, the blocked implementation proved with both Pro installations.
-The two FSF installations needed a higher budget in this sample. All four
-proved both implementations at level 2.
+1 MiB input. At 16 bytes the simple loop won.
+The lowest tested Alt-Ergo budget that proved the blocked loop was
+10,000 steps on FSF 15, 7,000 on both FSF 16 releases and 3,000 on both
+Pro builds. All five proved both implementations at level 2.
 
 ## Runtime
 
@@ -24,40 +24,49 @@ native optimization. AMD Ryzen 9 3950X, Linux x86-64, GCC 16.2.1,
 ## Proof
 
 Open checks for the complete extracted package. Both repetitions agreed.
-The simple loop proved in every configuration. The four numeric columns
-use Alt-Ergo alone. All open checks there hit the step limit. The open
-level-2 checks timed out.
+The four numeric columns use Alt-Ergo alone. The simple loop proved in
+every configuration except FSF 15 at 3,000 steps. FSF 15 reported
+[unrecognized answers](SEARCH.md#proof-results) for the open checks in
+those columns. The newer releases reported step limits. The open level-2
+checks timed out.
 
 | GNATprove | Body | 3,000 | 5,000 | 7,000 | 10,000 | Level 2 |
 | --- | --- | ---: | ---: | ---: | ---: | ---: |
+| FSF 15.0 | simple | 1 | 0 | 0 | 0 | 0 |
+| FSF 15.0 | block | 6 | 4 | 3 | 0 | 0 |
 | FSF 16.1.0 | block | 5 | 2 | 0 | 0 | 0 |
 | FSF 16.2.0 | block | 5 | 2 | 0 | 0 | 0 |
 | Pro 27.1rc (20261210) | block | 0 | 0 | 0 | 0 | 0 |
 | Pro 28.0w (20261215) | block | 0 | 0 | 0 | 0 | 0 |
+| FSF 15.0 | omit | 7 | 4 | 4 | 1 | 1 |
 | FSF 16.1.0 | omit | 5 | 3 | 1 | 1 | 1 |
 | FSF 16.2.0 | omit | 5 | 3 | 1 | 1 | 1 |
 | Pro 27.1rc (20261210) | omit | 2 | 1 | 1 | 1 | 1 |
 | Pro 28.0w (20261215) | omit | 2 | 1 | 1 | 1 | 1 |
 
-The `omit` control removes `Natural (Part) <= J`. At 7,000 steps and
-above, every installation left exactly the preservation of the remaining
-prefix-count invariant in Tally open. With the bound, the prover can rule
+The `omit` control removes `Natural (Part) <= J`. At 10,000 steps, every
+installation left exactly the preservation of the remaining prefix-count
+invariant in Tally open. With the bound, the prover can rule
 out wrapping on the next addition to the 8-bit subtotal. Two extra checks
 made the proof easier.
 
 At 16 bytes, simple dominates block in runtime and amount of proof guidance.
 For the three larger inputs, both are on the observed frontier when both
-prove. At 3,000 steps with either FSF installation only simple qualifies.
+prove. At 3,000 steps only simple qualifies on FSF 16. Neither body
+qualifies on FSF 15 at that budget.
 
 ## Scope
 
-Run `make replay REPS=2 WORKERS=6` with the four installations configured
-as in the [instructions](README.md). Native timings precede proof. Concurrent
+Run `make -C tools/research OPTIONS="--only replay"` from the repository
+root with the five installations configured in the [shared runner](../../tools/research/README.md).
+Use `make replay REPS=2 WORKERS=6` in this directory for a [cold run](README.md).
+Native timings precede proof. Concurrent
 proof runs are suitable for comparing outcomes here. Use sequential runs to
-study timing. The tested steps give sample points, not a minimum budget.
+study timing. The minimum passing budget may lie between sample points.
 
 | GNATprove | Bundled GCC runtime | Why3 | Alt-Ergo |
 | --- | --- | --- | --- |
+| FSF 15.0 | 15.1.0 | 1.7.1+git | 2.6.0 |
 | FSF 16.1.0 | 16.1.0 | 1.8.2+git | 2.6.1 |
 | FSF 16.2.0 | 16.1.0 | 1.8.2+git | 2.6.5 |
 | Pro 27.1rc | 15.3.1 | 1.8.2+git | 2.6.1 |

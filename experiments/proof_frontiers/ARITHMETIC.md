@@ -1,7 +1,7 @@
 # When does regrouping arithmetic change a proof?
 
 For an unsigned decimal digit counter with a one-digit recursive model,
-**write the two-digit update as `Q / 10 / 10`**. All four distributions
+**write the two-digit update as `Q / 10 / 10`**. All five distributions
 proved this version. Dividing by 100 left the same loop invariant open
 on both word sizes. The difference disappeared in bases 2 and 16.
 
@@ -14,15 +14,15 @@ invariants fixed.
 
 | Radix R | Reference | Change only division to `Q / (R * R)` | Change only multiplication to `Q * R * R` |
 | ---: | ---: | ---: | ---: |
-| 2 | 16/16 | 16/16 | 16/16 |
-| 10 | 16/16 | 0/16 | 16/16 |
-| 16 | 16/16 | 16/16 | 16/16 |
+| 2 | 20/20 | 20/20 | 20/20 |
+| 10 | 20/20 | 0/20 | 20/20 |
+| 16 | 20/20 | 20/20 | 20/20 |
 
 Each cell counts complete package proofs over two widths (Unsigned_32
-and Unsigned_64), four distributions and two cold repetitions. We used
-GNATprove FSF 16.1.0, FSF 16.2.0, Pro 27.1rc (20261210) and Pro 28.0w
+and Unsigned_64), five distributions and two cold repetitions. We used
+GNATprove FSF 15.0, FSF 16.1.0, FSF 16.2.0, Pro 27.1rc (20261210) and Pro 28.0w
 (20261215) with Z3 and cvc5, 5,000 steps, a ten-second timeout and
-counterexamples disabled. All 16 open proofs reached the step limit
+counterexamples disabled. All 20 open proofs reached the step limit
 on preservation of the `Places` invariant. All other checks proved.
 
 The invariant counts digits already removed plus the length of the

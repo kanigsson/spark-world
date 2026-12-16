@@ -23,6 +23,14 @@ in comparison order. Append a new executable and run the same command.
 The runner identifies each installation on every invocation, so a new
 build installed at an existing path gets its own results.
 
+To include the older FSF distribution, put its executable first. The
+`sparkfsf-15.1.0-1` installation reports **FSF 15.0** for GNATprove and
+15.1.0 for the bundled GCC. The tables use GNATprove's label. This version
+reports individual Why3 attempts. The runner recognizes explicit step
+limits and timeouts. An unrecognized prover answer stays `unknown` and
+cannot establish a gain or regression in the Count search. These trials
+will run again on subsequent comparisons, even with unchanged inputs.
+
 If an earlier installation is gone, set `PREVIOUS_RUN` to the absolute
 directory containing its `index.md` and `NEW_GNATPROVE` to the new executable.
 

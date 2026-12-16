@@ -7,7 +7,7 @@ from count import ROOT, hashes, removed, sources, write_inputs
 
 sys.path.insert(0, str(ROOT / "tools"))
 from research import history
-from research.gnat import checked_unit, unproved
+from research.gnat import checked_unit, proof_status, unproved
 
 PROFILES = {
     "level2": ["--level=2"],
@@ -88,15 +88,7 @@ def trial(directory, tool, variant, profile, rep):
         result.update(
             checks=len(data["flow"]) + len(data.get("proof", [])), failures=failures
         )
-        result["status"] = (
-            "pass"
-            if not failures
-            else (
-                "timeout"
-                if any(f["reason"] == "time" for f in failures)
-                else "unproved"
-            )
-        )
+        result["status"] = proof_status(failures)
 
     result = history.measure(directory, tool, switches, rep, validate)
     result.update(variant=variant, profile=profile, rep=rep)

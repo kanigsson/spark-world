@@ -71,10 +71,7 @@ def prove(folder, tool, files, body, rep):
         count, failures = inspect(json.loads(path.read_text()), body)
         if run["exit"] != int(bool(failures)):
             raise ValueError("exit status disagrees with report")
-        status = "unproved" if failures else "pass"
-        if any(f["reason"] == "time" for f in failures):
-            status = "timeout"
-        run.update(status=status, checks=count, failures=failures)
+        run.update(status=gnat.proof_status(failures), checks=count, failures=failures)
 
     run = history.measure(folder, tool, flags, rep, validate)
     print(folder.name, run["status"], run.get("detail", ""), flush=True)

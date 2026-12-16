@@ -14,30 +14,46 @@ is unchanged.
 
 Each entry counts successful widths out of seven. Both repetitions had
 to prove all checks, including the nested `Tally` body. The simple loop
-proved in every configuration. The two FSF releases agreed, as did the
-two Pro builds.
+proved in every configuration. At 7,000 steps the FSF 16 releases
+proved 14 blocked variants each. FSF 15 proved only the simple loop.
 
 | GNATprove | Alt-Ergo steps | Both bounds | Drop Done | Drop Part | Drop both |
 | --- | ---: | ---: | ---: | ---: | ---: |
+| FSF 15.0 | 5,000 and 7,000 | 0 | 0 | 0 | 0 |
 | FSF 16.1.0 and 16.2.0 | 5,000 | 0 | 0 | 0 | 0 |
 | Pro 27.1rc (20261210) and 28.0w (20261215) | 5,000 | 7 | 7 | 0 | 0 |
-| All four | 7,000 | 7 | 7 | 0 | 0 |
+| Both FSF 16 and both Pro builds | 7,000 | 7 | 7 | 0 | 0 |
+
+FSF 15 reported unrecognized Alt-Ergo answers on every blocked variant.
+The zeros count complete proofs. The [runner](../../tools/research/README.md)
+classifies these outcomes as inconclusive when comparing releases. At
+7,000 steps the remaining checks included the tail invariant, the result
+range and the postcondition. Removing Part also left the subtotal
+equation open.
+
+For one diagnostic, we saved the 224-byte loop's subtotal preservation
+obligation with `--debug-save-vcs --limit-line=fast_strings.adb:32`.
+The bundled Alt-Ergo 2.6.0 reported `Step_limit_reached` at 5,000 steps
+when run directly on that file and proved it in 5,475 steps with a
+7,000-step allowance. That explains one unrecognized answer.
+
+The four newer installations gave the following results.
 
 - **Part** means `Natural (Part) <= J`. All 224 runs without it reached
   the step limit on preservation of the subtotal equation. This agrees
   with the [smaller examples](../proof_patterns/README.md#bound-the-subtotal).
 - **Done** means `Done <= S'Length`. Removing it preserved every passing
   proof. It did have a measurable effect on some failing proofs. At
-  5,000 steps the FSF builds left an additional outer invariant open at
+  5,000 steps the FSF 16 builds left an additional outer invariant open at
   widths 32 and 128 when this bound was absent.
-- At 5,000 steps both FSF builds left a range check and the postcondition
+- At 5,000 steps both FSF 16 builds left a range check and the postcondition
   of Count open on every blocked variant. Changing the width alone never
   moved a proof across the budget threshold. The comparison concerns
   complete tool distributions. It cannot isolate the cause of a difference.
 
 ## Time and guidance
 
-At 5,000 steps on FSF, the frontier contains only the simple loop.
+At 5,000 steps on FSF and at 7,000 on FSF 15, only the simple loop qualifies.
 The plot covers the other six configurations. The suffix `-done` denotes
 the omitted bound. The simple loop remains on every frontier because it
 needs just one invariant. The best blocked loop earns a place only when
@@ -76,8 +92,8 @@ AMD Ryzen 9 3950X and GCC 16.2.1 (20261214) with native optimization.
    alternating the order over five runs before starting proofs.
 3. [Prove](proof.py) every candidate twice at both budgets on every
    installation, using fresh directories, no result cache, a five-second
-   timeout and counterexamples disabled. All 464 trials agreed across
-   repetitions and none timed out.
+   timeout and counterexamples disabled. The original 464 trials and
+   116 additional FSF 15 trials agreed across repetitions. None timed out.
 4. [Generate](search.py) the Markdown tables and SVG plots from the
    recorded samples. The runner keeps the input hashes, raw measurements,
    proof diagnostics and tool identities outside Git. Only complete

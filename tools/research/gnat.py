@@ -90,20 +90,49 @@ def checked_unit(data, expected, flow=False):
     return names, checks
 
 
+def failure_reason(check):
+    if "unproved_status" in check:
+        why = check["unproved_status"]
+        return next((k for k in ("time", "steps", "memory") if why.get(k)), "unknown")
+
+    # FSF 15 reports individual Why3 attempts instead of an aggregate.
+    # An unrecognized answer is not evidence that a step limit was hit.
+    def attempts(goals):
+        for goal in goals:
+            for attempt in goal["proof_attempts"].values():
+                yield " ".join(attempt["result"].split())
+            for children in goal["transformations"].values():
+                yield from attempts(children)
+
+    results = set(attempts(check["check_tree"]))
+    results.discard("Valid")
+    if "Timeout" in results:
+        return "time"
+    if results == {"Step limit exceeded"}:
+        return "steps"
+    return "unknown"
+
+
+def proof_status(failures):
+    """Only explicit resource limits support a comparison at a fixed budget."""
+    reasons = {f["reason"] for f in failures}
+    if not reasons:
+        return "pass"
+    if "time" in reasons:
+        return "timeout"
+    return "unproved" if reasons == {"steps"} else "unknown"
+
+
 def unproved(names, checks):
     failures = []
     for c in checks:
         if c["severity"] != "info":
-            why = c["unproved_status"]
-            reason = next(
-                (k for k in ("time", "steps", "memory") if why.get(k)), "unknown"
-            )
             failures.append(
                 dict(
                     entity=names[c["entity"]],
                     rule=c["rule"],
                     line=c["line"],
-                    reason=reason,
+                    reason=failure_reason(c),
                 )
             )
     return failures

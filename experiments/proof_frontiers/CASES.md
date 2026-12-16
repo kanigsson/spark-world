@@ -38,7 +38,7 @@ is about 3.3 times as fast with the same number of invariants.
 
 Writing the two-digit update as `Q / 10 / 10` follows two steps of the
 recursive model. Replacing it with `Q / 100` left invariant preservation
-open at 5,000 Z3 steps on all four installations in a focused trial.
+open at 5,000 Z3 steps on all five installations in a focused trial.
 GCC generated identical disassembly for `kernels__places` in both cases.
 This is a source-level change that helped the prover at no observed
 machine-code cost on this compiler.
@@ -71,8 +71,8 @@ are ordinary Ada, outside the proof. The benchmark checks accumulated
 results. Each body passed 5,214 tests.
 
 The 2026-12-16 replay used the [same hardware and compiler](SEARCH.md#replay)
-as Count. GNATprove FSF 16.1.0 and 16.2.0 proved 116 baseline and 124
-alternative checks. Pro 27.1rc (20261210) and 28.0w (20261215) proved
+as Count. GNATprove FSF 15.0, 16.1.0 and 16.2.0 each proved 116 baseline
+and 124 alternative checks. Pro 27.1rc (20261210) and 28.0w (20261215) proved
 118 and 126. Each body ran twice per installation with fresh directories,
 caching disabled, Z3 at 5,000 steps, a ten-second timeout and counterexamples
 disabled. The runner requires complete package proofs including ghost models,

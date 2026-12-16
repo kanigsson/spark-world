@@ -8,7 +8,7 @@ was about 1.39 times as fast as the narrower one.
 
 ## Measurements
 
-Run `make widths WORKERS=6 REPS=1` with the four installations from the
+Run `make widths WORKERS=6 REPS=2` with the five installations from the
 [Count replay](RESULTS.md). These results are from 2026-12-16 on the same
 machine and compiler. Each entry is median ns per call across five runs
 in alternating order. Each run uses the best of three batches. Every
@@ -41,9 +41,11 @@ The 128-byte body has exactly the same proof guidance as the 224-byte
 body. Each uses five loop invariants, a loop variant and a helper contract.
 The simple loop uses one invariant. In this first run the two widths gave
 the same proof outcomes at every setting. Both proved at level 2 on all
-four installations. With Alt-Ergo alone, both proved at all four budgets
-on 27.1rc and 28.0w and at 7,000 and 10,000 steps on FSF 16.1 and 16.2.
-At 3,000 and 5,000 steps on FSF only the simple loop qualified.
+five installations. With Alt-Ergo alone, both proved at all four budgets
+on 27.1rc and 28.0w, at 7,000 and 10,000 steps on FSF 16.1 and 16.2,
+and at 10,000 steps on FSF 15. Only the simple loop qualified at lower
+budgets, except at 3,000 steps on FSF 15 where no body qualified.
+The [Count replay](RESULTS.md#proof) explains the FSF 15 diagnostics.
 
 When all three qualify, the frontier by invariant count and median time is
 as follows.

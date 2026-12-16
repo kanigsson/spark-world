@@ -8,6 +8,41 @@ import unittest
 from unittest.mock import patch
 
 from run import history
+from research import gnat
+
+
+class ReportTests(unittest.TestCase):
+    def test_legacy_attempts(self):
+        def reason(*results):
+            attempts = {k: {"result": v} for k, v in enumerate(results)}
+            goal = dict(proof_attempts=attempts, transformations={})
+            return gnat.failure_reason({"check_tree": [goal]})
+
+        steps = "Step limit\nexceeded"
+        unknown = "Unknown\n(unrecognized prover answer)"
+        self.assertEqual(reason(steps, steps), "steps")
+        self.assertEqual(reason(steps, "Timeout"), "time")
+        self.assertEqual(reason(unknown, steps), "unknown")
+        self.assertEqual(reason("Valid", unknown), "unknown")
+        self.assertEqual(reason(), "unknown")
+        with self.assertRaises(KeyError):
+            gnat.failure_reason({})
+
+    def test_nested_timeout(self):
+        child = dict(proof_attempts={"Z3": {"result": "Timeout"}}, transformations={})
+        goal = dict(
+            proof_attempts={"Z3": {"result": "Step limit\nexceeded"}},
+            transformations={"introduce_premises": [child]},
+        )
+        self.assertEqual(gnat.failure_reason({"check_tree": [goal]}), "time")
+
+    def test_explicit_status_takes_precedence(self):
+        check = dict(unproved_status={"time": True}, check_tree=[])
+        self.assertEqual(gnat.failure_reason(check), "time")
+        failures = [{"reason": "steps"}]
+        self.assertEqual(gnat.proof_status(failures), "unproved")
+        failures.append({"reason": "unknown"})
+        self.assertEqual(gnat.proof_status(failures), "unknown")
 
 
 class HistoryTests(unittest.TestCase):

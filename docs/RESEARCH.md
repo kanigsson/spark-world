@@ -42,8 +42,9 @@ such as a record of attempts to repair a proof after a change.
    Replay the union of the resulting variants on every release. A technique
    discovered with a new tool may also work with older ones.
 
-Start with GNATprove FSF 16.1 and 16.2, SPARK Pro 27.1 and dated SPARK 28w
-builds. Record the exact GNATprove, Why3, solver, runtime and SPARKlib versions.
+Compare GNATprove FSF 15.0 (GCC 15.1.0), FSF 16.1 and 16.2, SPARK Pro
+27.1 and dated SPARK 28w builds. Record the exact GNATprove, Why3,
+solver, runtime and SPARKlib versions.
 Compare complete distributions first. Isolate individual components later
 where compatible. Solver steps are specific to the prover and its version.
 
@@ -161,7 +162,7 @@ the history with a cold run.
 
 **Which equivalent Ada formulations make a proof easier without slowing
 down the program?** Start by reproducing the [decimal digit count](../experiments/proof_frontiers/CASES.md#a-proof-sensitive-division).
-At 5,000 Z3 steps, all four installations proved the loop invariant with
+At 5,000 Z3 steps, all five installations proved the loop invariant with
 `Q / 10 / 10` and left preservation open with `Q / 100`. GCC produced
 identical machine code for both versions on the test machine.
 
@@ -199,7 +200,7 @@ Rerun the full tests and proofs on each proposed reduction.
 Publish a table by project, release and budget showing the original and
 smallest successful annotation sets found, proof cost and repeatability.
 Replay each reduction across releases to distinguish guidance already
-removable on FSF 16.1 from guidance that becomes removable on later
+removable on FSF 15 from guidance that becomes removable on later
 builds. Reserve claims of minimality for exhaustively searched sets.
 
 ### 7. Track verification progress across releases
