@@ -268,12 +268,18 @@ class GuidanceTest(unittest.TestCase):
         import guidance as g
 
         variants = dict(g.generate())
-        self.assertEqual(len(variants), 99)
-        self.assertEqual(len({v[g.BODY] for v in variants.values()}), 99)
+        self.assertEqual(len(variants), 147)
+        self.assertEqual(len({v[g.BODY] for v in variants.values()}), 147)
         specs = {}
         for name, files in variants.items():
             op = name.split("-")[0]
-            self.assertEqual(specs.setdefault(op, files[g.SPEC]), files[g.SPEC])
+            # Blocked substring search additionally includes the two byte
+            # overloads. Both implementations must retain identical Matches
+            # and substring contracts, including the zero/empty cases.
+            spec = files[g.SPEC]
+            if op == "substring":
+                spec = spec[spec.index("   --  An empty pattern") :]
+            self.assertEqual(specs.setdefault(op, spec), spec)
             base = variants[g.family(name)]
             code = files[g.BODY]
             if name.endswith("+assert"):
@@ -286,7 +292,10 @@ class GuidanceTest(unittest.TestCase):
             self.assertEqual(
                 g.INVARIANT.sub("", code), g.INVARIANT.sub("", base[g.BODY])
             )
-            self.assertEqual(files[g.BODY].count("Loop_Invariant"), len(g.kept(name)))
+            self.assertEqual(
+                files[g.BODY].count("Loop_Invariant"),
+                len(g.kept(name)) + g.text_cases.frozen(g.family(name)),
+            )
         self.assertIn("function Possible", variants["probe-sliding-possible"][g.BODY])
         self.assertIn("function Tally", variants["count-block-part"][g.BODY])
         full = g.full_sources("count-block-done", variants["count-block-done"])
@@ -300,6 +309,106 @@ class GuidanceTest(unittest.TestCase):
         )
         with self.assertRaisesRegex(ValueError, "unexpected executable change"):
             g.full_sources("count-block-done", variants["count-block-part"])
+
+    def test_utf8_and_search_closure(self):
+        import guidance as g
+
+        variants = dict(g.generate(g.study_families("utf8-search")))
+        self.assertEqual(len(variants), 48)
+        self.assertEqual(sum(g.reduction(n) for n in variants), 42)
+        original = sources("block", False)
+        for n in (
+            "utf8-block-range",
+            "utf8-block+bounds",
+            "substring-block+bounds",
+            "substring-block-window-outside-anchor-shrink-excluded",
+            "substring-scalar",
+        ):
+            files = variants[n]
+            lib = g.full_sources(n, files)
+            self.assertEqual(original[g.SPEC], lib[g.SPEC])
+            base = g.family(n)
+            target = g.text_cases.target
+            self.assertEqual(
+                target(lib[g.BODY], base).split(), target(files[g.BODY], base).split()
+            )
+            self.assertEqual(
+                g.budget(n, "5000"), "z3-5000" if n.startswith("utf8-") else "5000"
+            )
+        for n, count in (("utf8-block", 4), ("substring-block", 8)):
+            variants_of_base = [
+                f[g.BODY] for k, f in variants.items() if g.family(k) == n
+            ]
+            self.assertEqual(
+                min(b.count("Loop_Invariant") for b in variants_of_base), count
+            )
+            frozen = g.INVARIANT.findall(variants[n][g.BODY])[:count]
+            for body in variants_of_base:
+                self.assertEqual(g.INVARIANT.findall(body)[:count], frozen)
+        for n, lines in (
+            ("utf8-scalar", 2),
+            ("utf8-block", 34),
+            ("utf8-block-range", 33),
+            ("substring-scalar", 6),
+            ("substring-block", 86),
+        ):
+            files = variants[n]
+            self.assertEqual(g.guidance_lines(files[g.BODY], files[g.SPEC]), lines)
+
+    def test_both_search_overloads_must_be_proved(self):
+        import guidance as g
+
+        # The byte and substring Find have the same name. A name-set test
+        # would still succeed if either overload disappeared from the report.
+        bodies = [
+            ("Fast_Strings", 0, 0),
+            ("Matches", 0, 0),
+            ("Find", 3, 1),
+            ("Reverse_Find", 3, 1),
+            ("Find", 0, 0),
+            ("Reverse_Find", 0, 0),
+            ("Contains", 1, 0),
+            ("Search", 5, 2),
+            ("May_Match", 0, 0),
+            ("May_Match.Possible", 1, 0),
+        ]
+        data = dict(
+            entities={},
+            spark={},
+            flow=[],
+            proof=[],
+            skip_proof=[],
+            skip_flow_proof=[],
+            stop_reason="STOP_REASON_NONE",
+            progress="PROGRESS_PROOF",
+        )
+        for i, (op, count, variants) in enumerate(bodies):
+            data["entities"][str(i)] = {"name": ("Fast_Strings." + op if i else op)}
+            data["spark"][str(i)] = "all"
+            if i:
+                rules = ["SUBPROGRAM_TERMINATION"] + ["VC_LOOP_VARIANT"] * variants
+                rules += ["VC_LOOP_INVARIANT_INIT", "VC_LOOP_INVARIANT_PRESERV"] * count
+                if op != "Matches":
+                    rules.append("VC_POSTCONDITION")
+                if op != "Contains":
+                    rules.append("VC_RANGE_CHECK")
+                if variants or op in ("May_Match", "May_Match.Possible", "Matches"):
+                    rules.append("VC_OVERFLOW_CHECK")
+                if variants or op in ("May_Match", "May_Match.Possible", "Contains"):
+                    rules.append("VC_INDEX_CHECK")
+                if variants or op == "May_Match":
+                    rules.append("VC_PRECONDITION")
+                data["proof"].extend(
+                    dict(entity=i, rule=r, severity="info") for r in rules
+                )
+        self.assertFalse(g.inspect(data, "substring-block")[1])
+        check = data["proof"].pop()
+        with self.assertRaisesRegex(ValueError, "missing .*VC_INDEX_CHECK"):
+            g.inspect(data, "substring-block")
+        data["proof"].append(check)
+        data["spark"].pop("4")
+        with self.assertRaisesRegex(ValueError, "missing"):
+            g.inspect(data, "substring-block")
 
     def test_scan_rewrites_and_shared_helper(self):
         import guidance as g
@@ -365,6 +474,13 @@ class GuidanceTest(unittest.TestCase):
         self.assertEqual(point("reverse-block+assert", rows)["tight"], "missing")
         rows.append(("500", 2, "timeout"))
         self.assertEqual(point("reverse-block+assert", rows)["tight"], "mixed")
+        rows = [("z3-10000", 0, "pass"), ("z3-5000", 0, "pass")]
+        self.assertFalse(point("utf8-block-range", rows)["eligible"])
+        rows.append(("level2", 0, "pass"))
+        reduced = point("utf8-block-range", rows)
+        self.assertTrue(reduced["eligible"])
+        self.assertEqual(reduced["inv"], 6)
+        self.assertEqual(point("substring-block", [("10000", 0, "pass")])["inv"], 13)
 
     def test_line_count_excludes_shared_contract(self):
         import guidance as g

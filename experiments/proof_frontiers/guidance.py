@@ -14,6 +14,7 @@ import sys
 from count import BASE, OLD, ROOT, git, hashes, snapshot, sources, write_inputs
 from proof import PROFILES as COUNT_PROFILES
 import scans
+import text_cases
 
 PROFILES = {
     **COUNT_PROFILES,
@@ -41,6 +42,7 @@ FAMILIES = {
     "probe-direct": ("rejected",),
     "probe-sliding": ("possible",),
     **scans.FAMILIES,
+    **text_cases.FAMILIES,
 }
 
 
@@ -50,6 +52,8 @@ def between(text, start, stop):
 
 
 def implementation(name, isolated):
+    if name in text_cases.FAMILIES:
+        return text_cases.implementation(name, isolated)
     if name.startswith("count-"):
         return sources("simple" if name == "count-scalar" else "block", isolated)
     files = sources("block", False)
@@ -110,7 +114,11 @@ def generate(families=FAMILIES):
         isolated = implementation(family, True)
         body = isolated[BODY]
         matches = list(INVARIANT.finditer(body))
-        if len(matches) != len(labels) or len(labels) != body.count("Loop_Invariant"):
+        fixed = text_cases.frozen(family)
+        matches = matches[fixed:]
+        if len(matches) != len(labels) or len(labels) + fixed != body.count(
+            "Loop_Invariant"
+        ):
             raise ValueError(f"unexpected guidance in {family}")
         for n in range(len(labels) + 1):
             for drop in combinations(range(len(labels)), n):
@@ -120,6 +128,11 @@ def generate(families=FAMILIES):
                     m = matches[i]
                     code = code[: m.start()] + code[m.end() :]
                 yield name, {**isolated, BODY: code}
+        if family in text_cases.FAMILIES and family.endswith("-block"):
+            yield family + "+bounds", {
+                **isolated,
+                BODY: text_cases.rewrite(body, family),
+            }
         if family in scans.EDITS:
             forms = ("exists", "bounds", "assert")
             if family == "ascii-block":
@@ -143,6 +156,8 @@ def kept(name):
 
 def inspect(data, name):
     inv = set(kept(name))
+    if family(name) in text_cases.FAMILIES:
+        return text_cases.inspect(data, family(name), inv)
     # Independent inventory of entities and invariant ownership. Removing
     # guidance must never remove a helper's postcondition or termination check.
     groups = {
@@ -250,9 +265,9 @@ def trial(out, tools, key, name, files, profile, rep):
 
 
 def budget(name, steps):
-    # Alt-Ergo cannot close the bitwise ASCII_Chunk invariant in the
-    # reference run. Keep that screen and use Z3 throughout the ASCII plot.
-    return "z3-" + steps if name.startswith("ascii-") else steps
+    # ASCII_Prefix and Is_UTF8 both rely on the bitwise ASCII_Chunk
+    # invariant. Compare each against its scalar loop with Z3.
+    return "z3-" + steps if name.startswith(("ascii-", "utf8-")) else steps
 
 
 def batch(out, tools, variants, profile, reps, workers):
@@ -283,12 +298,15 @@ def full_sources(name, files):
     old = fragment(implementation(base, True)[BODY])
     # Preserve line numbers in the executable's exception paths. Otherwise
     # deleting a pragma changes the immediate operands of GNAT run-time checks.
-    labels = iter(FAMILIES[base])
+    labels = iter([None] * text_cases.frozen(base) + list(FAMILIES[base]))
+    preserve = {None, *kept(name)}
     new = INVARIANT.sub(
-        lambda m: m[0] if next(labels) in kept(name) else "\n" * m[0].count("\n"), old
+        lambda m: m[0] if next(labels) in preserve else "\n" * m[0].count("\n"), old
     )
     form = name.partition("+")[2]
-    if form:
+    if form and base in text_cases.FAMILIES:
+        new = text_cases.rewrite(new, base)
+    elif form:
         new = scans.reformulate(new, base, form)
     if new.split() != fragment(files[BODY]).split():
         raise ValueError("unexpected executable change")
@@ -296,11 +314,12 @@ def full_sources(name, files):
         # Give the additional assertion a spare line in the other builds.
         advance = scans.EDITS[base]["advance"]
         new = new.replace(advance, "\n" + advance)
-    pairs = (
-        zip(scans.fragments(old, base), scans.fragments(new, base), strict=True)
-        if base in scans.FAMILIES
-        else [(old, new)]
-    )
+    if base in text_cases.FAMILIES:
+        pairs = [(text_cases.target(old, base), text_cases.target(new, base))]
+    elif base in scans.FAMILIES:
+        pairs = zip(scans.fragments(old, base), scans.fragments(new, base), strict=True)
+    else:
+        pairs = [(old, new)]
     for before, after in pairs:
         if full[BODY].count(before) != 1:
             raise ValueError("missing or ambiguous library body")
@@ -336,23 +355,27 @@ def native(out, variants):
     for name, files in variants.items():
         folder = out / "libs" / name
         full = full_sources(name, files)
-        # Only the benchmark build exposes private operations. Preserve
-        # May_Match's original inlining and measure one public call.
-        full[SPEC] = full[SPEC].replace(
-            "end Fast_Strings;", f"{probe};\n{prefix};\nend Fast_Strings;"
+        driver = (
+            "bench_text" if family(name) in text_cases.FAMILIES else "bench_guidance"
         )
-        full[BODY] = full[BODY].replace(
-            "end Fast_Strings;",
-            f"{probe}\n   is (May_Match (S, Pattern, From));\n"
-            f"{prefix}\n   is (ASCII_Prefix (S));\nend Fast_Strings;",
-        )
+        if driver == "bench_guidance":
+            # Only the benchmark build exposes private operations. Preserve
+            # May_Match's original inlining and measure one public call.
+            full[SPEC] = full[SPEC].replace(
+                "end Fast_Strings;", f"{probe};\n{prefix};\nend Fast_Strings;"
+            )
+            full[BODY] = full[BODY].replace(
+                "end Fast_Strings;",
+                f"{probe}\n   is (May_Match (S, Pattern, From));\n"
+                f"{prefix}\n   is (ASCII_Prefix (S));\nend Fast_Strings;",
+            )
         full.update(
             {
                 "tests.gpr": snapshot("tests.gpr").replace(
-                    '"string_tests.adb"', '"string_tests.adb", "bench_guidance.adb"'
+                    '"string_tests.adb"', f'"string_tests.adb", "{driver}.adb"'
                 ),
                 "tests/string_tests.adb": snapshot("tests/string_tests.adb"),
-                "tests/bench_guidance.adb": (HERE / "bench_guidance.adb").read_text(),
+                f"tests/{driver}.adb": (HERE / f"{driver}.adb").read_text(),
             }
         )
         write_inputs(folder, full)
@@ -370,6 +393,7 @@ def native(out, variants):
         (folder / "native.asm").write_bytes(asm)
         entry = runs[name] = dict(
             command=cmd,
+            driver=driver,
             tests=tests,
             sources=hashes(folder, full),
             assembly=history.digest(asm),
@@ -381,7 +405,7 @@ def native(out, variants):
     for i in range(5):
         for name in bodies[:: 1 if i % 2 == 0 else -1]:
             output = subprocess.check_output(
-                ["./obj/tests-native/bench_guidance", name.split("-")[0]],
+                ["./obj/tests-native/" + runs[name]["driver"], name.split("-")[0]],
                 cwd=out / "libs" / name,
                 text=True,
             )
@@ -399,11 +423,12 @@ def native(out, variants):
 def inspect_library(data, files):
     # Include both overloads of Find and Reverse_Find. A set alone would
     # accept a report missing a whole body.
-    contracts = """Is_UTF8 To_Upper_ASCII Valid_Block Find To_Lower_ASCII Is_ASCII
-      Reverse_Find Find Count May_Match Replace Reverse_Find ASCII_Prefix
-      Prefix_Count Contains ASCII_Chunk Search""".split()
-    if "end ASCII_Chunk;" not in files[BODY]:
-        contracts.remove("ASCII_Chunk")
+    contracts = """Is_UTF8 To_Upper_ASCII Find To_Lower_ASCII Is_ASCII
+      Reverse_Find Find Count Replace Reverse_Find ASCII_Prefix
+      Prefix_Count Contains""".split()
+    for helper in ("Valid_Block", "ASCII_Chunk", "Search", "May_Match"):
+        if f"end {helper};" in files[BODY]:
+            contracts.append(helper)
     if "end Tally;" in files[BODY]:
         contracts.append("Count.Tally")
     if "end Possible;" in files[BODY]:
@@ -425,22 +450,32 @@ def inspect_library(data, files):
     return len(checks), gnat.unproved(names, checks)
 
 
+def study_families(action):
+    return {"scans": scans.FAMILIES, "utf8-search": text_cases.FAMILIES}.get(
+        action, FAMILIES
+    )
+
+
+def discovery(out, tools, variants, steps, workers):
+    # Also probe ASCII with Alt-Ergo to keep the earlier solver comparison.
+    runs = []
+    for profile in (steps, "z3-" + steps):
+        group = {
+            n: f
+            for n, f in variants.items()
+            if budget(n, steps) == profile or n.startswith("ascii-")
+        }
+        if group:
+            runs.extend(batch(out, tools, group, profile, [0], workers))
+    return runs
+
+
 def replay(out, args, result):
     tools = history.tools(args.provers)
-    variants = dict(generate(scans.FAMILIES if args.action == "scans" else FAMILIES))
-    screen = batch(out, tools, variants, "10000", [0], args.workers)
-    ascii_variants = {n: f for n, f in variants.items() if n.startswith("ascii-")}
-    screen += batch(out, tools, ascii_variants, "z3-10000", [0], args.workers)
+    variants = dict(generate(study_families(args.action)))
+    screen = discovery(out, tools, variants, "10000", args.workers)
     finalists = selected(variants, screen)
-    stress = batch(out, tools, finalists, "5000", [0], args.workers)
-    stress += batch(
-        out,
-        tools,
-        {n: f for n, f in finalists.items() if n in ascii_variants},
-        "z3-5000",
-        [0],
-        args.workers,
-    )
+    stress = discovery(out, tools, finalists, "5000", args.workers)
     # Exploratory follow-up around the observed Alt-Ergo step boundary.
     reverse = {n: f for n, f in finalists.items() if n.startswith("reverse-")}
     stress += batch(out, tools, reverse, "500", [1, 2], args.workers)
@@ -521,7 +556,7 @@ def summary(result):
                     tool=key,
                     name=name,
                     base=family(name),
-                    inv=len(kept(name)),
+                    inv=len(kept(name)) + text_cases.frozen(family(name)),
                     screen=screen,
                     status=state,
                     library=library,
@@ -536,32 +571,43 @@ def summary(result):
     return points
 
 
-def guidance_lines(body):
+def guidance_lines(body, spec=""):
     """Physical lines in pragmas and helper contracts in the frozen source."""
-    # Exclude the shared operation contract, including private May_Match.
-    # Each helper has one Pre/Post pair immediately before its body.
-    contracts = re.findall(r"^ +Pre +=>.*?(?=^ +is$)", body, re.M | re.S)
-    if "function May_Match" in body:
+    # A helper's Pre/Post aspects immediately precede its body. A private
+    # operation under study has a shared contract of its own to exclude.
+    contracts = re.findall(r"^ +(?:Pre|Post) +=>.*?(?=^ +is$)", body, re.M | re.S)
+    search = "function Search " in body
+    utf8 = "function Is_UTF8" in body
+    if "function May_Match" in body and not search:
         contracts = contracts[1:]
-    if len(contracts) != sum(
-        "function " + helper + " " in body
-        for helper in ("Tally", "Contains", "Possible", "ASCII_Chunk")
-    ):
+    if "function ASCII_Prefix" in body and not utf8:
+        contracts = contracts[:-1]
+    helpers = ["Tally", "Contains", "Possible", "ASCII_Chunk", "Valid_Block"]
+    if search:
+        helpers.extend(["Search", "May_Match"])
+    if utf8:
+        helpers.append("ASCII_Prefix")
+    if len(contracts) != sum("function " + helper + " " in body for helper in helpers):
         raise ValueError("unexpected helper contracts")
+    if search:
+        # Byte Find and Reverse_Find are dependencies of substring search.
+        byte_api = spec[: spec.index("   function Matches")]
+        contracts.extend(re.findall(r"^ +Post =>.*?;\n", byte_api, re.M | re.S))
     return (
         sum(text.count("\n") for text in INVARIANT.findall(body) + contracts)
         + body.count("pragma Loop_Variant")
         + body.count("pragma Assert")
+        + body.count("with Pre =>")
     )
 
 
 def report(result, out):
-    variants = dict(
-        generate(scans.FAMILIES if result["options"]["action"] == "scans" else FAMILIES)
-    )
+    variants = dict(generate(study_families(result["options"]["action"])))
     points = summary(result)
     for p in points:
-        p["lines"] = guidance_lines(variants[p["name"]][BODY])
+        p["lines"] = guidance_lines(
+            variants[p["name"]][BODY], variants[p["name"]][SPEC]
+        )
     tools = {
         k: t["version"].splitlines()[0] if "version" in t else "unsupported"
         for k, t in result["tools"].items()
@@ -597,7 +643,7 @@ def report(result, out):
         "[Explore runtime and proof costs](guidance.html)",
         "",
         "A minus names a deleted invariant. A plus names a proof rewrite. "
-        "The main budget is 10,000 steps with Z3 for ASCII_Prefix and Alt-Ergo elsewhere. "
+        "The main budget is 10,000 steps with Z3 for ASCII_Prefix and Is_UTF8 and Alt-Ergo elsewhere. "
         "Confirmations use the same budget in separate directories. The 5,000-step probe runs once per finalist. "
         "A reduction also needs a full library proof at level 2.",
         "",
@@ -636,16 +682,17 @@ def report(result, out):
     for name, rows in samples.items():
         for workload, values in rows.items():
             lines.append(f"| {name} | {workload} | {median(values):.2f} |")
-    lines += [
-        "",
-        "## Additional probes",
-        "",
-        "Reverse_Find at 500 Alt-Ergo steps is exploratory. Each cell requires agreement between two runs. "
-        "The ASCII rows use Alt-Ergo once at each limit to compare with the main Z3 results.",
-        "",
-        "| Variant | Steps | " + " | ".join(tools.values()) + " |",
-        "|---|---:|" + "---|" * len(tools),
-    ]
+    if any("tight" in p or "alt10" in p for p in points):
+        lines += [
+            "",
+            "## Additional probes",
+            "",
+            "Reverse_Find at 500 Alt-Ergo steps is exploratory. Each cell requires agreement between two runs. "
+            "The ASCII rows use Alt-Ergo once at each limit to compare with the main Z3 results.",
+            "",
+            "| Variant | Steps | " + " | ".join(tools.values()) + " |",
+            "|---|---:|" + "---|" * len(tools),
+        ]
     for name in result["variants"]:
         rows = [p for p in points if p["name"] == name]
         for key, limit in (("tight", 500), ("alt10", 10000), ("alt5", 5000)):
@@ -667,7 +714,9 @@ def report(result, out):
     }
     for name in variants:
         for profile in (
-            ["10000", "z3-10000"] if name.startswith("ascii-") else ["10000"]
+            ["10000", "z3-10000"]
+            if name.startswith("ascii-")
+            else [budget(name, "10000")]
         ):
             prover = "Z3" if profile == "z3-10000" else "Alt-Ergo"
             values = [screen.get((name, k, profile), "missing") for k in tools]

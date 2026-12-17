@@ -20,8 +20,8 @@ examples. Each project documents its own verification scope and limitations.
 
 Explore the [Fast_Strings results](experiments/proof_frontiers/GUIDANCE.md)
 and [interactive plot](experiments/proof_frontiers/guidance.html) for Count,
-byte Find and Reverse_Find, May_Match and ASCII_Prefix. Open the HTML file
-locally to switch workloads, proof costs and releases.
+byte and substring Find and Reverse_Find, May_Match, ASCII_Prefix and Is_UTF8.
+Open the HTML file locally to switch workloads, proof costs and releases.
 
 Run `make -C tools/research` to replay the studies. The [research
 runner](tools/research/README.md) keeps local proof results so you can add a

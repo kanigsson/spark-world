@@ -37,3 +37,9 @@ Check the driver with
 `../../tools/gnatformat --check bench_guidance.adb`. Refresh `guidance.html`
 from a fresh serial confirmation run. Its embedded data doubles as the
 published example and gets replaced in each replay's output.
+
+`make utf8-search` varies only the invariants in Is_UTF8, Valid_Block,
+Search and the scalar alternatives. Keep the earlier scan helpers frozen
+and include them in proof costs. Check both search overloads separately
+by entity in `text_cases.py`. Format the public operation driver with
+`../../tools/gnatformat --check bench_text.adb`.

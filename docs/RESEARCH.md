@@ -233,9 +233,17 @@ helped Reverse_Find at an exploratory limit on FSF 16.1 and 16.2. Recheck
 that effect before recommending it as a pattern. Replay just the scans
 with `make -C tools/research REPS=3 OPTIONS="--only scans --fresh"`.
 
-Next cover Is_UTF8, substring search and the remaining Fast_Strings
-operations. Keep the two overloads of each search distinct. Extend the
-search to assertions and lemma calls when moving to Ore and sequence_diff.
+The [text study](../experiments/proof_frontiers/GUIDANCE.md#is_utf8-and-substring-search)
+includes Is_UTF8 and both directions of substring search. It keeps
+previously studied helper invariants fixed and charges each caller for
+proving its dependencies. Like Count, Is_UTF8 admits a shorter proof
+on every installation. Replay this subset with
+`make -C tools/research REPS=3 OPTIONS="--only utf8-search --fresh"`.
+
+Next cover the remaining Fast_Strings operations, starting with the
+in-place updates Replace, To_Lower_ASCII and To_Upper_ASCII. Test how
+they establish the new prefix while preserving the untouched suffix.
+Extend the search to assertions and lemma calls in Ore and sequence_diff.
 Track human or agent time spent finding proofs separately from machine
 time to replay them.
 

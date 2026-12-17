@@ -22,6 +22,7 @@ SUITES = {
     "forms": ("proof_frontiers", "forms"),
     "guidance": ("proof_frontiers", "guidance"),
     "scans": ("proof_frontiers", "scans"),
+    "utf8-search": ("proof_frontiers", "utf8-search"),
 }
 
 
@@ -119,8 +120,12 @@ def main():
             print(path, history.seed(db, path.resolve()), "observations")
         return
     args.provers = args.provers or ["gnatprove"]
-    # The default guidance run already includes the focused scan study.
-    suites = list(dict.fromkeys(args.only or [s for s in SUITES if s != "scans"]))
+    # The default guidance run already includes the focused Fast_Strings studies.
+    suites = list(
+        dict.fromkeys(
+            args.only or [s for s in SUITES if s not in ("scans", "utf8-search")]
+        )
+    )
     if args.baseline:
         args.baseline = args.baseline.resolve()
         for name in suites:

@@ -5,10 +5,12 @@ workload and release. The table below the plot applies the same proof
 budget to every release. Try Count on 1 MiB, then 16 bytes. Check the
 5,000-step box to see when the choice changes across releases.
 
-The plot combines two batches on the same host with identical tool
+The plot combines three batches on the same host with identical tool
 identities. The [scan study](#reverse_find-and-ascii_prefix) adds two
-operations and seven proof rewrites. Compare variants within one
-operation. Prover step counts have different meanings across solvers.
+operations and seven proof rewrites. The [text study](#is_utf8-and-substring-search)
+measures how these helpers affect the cost of proving their callers.
+Compare variants within one operation. Prover step counts have different
+meanings across solvers.
 
 ## Count, Find and May_Match
 
@@ -172,6 +174,125 @@ The driver checks empty inputs, every match position at lengths around
 256 and 512, repeated matches, bytes 127 and 128 and slices ending at
 `Positive'Last`. Each of the 11 builds passed 398,911 library checks.
 
+## Is_UTF8 and substring search
+
+The [text experiment](text_cases.py) compares the frozen library with
+two new scalar alternatives. The [driver](bench_text.adb) uses 4 KiB
+inputs. The plot charges each body for all its dependencies, even if
+those helpers were measured separately in an earlier study.
+
+- **Is_UTF8** checks completeness and the same valid-byte predicate in
+  both bodies. The scalar loop tests each byte until one fails. The
+  library skips an ASCII prefix and checks blocks of up to 256 bytes,
+  carrying three preceding bytes across each boundary. Both use Z3.
+- **Substring search** measures Find and Reverse_Find separately at
+  runtime. The proof cost covers both directions together because the
+  library shares a single Search loop. It switches from a byte search to
+  a different anchor after a mismatch and can filter 128 candidate starts
+  at a time with May_Match. The scalar loops compare slices at each legal
+  start. Both use Alt-Ergo. An empty pattern returns zero and overlapping
+  matches count.
+
+We screened all 46 subsets of the new loops' invariants, including the
+four original sets. The blocked implementations retain four invariants
+in the ASCII helpers and eight in the byte searches and filter. Those
+helpers are proved on every run. The harness checks entity IDs separately
+so a successful byte overload cannot stand in for the substring overload.
+
+Each blocked body also has one `+bounds` rewrite with all invariants
+present. Is_UTF8 quantifies over `S'First .. S'First - 1 + Done` instead
+of guarding a quantifier over the whole string. Subtracting one before
+adding Done avoids forming a one-past-the-end index. Search replaces
+`J not in Lo .. Hi` with `J < Lo or J > Hi` in **both** loops.
+
+All five installations selected the same seven of 48 candidates at
+10,000 steps. Of 240 trials, 35 passed, 39 exhausted their step budget
+and 166 timed out. Discovery and library checks ran concurrently.
+Their times are excluded from the plot.
+
+| Implementation | Invariants before → smallest confirmed | Guidance lines |
+|---|---:|---:|
+| Is_UTF8, scalar | 1 → 1 | 2 |
+| Is_UTF8, blocked | 7 → 6 | 34 → 33 |
+| Both substring searches, scalar | 2 → 2 | 6 |
+| Both substring searches, blocked | 13 → 13 | 86 |
+
+### A second removable bound
+
+All five installations proved the blocked Is_UTF8 without
+`Done <= S'Length`. Its loop guard already requires `Done < S'Length`
+at the invariant. The remaining invariant describes every byte before
+Done. Removing that fact on its own left the Is_UTF8 postcondition open
+on every installation. Removing the local prefix invariant in Valid_Block
+instead left that helper's postcondition open.
+
+The reduction also passed all five level 2 library proofs, covering
+367 checks on each FSF build and 371 on each Pro build. Like Count,
+this saving was already available on FSF 15.
+
+### A change in the search window matters at 5,000 steps
+
+No substring deletion passed at 10,000 steps. Of 170 deletion trials,
+160 timed out, so a smaller proof remains possible. Deleting just the
+invariant excluding matches outside the inner window left two checks
+open everywhere, preservation of the outer exclusion invariant and the
+no-match postcondition.
+
+FSF 16.1 and 16.2 proved the original blocked search at 5,000 steps.
+With the rewrite both ran out of steps proving the same part of the
+Search postcondition. When the result is zero, **no start in the string
+matches**. Both Pro releases exhausted the budget on this obligation
+with either spelling. FSF 15 returned unknown on both. All scalar
+searches passed, as did every UTF-8 finalist. To see the effect, select
+Substring search, choose a miss and require the 5,000-step pass. This
+is a single probe per combination.
+
+### Text measurements
+
+For a forward miss, try **Frozen originals** in the plot with the
+5,000-step filter off. Set a budget of **10 wall seconds**, then switch
+to CPU seconds and reset the slider to **10**. Only the Pro builds fit
+the blocked search into the wall budget. Only the FSF builds fit it
+into the CPU budget. All three repetitions on each build agree with
+that split. The scalar proof fits both budgets everywhere.
+
+All 105 fresh serial confirmations passed. Each cell gives median
+wall / CPU seconds for three runs at 10,000 steps. Removing the UTF-8
+range invariant slightly reduced median CPU time everywhere, with no
+consistent wall-time improvement.
+
+| GNATprove | UTF-8 scalar | UTF-8 block | UTF-8 block − range | Search scalar | Search block |
+|---|---:|---:|---:|---:|---:|
+| FSF 15.0 | 2.09 / 2.61 | 3.90 / 5.39 | 4.00 / 5.34 | 2.79 / 2.66 | 10.61 / 9.05 |
+| FSF 16.1.0 | 2.11 / 2.71 | 4.01 / 5.68 | 4.01 / 5.64 | 2.76 / 2.74 | 10.58 / 9.47 |
+| FSF 16.2.0 | 2.09 / 2.68 | 4.07 / 5.69 | 4.09 / 5.62 | 2.72 / 2.74 | 10.50 / 9.42 |
+| Pro 27.1rc | 1.41 / 2.34 | 3.09 / 7.39 | 3.13 / 7.28 | 2.15 / 4.80 | 9.38 / 21.64 |
+| Pro 28.0w | 1.41 / 2.39 | 3.07 / 7.54 | 3.07 / 7.46 | 2.14 / 4.76 | 9.23 / 21.69 |
+
+The choice also depends on where the scan stops. The blocked substring
+search was **124 times faster** on a forward miss. On a first-position
+hit, the scalar body was faster and cheaper to prove on every release.
+The scalar validator also won on an invalid first byte.
+
+| 4 KiB workload | Scalar ns/call | Block ns/call |
+|---|---:|---:|
+| Is_UTF8, ASCII only | 17,391.77 | 79.01 |
+| Is_UTF8, valid four-byte sequences | 17,157.18 | 911.50 |
+| Is_UTF8, invalid first byte | 7.39 | 17.36 |
+| Is_UTF8, invalid continuation near end | 17,150.81 | 630.64 |
+| Find, miss | 15,728.85 | 126.58 |
+| Reverse_Find, miss | 15,505.79 | 144.78 |
+| Find, first start | 8.48 | 13.71 |
+| Reverse_Find, last start | 8.41 | 12.21 |
+| Find, filtered late hit | 15,502.30 | 566.99 |
+| Reverse_Find, filtered late hit | 15,509.83 | 520.38 |
+
+Misses look for `aaaaab` in repeated `a` bytes. The filtered workload
+places a single `there ` at the far end of repeated `the three trees `
+in the search direction. Each value is the median of five warm samples.
+All seven builds passed 398,911 library checks each. Disassembly matched
+across proof variants of the same body.
+
 ## What the plot measures
 
 - **Frozen originals** compares the two implementations of one operation
@@ -189,7 +310,7 @@ The driver checks empty inputs, every match position at lengths around
   operation with its helpers and ghost model, from startup through
   reporting. CPU time includes child processes. Each run uses two jobs,
   a five-second solver timeout and no counterexamples. The solver is
-  Z3 for ASCII_Prefix and Alt-Ergo for the other timed operations.
+  Z3 for ASCII_Prefix and Is_UTF8, and Alt-Ergo for the other operations.
   A proof must pass the screen and every confirmation. Each proposed
   reduction must also pass a separate full library proof at level 2
   with four jobs. Only the isolated confirmations are timed for the plot.
@@ -208,8 +329,9 @@ and run the following on a quiet machine.
 make -C tools/research REPS=3 OPTIONS="--only guidance --fresh"
 ```
 
-To run only the second batch, use `--only scans` in place of
-`--only guidance` and open `scans/guidance.html`.
+To run a smaller experiment, replace `--only guidance` with `--only scans`
+or `--only utf8-search`. Open `scans/guidance.html` or
+`utf8-search/guidance.html` respectively.
 
 The [runner](guidance.py) uses parallel discovery, then benchmarks and
 confirms proofs serially, rotating releases and reversing order on
@@ -235,7 +357,7 @@ contract, and the recursive Prefix_Count or ghost Matches where needed.
 The harness checks analyzed entities, termination, postconditions and
 invariant initialization and preservation against an independent
 inventory. It rejects skipped analysis, assumptions and justified checks.
-Only loop invariant pragmas vary within an implementation. The full
+Only the designated proof pragmas vary within an implementation. The full
 build preserves blank lines at deletion sites to keep source locations
 in generated exception paths stable. It checks identical disassembly
 before sharing native samples. These experiments leave the shipped

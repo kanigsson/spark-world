@@ -17,9 +17,12 @@ and runtime. Keep the native compiler fixed across a comparison.
 | forms | [Six rewrites of a first-match search](../../experiments/proof_frontiers/FORMS.md) |
 | guidance | [Invariant subsets and interactive Fast_Strings frontiers](../../experiments/proof_frontiers/GUIDANCE.md) |
 
-Use `--only scans` for the [Reverse_Find and ASCII_Prefix subset](../../experiments/proof_frontiers/GUIDANCE.md#reverse_find-and-ascii_prefix).
-Its output is under `scans/`. The default run includes it once within
-`guidance`. The ASCII timings use Z3, with separate Alt-Ergo controls.
+Use `--only scans` for [byte Reverse_Find and ASCII_Prefix](../../experiments/proof_frontiers/GUIDANCE.md#reverse_find-and-ascii_prefix)
+or `--only utf8-search` for [Is_UTF8 and substring search](../../experiments/proof_frontiers/GUIDANCE.md#is_utf8-and-substring-search).
+These write to `scans/` and `utf8-search/` respectively. The default run
+includes each once within `guidance`. ASCII_Prefix and Is_UTF8 use Z3,
+with separate Alt-Ergo controls for ASCII_Prefix. Other timings in
+`guidance` use Alt-Ergo.
 The timing report groups only operations measured with the same solver.
 
 The guidance suite uses `WORKERS` for discovery and runs its timing
