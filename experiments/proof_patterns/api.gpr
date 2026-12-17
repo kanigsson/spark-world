@@ -1,0 +1,10 @@
+project API is
+   for Source_Dirs use ("api");
+   for Object_Dir use "obj/api";
+   package Compiler is
+      for Default_Switches ("Ada") use ("-gnat2022", "-gnata", "-O2");
+   end Compiler;
+   package Prove is
+      for Proof_Switches ("Ada") use ("--prover=z3,cvc5", "--steps=5000");
+   end Prove;
+end API;

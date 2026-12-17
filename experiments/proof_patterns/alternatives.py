@@ -1,9 +1,21 @@
-"""Change proof guidance in bodies only. Keep the public specs identical."""
+"""Vary proof guidance in the small examples or one API postcondition."""
 
 import re
 
 
 def alternative(unit, body):
+    if unit == "accounting":
+        # Remove each lemma call together with its ghost snapshot.
+        for fragment, count in [
+            ("Before : constant Bitmap := B\n      with Ghost;", 2),
+            ("Marked (Before, B, At_Slot);", 1),
+            ("Marked (B, Before, Source);", 1),
+        ]:
+            if body.count(fragment) != count:
+                raise ValueError(f"unexpected accounting guidance: {fragment}")
+            body = body.replace(fragment, "\n" * fragment.count("\n"))
+        return body
+
     if unit == "sliding":
         # State the same properties in the formal parameters' coordinates.
         edits = [
@@ -19,6 +31,7 @@ def alternative(unit, body):
         return body
 
     remove = {
+        "witnesses": ["A (Winner) = Best", "A (Where) < A (Where - 1)"],
         "subtotals": ["Natural (Part) <=", "Natural (Used) <="],
         "prefixes": ["Total = Rank", "Best = Peak"],
         "frames": ["if J not in First .. I", "if J > I"],
@@ -44,3 +57,19 @@ def alternative(unit, body):
     if sorted(removed) != sorted(remove):
         raise ValueError(f"unexpected {unit} guidance: {removed}")
     return result
+
+
+FUNCTIONAL = "Model (V) = Append (Model (V)'Old, X)"
+PREDICATE = "Is_Append (Model (V)'Old, X, Model (V))"
+CONTRACTS = {
+    "functional": FUNCTIONAL,
+    "predicate": PREDICATE,
+    "enriched": f"{FUNCTIONAL}\n       and {PREDICATE}",
+}
+
+
+def push_contract(spec, variant):
+    original = f"Post => {FUNCTIONAL};"
+    if spec.count(original) != 1:
+        raise ValueError("unexpected Push contract")
+    return spec.replace(original, f"Post => {CONTRACTS[variant]};")

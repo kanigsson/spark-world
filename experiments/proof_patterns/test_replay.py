@@ -2,7 +2,7 @@
 
 import unittest
 
-from alternatives import alternative
+from alternatives import CONTRACTS, FUNCTIONAL, PREDICATE, alternative, push_contract
 from replay import HERE, POST, PRESERVE, TARGETS, classify, inspect_unit
 
 
@@ -15,12 +15,28 @@ class PatternTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 alternative(body.stem, changed)
 
+    def test_only_push_postcondition_changes(self):
+        spec = (HERE / "api/vectors.ads").read_text()
+        before, after = spec.split(f"Post => {FUNCTIONAL};")
+        self.assertTrue(before.rsplit("procedure ", 1)[-1].startswith("Push "))
+        self.assertEqual(push_contract(spec, "functional"), spec)
+        for variant in CONTRACTS:
+            changed = push_contract(spec, variant)
+            self.assertTrue(changed.startswith(before + "Post => "))
+            self.assertTrue(changed.endswith(";" + after))
+            self.assertEqual(changed.count(FUNCTIONAL), int(variant != "predicate"))
+            self.assertEqual(changed.count(PREDICATE), int(variant != "functional"))
+        for bad in (spec + spec, spec.replace(FUNCTIONAL, "True")):
+            with self.assertRaises(ValueError):
+                push_contract(bad, "predicate")
+
     def test_alternatives_may_start_proving(self):
         self.assertEqual(classify([], False, 0), "pass")
         for entity, rule in TARGETS.items():
             failure = dict(entity=entity, rule=rule, reason="steps")
             self.assertEqual(classify([failure], False, 1), "open")
             self.assertEqual(classify([failure], True, 1), "unexpected")
+            self.assertEqual(classify([failure, failure], False, 1), "unexpected")
             self.assertEqual(
                 classify([dict(failure, reason="time")], False, 1), "timeout"
             )
@@ -28,7 +44,12 @@ class PatternTests(unittest.TestCase):
                 classify([failure], False, 0)
 
     def test_other_failures_are_errors(self):
-        for entity, rule in [("Frames.Write", POST), ("Frames.Fill", PRESERVE)]:
+        for entity, rule in [
+            ("Frames.Write", POST),
+            ("Frames.Fill", PRESERVE),
+            ("Clients.Filter", POST),
+            ("Vectors.Push", POST),
+        ]:
             failure = dict(entity=entity, rule=rule, reason="steps")
             self.assertEqual(classify([failure], False, 1), "unexpected")
 

@@ -1,3 +1,5 @@
+with Accounting;
+with Witnesses;
 with Fields;
 with Frames;
 with Interfaces;  use Interfaces;
@@ -93,6 +95,42 @@ procedure Check_Patterns is
          end if;
       end loop;
    end Check_Prefixes;
+
+   procedure Check_Witnesses is
+      use Witnesses;
+   begin
+      Check (not Has_Drop ([]));
+      Check (not Has_Drop ([1]));
+      Check (not Has_Drop ([1, 1, 2, 2]));
+      Check (Has_Drop ([Integer'Last, Integer'First]));
+      Check (Maximum ([Integer'First]) = Integer'First);
+      for I in 1 .. 10 loop
+         declare
+            A : Samples (1 .. 10) := [others => -5];
+         begin
+            A (I) := -1;
+            Check (Maximum (A) = -1);
+            Check (Has_Drop (A) = (I < A'Last));
+         end;
+      end loop;
+   end Check_Witnesses;
+
+   procedure Check_Accounting is
+      use Accounting;
+      B : Bitmap := [others => False];
+   begin
+      for I in Slot loop
+         Reserve (B, I);
+         Check (B (I));
+         if I < Slot'Last then
+            Move (B, I, Slot'Last);
+            Check (not B (I) and B (Slot'Last));
+            Move (B, Slot'Last, I);
+            Check (B (I) and not B (Slot'Last));
+         end if;
+      end loop;
+      Check (B = Bitmap'[others => True]);
+   end Check_Accounting;
 begin
    Start ("proof patterns");
    Check_Subtotals;
@@ -100,5 +138,7 @@ begin
    Check_Frames;
    Check_Fields;
    Check_Prefixes;
+   Check_Witnesses;
+   Check_Accounting;
    Report;
 end Check_Patterns;

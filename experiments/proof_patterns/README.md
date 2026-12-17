@@ -1,4 +1,10 @@
-# Which proof annotations help?
+# Proof patterns
+
+[Which contract should a vector expose?](API.md) compares `Append`,
+`Is_Append` and their conjunction across seven clients. The contract is
+the only change in that study. The [plan](PLAN.md) tracks further examples.
+
+## Which proof annotations help?
 
 Each example has a [proved implementation](src/), a second use of the
 technique and a [controlled edit](alternatives.py) to its proof guidance.
@@ -11,6 +17,8 @@ The two versions share the same public contracts, ghost models and algorithm.
 | [What survives a write?](#describe-what-the-loop-has-left-untouched) | Fill a range | Redact digits |
 | [When should I split a bit operation?](#split-shifts-and-masks-selectively) | Extract a field | Round down |
 | [How do I connect a loop to recursion?](#track-the-model-of-the-processed-prefix) | Resume a count | Find a maximum |
+| [How do I prove existence?](#keep-a-witness) | Find a maximum | Detect a drop |
+| [How does one bit affect the total?](#account-for-a-single-bit) | Reserve a slot | Move a reservation |
 
 Run `make replay` for a cold comparison. To reuse earlier proofs when
 adding a release, run `make -C tools/research OPTIONS="--only patterns"`
@@ -18,20 +26,20 @@ from the repository root with the [shared runner](../../tools/research/README.md
 
 ## Results
 
-All ten guided examples proved on each installation. The table counts the
-**alternatives** that proved after the edit, out of two per column. Both
-cold runs agreed in every cell on x86-64 Linux on 2026-12-16.
+All fourteen guided examples proved on each installation. The table
+counts **alternatives** that proved after the edit, out of two per column.
+Both cold runs agreed in every cell on x86-64 Linux on 2026-12-17.
 
-| GNATprove | Subtotals | Sliding | Frames | Fields | Prefixes | Guided checks proved |
-| --- | ---: | ---: | ---: | ---: | ---: | ---: |
-| FSF 15.0 | 0 | 0 | 0 | 1 | 0 | 199/199 |
-| FSF 16.1.0 | 0 | 0 | 0 | 1 | 0 | 199/199 |
-| FSF 16.2.0 | 0 | 0 | 0 | 1 | 0 | 199/199 |
-| Pro 27.1rc (20261210) | 0 | 0 | 0 | 2 | 0 | 202/202 |
-| Pro 28.0w (20261215) | 0 | 0 | 0 | 2 | 0 | 202/202 |
+| GNATprove | Subtotals | Sliding | Frames | Fields | Prefixes | Witnesses | Accounting | Guided checks proved |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| FSF 15.0 | 0 | 0 | 0 | 1 | 0 | 0 | 0 | 259/259 |
+| FSF 16.1.0 | 0 | 0 | 0 | 1 | 0 | 0 | 0 | 259/259 |
+| FSF 16.2.0 | 0 | 0 | 0 | 1 | 0 | 0 | 0 | 259/259 |
+| Pro 27.1rc (20261210) | 0 | 0 | 0 | 2 | 0 | 0 | 0 | 264/264 |
+| Pro 28.0w (20261215) | 0 | 0 | 0 | 2 | 0 | 0 | 0 | 264/264 |
 
 We chose the [budgets](patterns.gpr) after exploratory runs to expose
-differences. Fields uses cvc5 at 2,500 steps. The other four packages use
+differences. Fields uses cvc5 at 2,500 steps. The other six packages use
 Z3 at 5,000 steps. Each open example reached the step limit on **one**
 obligation, identified below. These are observations about whole
 distributions. Step accounting and the generated obligations can vary
@@ -114,7 +122,39 @@ sample leaves the **postcondition** open in both cases. The equality
 summarizes the entire processed prefix. See
 [BWT.FM_Index.Rank](../../experiments/BWT/src/bwt-fm_index.adb#L99).
 
-## Time to prove the guided examples
+### Keep a witness
+
+[Maximum](src/witnesses.adb) promises an upper bound that occurs in the
+input. A loop that returned `Integer'Last` would meet the upper bound
+alone. Keep the index of a sample equal to the running maximum in a
+ghost variable. At loop exit that index witnesses the existential claim.
+Compare [Prefixes.Maximum](src/prefixes.adb), whose goal instead names a
+recursive model.
+
+In `Has_Drop`, a witness is needed only after a decrease. While `Found`
+is false, prove that every adjacent pair seen so far is ordered. Once
+it becomes true, remember the right index of a decreasing pair. Keeping
+the index bounds but removing the link to the values leaves the
+**postcondition** open in each example. The same idea appears in
+[BWT.Permutations.Inverse](../BWT/src/bwt-permutations.adb), which
+records a preimage for each visited position.
+
+### Account for a single bit
+
+[Reserve](src/accounting.adb) sets a free bit. Its [contract](src/accounting.ads)
+describes the exact update and says that the total rises by one. To
+connect the two, `Marked` compares prefix counts before and after the
+write. A prefix ending before the bit has the same count. Every longer
+prefix that includes the bit gains one.
+
+For `Move`, clear the source and apply the same lemma **backwards**.
+Restoring the source would recreate the saved bitmap, so clearing it
+lost exactly one. Reserving the target adds it back. The alternative
+removes both calls to `Marked` and their ghost snapshots. Each operation
+still proves which bits change, but the **count in its postcondition**
+stays open. See [BWT.Counting](../BWT/src/bwt-counting.adb).
+
+## Historical timing of the first ten examples
 
 On the ten guided examples, Pro 28.0w took **25% less wall time** than
 FSF 16.1 and **46% more CPU time**. The [first-match study](../proof_frontiers/FORMS.md#end-to-end-verification-time)
@@ -129,10 +169,12 @@ CPU difference was much smaller on that workload.
 | Pro 27.1rc (20261210) | 3.325 (3.270–3.382) | 18.005 (17.857–18.058) |
 | Pro 28.0w (20261215) | 3.464 (3.251–3.489) | 17.613 (17.557–17.677) |
 
-Run `make -C tools/research time OPTIONS="--only patterns"` from the
-repository root. Each sample covers one fresh GNATprove command on all
-five packages at the default budgets, with four jobs. We ran three rounds
-on an AMD Ryzen 9 3950X, reversing installation order in the second.
+These measurements predate Witnesses, Accounting and the API study.
+For the current workload run `make -C tools/research time OPTIONS="--only patterns"`
+from the repository root. The original samples each covered one fresh
+GNATprove command on five packages at the default budgets, with four jobs.
+We ran three rounds on an AMD Ryzen 9 3950X, reversing installation order
+in the second.
 The alternative proofs have open checks and their times appear separately
 in `timings.md`. These results compare whole distributions. They cannot
 tell us how much of the difference comes from solver scheduling or from
@@ -150,24 +192,26 @@ make replay
 make replay FIELD_STEPS=10000
 ```
 
-`make prove` checks the guided sources with the repository pin.
+`make prove` checks the guided sources and the functional API with the
+repository pin. `make replay-api` runs just the contract comparison.
 `make replay` defaults to `gnatprove` on PATH. To compare installations,
 set `PROVERS` in an ignored `local.mk` to a space-separated list of
 absolute GNATprove executable paths. Set `REPS` for repetitions and
 `WORKERS` for concurrent trials. Both default to two.
 
 1. Freeze the current sources and generate the alternatives in a copy.
-   Run the same [1,267 checks](tests/check_patterns.adb) with assertions
-   enabled on each copy, including slices ending at `Positive'Last`.
+   Run [1,591 checks](tests/check_patterns.adb) on each set of small examples
+   and [40,234 checks](tests/check_vectors.adb) on each API variant, all with
+   assertions enabled.
 2. Run each proof in a fresh directory with `GNATPROVE_CACHE` unset,
    four jobs, a ten-second timeout and counterexamples disabled. The
    guided proof checks each installation end to end.
 3. Inspect the GNATprove reports for coverage of all bodies including
    nested helpers, termination, public contracts and the intended guidance.
    Fail on unexpected obligations, assumptions, skipped or justified checks,
-   timeouts, unsupported installations or tool errors. An alternative can
-   run out of steps only on its [listed obligation](replay.py). If it proves,
-   the summary names it so we can revisit the advice.
+   timeouts, unsupported installations or tool errors. Only a guidance
+   alternative may run out of steps, and only on its [listed obligation](replay.py).
+   If it proves, the summary names it so we can revisit the advice.
 
 The printed directory contains `results.md`, `results.json`, sources,
 logs and proof reports. The JSON records the checkout revision, input and

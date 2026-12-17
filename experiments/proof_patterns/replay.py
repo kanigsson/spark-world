@@ -11,7 +11,7 @@ import shutil
 import subprocess
 import sys
 
-from alternatives import alternative
+from alternatives import CONTRACTS, alternative, push_contract
 
 BUILD = os.environ.get("GPRBUILD", "gprbuild")
 HERE = Path(__file__).resolve().parent
@@ -33,28 +33,73 @@ TARGETS = {
     "Fields.Round_Down": POST,
     "Prefixes.Resume": POST,
     "Prefixes.Maximum": POST,
+    "Witnesses.Maximum": POST,
+    "Witnesses.Has_Drop": POST,
+    "Accounting.Reserve": POST,
+    "Accounting.Move": POST,
 }
-MODELS = {"Subtotals.Hits", "Subtotals.Bytes", "Prefixes.Rank", "Prefixes.Peak"}
+MODELS = {
+    "Subtotals.Hits",
+    "Subtotals.Bytes",
+    "Prefixes.Rank",
+    "Prefixes.Peak",
+    "Accounting.Used",
+}
 SCANS = {"Sliding.Has_Pair.Scan", "Sliding.All_Digits.Check"}
-ENTITIES = set(TARGETS) | MODELS | SCANS | {"Frames.Write"}
+ENTITIES = set(TARGETS) | MODELS | SCANS | {"Frames.Write", "Accounting.Marked"}
 UNITS = {name.split(".")[0] for name in ENTITIES}
+
+
+API = {
+    "Vectors": {
+        "Vector",
+        "Model",
+        "Append",
+        "Is_Append",
+        "Empty",
+        "Length",
+        "Element",
+        "Push",
+        "Pop",
+    },
+    "Clients": {
+        "Equivalent",
+        "Push_Two",
+        "Read_Last",
+        "Preserve",
+        "Extend",
+        "Cancel",
+        "Build_Both",
+        "Without",
+        "Filter",
+    },
+}
+PROFILES = {"guidance": ["guided", "alternative"], "api": list(CONTRACTS)}
 
 
 def inspect_unit(unit, data, guided):
     expected = {n for n in ENTITIES if n.startswith(unit + ".")}
+    if unit in API:
+        expected = {f"{unit}.{n}" for n in API[unit]}
     names, checks = gnat.checked_unit(data, expected | {unit})
-    for name in expected:
+    for name in expected - {"Vectors.Vector"}:
         rules = [c["rule"] for c in checks if names[c["entity"]] == name]
         required = {"SUBPROGRAM_TERMINATION"}
-        if name != "Prefixes.Peak":
+        if name not in ("Prefixes.Peak", "Vectors.Append", "Vectors.Is_Append"):
             required.add(POST)
-        if name in MODELS:
+        if name in MODELS or name == "Clients.Without":
             required.add("VC_SUBPROGRAM_VARIANT")
         if required.difference(rules):
             raise ValueError(f"{name} missing {required.difference(rules)}")
         if unit == "Fields":
             rule, count = "VC_ASSERT", 2 if guided else 0
-        elif name in SCANS:
+        elif unit == "Witnesses":
+            rule, count = PRESERVE, 3 if guided else 2
+        elif name in ("Accounting.Reserve", "Accounting.Move"):
+            # The two Used calls and, for Move, the Reserve call remain.
+            rule = "VC_PRECONDITION"
+            count = 2 + int(name == "Accounting.Move") + int(guided)
+        elif name in SCANS | {"Accounting.Marked", "Clients.Extend", "Clients.Filter"}:
             rule, count = PRESERVE, 1
         elif name in TARGETS and unit != "Sliding":
             rule, count = PRESERVE, 2 if guided else 1
@@ -72,23 +117,31 @@ def classify(failures, guided, code):
         return "pass"
     if any(c["reason"] == "time" for c in failures):
         return "timeout"
-    if guided or any(
-        TARGETS.get(c["entity"]) != c["rule"] or c["reason"] != "steps"
-        for c in failures
+    if (
+        guided
+        or len({c["entity"] for c in failures}) != len(failures)
+        or any(
+            TARGETS.get(c["entity"]) != c["rule"] or c["reason"] != "steps"
+            for c in failures
+        )
     ):
         return "unexpected"
     return "open"
 
 
-def trial(folder, tool, source, steps, guided, rep):
+def trial(folder, tool, source, steps, variant, rep, api_z3):
+    api = variant in CONTRACTS
+    project = "api.gpr" if api else "patterns.gpr"
+    src = "api" if api else "src"
+    reports = folder / "obj" / ("api" if api else "core") / "gnatprove"
     folder.mkdir()
-    shutil.copytree(source / "src", folder / "src")
-    shutil.copy(source / "patterns.gpr", folder)
+    shutil.copytree(source / src, folder / src)
+    shutil.copy(source / project, folder)
+    sources = history.inputs(folder)
     flags = [
         "-P",
-        "patterns.gpr",
+        project,
         "-j4",
-        f"-XFIELD_STEPS={steps}",
         "--checks-as-errors=on",
         "--report=statistics",
         "--output-header",
@@ -96,24 +149,36 @@ def trial(folder, tool, source, steps, guided, rep):
         "--timeout=10",
     ]
 
+    if not api:
+        flags.append(f"-XFIELD_STEPS={steps}")
+    elif api_z3:
+        flags.append("--prover=z3")
+
     def validate(result):
         result.update(checks=0, failures=[])
-        for unit in sorted(UNITS):
-            report = folder / "obj/core/gnatprove" / (unit.lower() + ".spark")
-            count, errors = inspect_unit(unit, json.loads(report.read_text()), guided)
+        for unit in sorted(API if api else UNITS):
+            report = reports / (unit.lower() + ".spark")
+            count, errors = inspect_unit(
+                unit, json.loads(report.read_text()), variant == "guided"
+            )
             result["checks"] += count
             result["failures"].extend(errors)
-        result["status"] = classify(result["failures"], guided, result["exit"])
+        result["status"] = classify(
+            result["failures"], variant != "alternative", result["exit"]
+        )
 
-    return history.measure(folder, tool, flags, rep, validate)
+    run = history.measure(folder, tool, flags, rep, validate)
+    return dict(run, sources=sources, profile="api" if api else "guidance")
 
 
-def prepare(out):
-    """Freeze both inputs once and exercise them with assertions enabled."""
+def prepare(out, profiles):
+    """Freeze the inputs once and exercise them with assertions enabled."""
     guided = out / "guided"
     for path in (
         HERE / "patterns.gpr",
         HERE / "tests.gpr",
+        HERE / "api.gpr",
+        *HERE.glob("api/*.ad?"),
         *HERE.glob("src/*.ad?"),
         *HERE.glob("tests/*.adb"),
         ROOT / "tools/testing/testing.gpr",
@@ -122,14 +187,22 @@ def prepare(out):
         dest = guided / path.relative_to(ROOT)
         dest.parent.mkdir(exist_ok=True, parents=True)
         shutil.copy(path, dest)
-    control = out / "alternative"
-    shutil.copytree(guided, control)
-    for body in (control / HERE.relative_to(ROOT) / "src").glob("*.adb"):
-        body.write_text(alternative(body.stem, body.read_text()))
+    if "guidance" in profiles:
+        control = out / "alternative"
+        shutil.copytree(guided, control)
+        for body in (control / HERE.relative_to(ROOT) / "src").glob("*.adb"):
+            body.write_text(alternative(body.stem, body.read_text()))
+
+    for variant in CONTRACTS:
+        base = out / variant
+        shutil.copytree(guided, base)
+        spec = base / HERE.relative_to(ROOT) / "api/vectors.ads"
+        spec.write_text(push_contract(spec.read_text(), variant))
 
     inputs = {}
-    for base in (guided, control):
-        variant = base.name
+    for variant in (name for group in profiles.values() for name in group):
+        base = out / variant
+        main = "check_vectors" if variant in CONTRACTS else "check_patterns"
         project = base / HERE.relative_to(ROOT)
         inputs[variant] = {
             str(p.relative_to(base)): gnat.digest(p)
@@ -138,23 +211,20 @@ def prepare(out):
         }
         with (base / "build.log").open("w") as log:
             subprocess.run(
-                [BUILD, "-p", "-j4", "-P", "tests.gpr"],
+                [BUILD, "-p", "-j4", "-P", "tests.gpr", main + ".adb"],
                 cwd=project,
                 check=True,
                 stdout=log,
                 stderr=subprocess.STDOUT,
             )
-        tests = subprocess.check_output(
-            ["./obj/tests/check_patterns"], cwd=project, text=True
-        )
+        tests = subprocess.check_output([f"./obj/tests/{main}"], cwd=project, text=True)
         (base / "test.log").write_text(tests)
         print(variant, tests.strip(), flush=True)
     return inputs
 
 
-def summary(result):
+def guidance_rows(result):
     rows = [
-        "# Proof patterns",
         "",
         "Alternatives proved without the selected guidance",
         "",
@@ -177,6 +247,33 @@ def summary(result):
                 solved = ", ".join(n for n in TARGETS if n not in missing) or "none"
                 status = f"{len(missing)} open"
             rows.append(f"| {version} | {rep} | {guided} | {status} | {solved} |")
+    return rows
+
+
+def summary(result):
+    rows = ["# Proof patterns"]
+    if "guidance" in result["profile_variants"]:
+        rows += guidance_rows(result)
+    solvers = "Z3 only" if result["options"]["api_z3"] else "Z3 and cvc5"
+    rows += [
+        "",
+        f"## Push contracts ({solvers})",
+        "",
+        "| GNATprove | Run | Contract | Status | Checks | Open obligations |",
+        "| --- | --- | --- | --- | ---: | --- |",
+    ]
+    for run in result["runs"]:
+        if run["variant"] not in CONTRACTS:
+            continue
+        version = result["tools"][run["tool"]]["version"].splitlines()[0]
+        issues = ", ".join(
+            f"{c['entity']} {c['rule']} ({c['reason']})"
+            for c in run.get("failures", [])
+        )
+        rows.append(
+            f"| {version} | {run['rep']} | {run['variant']} | {run['status']} "
+            f"| {run.get('checks', '—')} | {issues or run.get('detail', '—')} |"
+        )
     return "\n".join(rows) + "\n"
 
 
@@ -185,6 +282,12 @@ def main():
     parser.add_argument("--workers", type=int, default=2)
     parser.add_argument("--reps", type=int, default=2)
     parser.add_argument("--field-steps", type=int, default=2500)
+    parser.add_argument(
+        "--api-only", action="store_true", help="only compare Push contracts"
+    )
+    parser.add_argument(
+        "--api-z3", action="store_true", help="require Z3 alone for Push"
+    )
     parser.add_argument("provers", nargs="+")
     args = parser.parse_args()
     if min(args.workers, args.reps, args.field_steps) < 1:
@@ -192,6 +295,7 @@ def main():
     out = history.output("patterns-")
     print("Results in", out, flush=True)
     tools = history.tools(args.provers)
+    profiles = {"api": list(CONTRACTS)} if args.api_only else PROFILES
     result = dict(
         start=datetime.now(timezone.utc).isoformat(),
         revision=subprocess.check_output(
@@ -212,7 +316,8 @@ def main():
         builder=subprocess.check_output([BUILD, "--version"], text=True),
         options=vars(args),
         cache=history.policy(),
-        inputs=prepare(out),
+        inputs=prepare(out, profiles),
+        profile_variants=profiles,
         runs=[],
     )
     (out / "lscpu").write_bytes(subprocess.check_output(["lscpu"]))
@@ -223,7 +328,7 @@ def main():
             for key, tool in list(tools.items())[::order]:
                 if "unsupported" in tool:
                     continue
-                for variant in result["inputs"]:
+                for variant in list(result["inputs"])[::order]:
                     folder = out / f"{key}-{variant}-{rep}"
                     source = out / variant / HERE.relative_to(ROOT)
                     job = pool.submit(
@@ -232,8 +337,9 @@ def main():
                         tool,
                         source,
                         args.field_steps,
-                        variant == "guided",
+                        variant,
                         rep,
+                        args.api_z3,
                     )
                     jobs.append((key, rep, variant, job))
         for key, rep, variant, job in jobs:
