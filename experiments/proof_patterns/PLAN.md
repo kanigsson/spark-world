@@ -102,16 +102,37 @@ client experiment drops the input order premise from both callers.
   before starting and monitor load throughout. Use one installation
   and one worker at a time.
 
-## 7. Next comparison
+## 7. Capacity and explicit failure
 
-- [ ] Compare a capacity precondition with an explicit success flag on
+[Bounded append](CAPACITY.md) compares both client protocols and the
+two equivalent specifications of Try_Push.
+
+- [x] Compare a capacity precondition with an explicit success flag on
   a bounded append. Prove equal results when there is room and unchanged
   contents on failure. Keep the successful update identical.
-- [ ] Have both clients fill the last slot and try once more. Guard the
+- [x] Have both clients fill the last slot and try once more. Guard the
   call in the precondition version. In the other version prove that the
   retry reports failure. Check the empty and initially full cases.
 
-## 8. Further questions
+## 8. Recursive expressions and step lemmas
+
+[Prefix results](PREFIX.md) cover the count from a saved position and
+the maximum from the start of an array.
+
+- [x] Keep the executable loops and their invariants fixed. Add proved
+  step lemmas, then hide the recursive definitions locally in each loop.
+- [x] Remove the lemmas and the base call separately in scratch. Record
+  where initialization, preservation and the empty path need guidance.
+
+## 9. Next comparison
+
+- [ ] Show that two sorted outputs with the same multiplicity of every
+  value coincide. Compare direct equality with a proved uniqueness lemma.
+- [ ] Use two sorting clients with the same input. Include empty,
+  singleton, duplicate-heavy and already sorted sequences. Check that
+  weakening sortedness or multiplicity loses the intended guarantee.
+
+## 10. Further questions
 
 Use one change at a time. Prove equal meanings on a stated domain before
 comparing proof costs. Run the same clients and check both the provider and
@@ -119,8 +140,6 @@ the clients, even when the change looks purely local.
 
 | Comparison | Client or proof to try |
 | --- | --- |
-| Recursive expression vs step lemma | Resume a traversal from a saved state |
-| Direct equality vs a uniqueness lemma | Show two sorted permutations coincide |
 | Goal-shaped vs generalized invariant | Prove a suffix scan from an arbitrary start |
 | Explicit intermediate state vs direct reasoning | Compose two overlapping writes |
 | Quantifier formulation | Compare direct and negated existential claims on a search with duplicate matches |

@@ -12,14 +12,17 @@ import subprocess
 import sys
 
 from alternatives import (
+    ATTEMPTS,
     CONTRACTS,
     REVERSE_GOALS,
     UPDATES,
     alternative,
+    attempt_contract,
     copy_element,
     copy_whole,
     model_invariant,
     omit_order,
+    prefix_steps,
     push_contract,
     replace_contract,
     reverse_goal,
@@ -86,6 +89,8 @@ API = {
         "Without",
         "Filter",
     },
+    "Attempts": {"Try_Push"},
+    "Capacity_Clients": {"Filled", "Equivalent", "Compare", "Guarded", "Reported"},
     "Copies": {"Buffer", "Length", "Element", "Create", "Copy"},
     "Copy_Models": {"Updated", "Equivalent"},
     "Copy_Clients": {"Read_Back", "Preserve"},
@@ -115,6 +120,7 @@ API = {
 # Include just the selected study's clients, implementation and dependencies.
 API_UNITS = {
     "api": ("Vectors", "Clients"),
+    "capacity": ("Vectors", "Attempts", "Capacity_Clients"),
     "sorted": ("Sorted_Vectors", "Sorted_Clients"),
     "copy": ("Vectors", "Vectors.Updates", "Copy_Models", "Copies", "Copy_Clients"),
     "replace": ("Vectors", "Vectors.Updates", "Update_Clients"),
@@ -128,19 +134,23 @@ API_UNITS = {
 }
 PROFILES = {
     "guidance": ["guided", "alternative"],
+    "prefix": ["prefix-direct", "prefix-step", "prefix-hidden"],
     "api": list(CONTRACTS),
     "replace": list(UPDATES),
     "copy": ["copy-element", "copy-model", "copy-whole"],
     "reverse": list(REVERSE_GOALS),
     "sorted": ["sorted-invariant", "sorted-operations"],
+    "capacity": list(ATTEMPTS),
 }
 MAINS = {
     "guidance": "check_patterns",
+    "prefix": "check_patterns",
     "api": "check_vectors",
     "replace": "check_updates",
     "copy": "check_copies",
     "reverse": "check_reversals",
     "sorted": "check_sorted",
+    "capacity": "check_capacity",
 }
 
 
@@ -153,6 +163,8 @@ def inspect_unit(unit, data, guided, variant=None):
     expected = {n for n in ENTITIES if n.startswith(unit + ".")}
     if unit in API:
         expected = {f"{unit}.{n}" for n in API[unit]}
+    if unit == "Prefixes" and variant in ("prefix-step", "prefix-hidden"):
+        expected.update(("Prefixes.Rank_Step", "Prefixes.Peak_Step"))
     if whole and unit == "Copies":
         expected.add("Copies.Model")
     names, checks = gnat.checked_unit(data, expected | {unit})
@@ -172,7 +184,12 @@ def inspect_unit(unit, data, guided, variant=None):
         rules = [c["rule"] for c in checks if names[c["entity"]] == name]
         required = {"SUBPROGRAM_TERMINATION"}
         observer = name in ("Copies.Length", "Copies.Element")
-        if name not in (
+        if name == "Attempts.Try_Push" and variant == "capacity-cases":
+            required.update(("VC_DISJOINT_CASES", "VC_COMPLETE_CASES"))
+            if rules.count("VC_CONTRACT_CASE") != 2:
+                raise ValueError("expected both Try_Push cases")
+        elif name not in (
+            "Capacity_Clients.Filled",
             "Prefixes.Peak",
             "Vectors.Append",
             "Vectors.Is_Append",
@@ -199,6 +216,8 @@ def inspect_unit(unit, data, guided, variant=None):
             "Reversals.Rebuilt",
         ):
             rule, count = PRESERVE, 2
+        elif name in ("Capacity_Clients.Guarded", "Capacity_Clients.Reported"):
+            rule, count = PRESERVE, 3
         elif unit == "Witnesses":
             rule, count = PRESERVE, 3 if guided else 2
         elif name in ("Accounting.Reserve", "Accounting.Move"):
@@ -266,7 +285,11 @@ def trial(folder, tool, source, steps, profile, variant, rep, api_z3):
         "--timeout=10",
     ]
 
-    if not api:
+    units = API_UNITS.get(profile, UNITS)
+    if profile == "prefix":
+        units = {"Prefixes"}
+        flags.extend(("-u", "prefixes.adb"))
+    elif not api:
         flags.append(f"-XFIELD_STEPS={steps}")
     elif api_z3:
         flags.append("--prover=z3")
@@ -274,12 +297,12 @@ def trial(folder, tool, source, steps, profile, variant, rep, api_z3):
     def validate(result):
         result.update(checks=0, failures=[])
         result["unit_checks"] = {}
-        for unit in sorted(API_UNITS.get(profile, UNITS)):
+        for unit in sorted(units):
             report = reports / (stem(unit) + ".spark")
             count, errors = inspect_unit(
                 unit,
                 json.loads(report.read_text()),
-                variant == "guided",
+                variant != "alternative",
                 variant,
             )
             result["unit_checks"][unit] = count
@@ -319,11 +342,24 @@ def prepare(out, profiles, use_model, omit_client_order):
         for body in (control / HERE.relative_to(ROOT) / "src").glob("*.adb"):
             body.write_text(alternative(body.stem, body.read_text()))
 
+    for variant in profiles.get("prefix", []):
+        base = out / variant
+        shutil.copytree(guided, base)
+        body = base / HERE.relative_to(ROOT) / "src/prefixes.adb"
+        body.write_text(
+            prefix_steps(
+                body.read_text(),
+                lemmas=variant != "prefix-direct",
+                hidden=variant == "prefix-hidden",
+            )
+        )
+
     for profile, filename, edit in [
         ("api", "vectors.ads", push_contract),
         ("replace", "vectors-updates.ads", replace_contract),
         ("reverse", "reverse_clients.ads", reverse_goal),
         ("sorted", "sorted_vectors.ads", sorted_contract),
+        ("capacity", "attempts.ads", attempt_contract),
     ]:
         for variant in profiles.get(profile, []):
             base = out / variant
@@ -409,14 +445,18 @@ def summary(result):
         ("copy", "Copy"),
         ("reverse", "Reverse"),
         ("sorted", "Sorted vector"),
+        ("capacity", "Bounded append"),
+        ("prefix", "Prefix"),
     ]:
         if profile in result["profile_variants"]:
-            rows += contract_rows(result, profile, operation)
+            rows += comparison_rows(result, profile, operation)
     return "\n".join(rows) + "\n"
 
 
-def contract_rows(result, profile, operation):
-    solvers = "Z3 only" if result["options"]["api_z3"] else "Z3 and cvc5"
+def comparison_rows(result, profile, operation):
+    z3_only = profile == "prefix" or result["options"]["api_z3"]
+    solvers = "Z3 only" if z3_only else "Z3 and cvc5"
+    subject = "guidance" if profile == "prefix" else "contracts"
     if profile == "sorted" and result["options"]["omit_order"]:
         solvers += ", client input order omitted"
     if profile == "replace":
@@ -424,9 +464,9 @@ def contract_rows(result, profile, operation):
         solvers += f", {accessor} in Fill"
     rows = [
         "",
-        f"## {operation} contracts ({solvers})",
+        f"## {operation} {subject} ({solvers})",
         "",
-        "| GNATprove | Run | Contract | Status | Checks | Open obligations |",
+        "| GNATprove | Run | Variant | Status | Checks | Open obligations |",
         "| --- | --- | --- | --- | ---: | --- |",
     ]
     for run in result["runs"]:
@@ -450,41 +490,22 @@ def main():
     parser.add_argument("--reps", type=int, default=2)
     parser.add_argument("--field-steps", type=int, default=2500)
     selection = parser.add_mutually_exclusive_group()
-    selection.add_argument(
-        "--api-only",
-        dest="only",
-        action="store_const",
-        const="api",
-        help="only compare Push contracts",
-    )
-    selection.add_argument(
-        "--replace-only",
-        dest="only",
-        action="store_const",
-        const="replace",
-        help="only compare Replace contracts",
-    )
-    selection.add_argument(
-        "--copy-only",
-        dest="only",
-        action="store_const",
-        const="copy",
-        help="only compare range copy invariants and APIs",
-    )
-    selection.add_argument(
-        "--reverse-only",
-        dest="only",
-        action="store_const",
-        const="reverse",
-        help="only compare equality goals for the two reversals",
-    )
-    selection.add_argument(
-        "--sorted-only",
-        dest="only",
-        action="store_const",
-        const="sorted",
-        help="only compare sortedness on the type and on update operations",
-    )
+    for profile, subject in [
+        ("api", "Push contracts"),
+        ("replace", "Replace contracts"),
+        ("copy", "range copy invariants and APIs"),
+        ("reverse", "equality goals for the two reversals"),
+        ("sorted", "sortedness on the type and on update operations"),
+        ("capacity", "bounded append and retry contracts"),
+        ("prefix", "recursive expressions and step lemmas"),
+    ]:
+        selection.add_argument(
+            f"--{profile}-only",
+            dest="only",
+            action="store_const",
+            const=profile,
+            help=f"only compare {subject}",
+        )
     parser.add_argument(
         "--omit-order",
         action="store_true",

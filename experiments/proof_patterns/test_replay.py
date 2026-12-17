@@ -3,6 +3,8 @@
 import unittest
 
 from alternatives import (
+    ACCEPTANCE,
+    CAPACITY_CASES,
     CONTRACTS,
     DELTA,
     FUNCTIONAL,
@@ -11,10 +13,12 @@ from alternatives import (
     POINTWISE_EQUALITY,
     PREDICATE,
     alternative,
+    attempt_contract,
     copy_element,
     copy_whole,
     model_invariant,
     omit_order,
+    prefix_steps,
     push_contract,
     replace_contract,
     reverse_goal,
@@ -154,6 +158,54 @@ class PatternTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             omit_order(changed)
 
+    def test_only_try_push_contract_changes(self):
+        spec = (HERE / "api/attempts.ads").read_text()
+        before, after = spec.split(ACCEPTANCE)
+        self.assertEqual(attempt_contract(spec, "capacity-post"), spec)
+        self.assertEqual(
+            attempt_contract(spec, "capacity-cases"), before + CAPACITY_CASES + after
+        )
+        for bad in (spec + spec, spec.replace(ACCEPTANCE, "Post => True;")):
+            with self.assertRaises(ValueError):
+                attempt_contract(bad, "capacity-cases")
+
+    def test_capacity_clients_use_identical_loop_guidance(self):
+        body = (HERE / "api/capacity_clients.adb").read_text()
+        guarded, reported = body.split("procedure Reported")
+
+        def guidance(code):
+            return code.split("pragma Loop_Invariant", 1)[1].split("end loop;")[0]
+
+        self.assertEqual(guidance(guarded), guidance(reported))
+
+    def test_prefix_variants_keep_the_same_loops(self):
+        body = (HERE / "src/prefixes.adb").read_text()
+        self.assertEqual(prefix_steps(body, lemmas=False, hidden=False), body)
+        step = prefix_steps(body, lemmas=True, hidden=False)
+        hidden = prefix_steps(body, lemmas=True, hidden=True)
+        self.assertEqual(hidden.count("Hide_Info"), 2)
+        self.assertEqual(
+            "".join(
+                line for line in hidden.splitlines(True) if "Hide_Info" not in line
+            ),
+            step,
+        )
+        for name in ("Resume", "Maximum"):
+
+            def loop(code):
+                return code.split(f"function {name} ", 1)[1].split(f"end {name};")[0]
+
+            self.assertEqual(
+                "".join(
+                    line
+                    for line in loop(step).splitlines(True)
+                    if "_Step (" not in line
+                ),
+                loop(body),
+            )
+        with self.assertRaises(ValueError):
+            prefix_steps(step, lemmas=True, hidden=False)
+
     def test_alternatives_may_start_proving(self):
         self.assertEqual(classify([], False, 0), "pass")
         for entity, rule in TARGETS.items():
@@ -179,6 +231,8 @@ class PatternTests(unittest.TestCase):
             ("Reversals.In_Place", PRESERVE),
             ("Reversals.Rebuilt", PRESERVE),
             ("Reverse_Clients.Compare", POST),
+            ("Attempts.Try_Push", "VC_CONTRACT_CASE"),
+            ("Capacity_Clients.Reported", PRESERVE),
             ("Sorted_Vectors.Insert", "VC_INVARIANT_CHECK"),
             ("Sorted_Vectors.Delete", POST),
             ("Sorted_Clients.After_Insert", "VC_PRECONDITION"),

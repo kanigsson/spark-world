@@ -1,6 +1,6 @@
 # Proof patterns
 
-Five studies compare contracts across vector package boundaries.
+Six studies compare contracts across vector package boundaries.
 
 - [Push](API.md) compares `Append`, `Is_Append` and their conjunction
   across seven clients.
@@ -15,8 +15,11 @@ Five studies compare contracts across vector package boundaries.
 - [Sorted vectors](SORTED.md) compares a private type invariant with
   sortedness in the contracts of insertion and deletion. The clients
   check arbitrary neighbors after an update.
+- [Bounded append](CAPACITY.md) compares guarding a push with checking
+  its success flag, then compares a postcondition with `Contract_Cases`.
 
-The [plan](PLAN.md) tracks further examples.
+A [separate comparison](PREFIX.md) tests when a recursive model needs
+a step lemma. The [plan](PLAN.md) tracks further examples.
 
 ## Which proof annotations help?
 
@@ -130,6 +133,8 @@ include a 64-bit case beyond the scope of this experiment.
 [recursive ghost function](src/prefixes.ads) at the loop's current index.
 Choose a recurrence whose last step matches one iteration. A saved count
 must equal the model at the saved position, including when the loop is empty.
+The [step lemma experiment](PREFIX.md) keeps both invariants and varies
+which facts about the recursive definition the loop can use.
 
 Retaining only a bound on the count or the comparison with the current
 sample leaves the **postcondition** open in both cases. The equality
@@ -207,11 +212,12 @@ make replay FIELD_STEPS=10000
 ```
 
 `make prove` checks the guided sources, functional Push, delta Replace,
-observer-only Copy, whole-model equality for Reverse and the sorted
-vector type invariant with the repository pin.
+observer-only Copy, whole-model equality for Reverse, the sorted vector
+type invariant and the bounded append postcondition with the repository pin.
 `make replay-api` runs just the Push comparison.
-`make replay-replace`, `make replay-copy`, `make replay-reverse` and
-`make replay-sorted` select the other studies.
+`make replay-replace`, `make replay-copy`, `make replay-reverse`,
+`make replay-sorted` and `make replay-capacity` select the other API studies.
+Use `make replay-prefix` for the recursive models and step lemmas.
 `make replay` defaults to `gnatprove` on PATH. To compare installations,
 set `PROVERS` in an ignored `local.mk` to a space-separated list of
 absolute GNATprove executable paths. Set `REPS` for repetitions and
@@ -222,9 +228,10 @@ absolute GNATprove executable paths. Set `REPS` for repetitions and
    [40,234 checks](tests/check_vectors.adb) per Push variant,
    [27,544,715 checks](tests/check_updates.adb) per Replace variant,
    [2,782 checks](tests/check_copies.adb) per Copy variant,
-   [20,604 checks](tests/check_reversals.adb) per Reverse variant and
-   [1,129,498 checks](tests/check_sorted.adb) per sorted vector variant,
-   all with assertions enabled.
+   [20,604 checks](tests/check_reversals.adb) per Reverse variant,
+   [1,129,498 checks](tests/check_sorted.adb) per sorted vector variant
+   and [51,811 checks](tests/check_capacity.adb) per bounded append
+   variant, all with assertions enabled.
 2. Run each proof in a fresh directory with `GNATPROVE_CACHE` unset,
    four jobs, a ten-second timeout and counterexamples disabled. The
    guided proof checks each installation end to end.

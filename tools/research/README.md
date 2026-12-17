@@ -12,7 +12,7 @@ and runtime. Keep the native compiler fixed across a comparison.
 | widths | [Block sizes and vectorization](../../experiments/proof_frontiers/WIDTHS.md) |
 | search | [Block sizes and removable bounds](../../experiments/proof_frontiers/SEARCH.md) |
 | cases | [Distance, common prefix and digit count](../../experiments/proof_frontiers/CASES.md) |
-| patterns | [Seven proof techniques and five vector API studies](../../experiments/proof_patterns/README.md) |
+| patterns | [Seven proof techniques and six vector API studies](../../experiments/proof_patterns/README.md) |
 | arithmetic | [Grouping division and multiplication](../../experiments/proof_frontiers/ARITHMETIC.md) |
 | forms | [Six rewrites of a first-match search](../../experiments/proof_frontiers/FORMS.md) |
 | guidance | [Invariant subsets and interactive Fast_Strings frontiers](../../experiments/proof_frontiers/GUIDANCE.md) |
@@ -132,9 +132,9 @@ require a new trial. Cold trials use fresh directories with
 
 In a clean store, `--only patterns` with `REPS=1` gave the following counts
 for the guided and alternative packages before adding the API studies.
-The current suite also runs three Push, two Replace, three Copy, two Reverse
-and two sorted vector trials per release and repetition. Their inputs
-are independent of `--field-steps`.
+The current suite also runs three Push, two Replace, three Copy, two Reverse,
+two sorted vector, two bounded append and three focused prefix trials
+per release and repetition. These trials are independent of `--field-steps`.
 
 | Change | New | Reused |
 | --- | ---: | ---: |

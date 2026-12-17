@@ -204,3 +204,74 @@ def omit_order(spec):
     if spec.count(premise) != 2:
         raise ValueError("unexpected sorted client preconditions")
     return spec.replace(premise, "")
+
+
+ACCEPTANCE = """Post =>
+       Accepted = (Length (V'Old) < Capacity)
+       and then (if Accepted
+                 then Model (V) = Append (Model (V'Old), X)
+                 else Model (V) = Model (V'Old));"""
+CAPACITY_CASES = """Contract_Cases =>
+       (Length (V) < Capacity =>
+          Accepted and then Model (V) = Append (Model (V'Old), X),
+        Length (V) = Capacity =>
+          not Accepted and Model (V) = Model (V'Old));"""
+ATTEMPTS = {"capacity-post": ACCEPTANCE, "capacity-cases": CAPACITY_CASES}
+
+
+def attempt_contract(spec, variant):
+    if spec.count(ACCEPTANCE) != 1:
+        raise ValueError("unexpected Try_Push contract")
+    return spec.replace(ACCEPTANCE, ATTEMPTS[variant])
+
+
+RANK_STEP = """   procedure Rank_Step (S : String; N : Positive)
+   with
+     Ghost,
+     Pre  => S'First = 1 and N <= S'Length,
+     Post => Rank (S, N) = Rank (S, N - 1) + Boolean'Pos (S (N) = '1');
+
+   procedure Rank_Step (S : String; N : Positive) is null;
+
+"""
+PEAK_STEP = """   procedure Peak_Step (S : Samples; N : Natural)
+   with
+     Ghost,
+     Pre  => S'First = 1 and N <= S'Length,
+     Post =>
+       Peak (S, N) = (if N = 0 then 0 else Natural'Max (Peak (S, N - 1), S (N)));
+
+   procedure Peak_Step (S : Samples; N : Natural) is null;
+
+"""
+
+
+def prefix_steps(body, *, lemmas, hidden):
+    """Vary only the proof of a single step in the two prefix traversals."""
+    edits = []
+    if lemmas:
+        edits.extend(
+            [
+                ("   function Resume", RANK_STEP),
+                ("   function Maximum", PEAK_STEP),
+                ("         if S (Done + I)", "         Rank_Step (S, Done + I);\n"),
+                ("      for I in S'Range loop", "      Peak_Step (S, 0);\n"),
+                ("         if S (I) > Best", "         Peak_Step (S, I);\n"),
+            ]
+        )
+    if hidden:
+        for decl, model in [
+            ("      Total : Natural", "Rank"),
+            ("      Best : Natural", "Peak"),
+        ]:
+            edits.append(
+                (
+                    decl,
+                    f'      pragma Annotate (GNATprove, Hide_Info, "Expression_Function_Body", {model});\n',
+                )
+            )
+    for anchor, extra in edits:
+        if body.count(anchor) != 1 or extra in body:
+            raise ValueError(f"unexpected prefix guidance at {anchor}")
+        body = body.replace(anchor, extra + anchor)
+    return body
