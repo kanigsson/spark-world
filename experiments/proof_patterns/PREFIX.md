@@ -92,7 +92,7 @@ the cost of proving the lemmas.
 ## Replay
 
 Run `make replay-prefix` with the [common setup](README.md#replay).
-Each variant runs all 1,591 checks in [check_patterns](tests/check_patterns.adb)
+Each variant now runs all 13,230 checks in [check_patterns](tests/check_patterns.adb)
 with assertions enabled. Prefix cases cover every saved position in
 `"0101100"`, empty inputs and a maximum of `Natural'Last`. The proof
 selects `-u prefixes.adb` and does not use the Fields budget.

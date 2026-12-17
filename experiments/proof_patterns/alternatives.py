@@ -4,6 +4,48 @@ import re
 
 
 def alternative(unit, body):
+    if unit == "permutations":
+        for fragment in [
+            "Unique (A, B);",
+            "Original : constant String := S\n      with Ghost;",
+            "Unique (Original, S);",
+        ]:
+            if body.count(fragment) != 1:
+                raise ValueError(f"unexpected uniqueness proof: {fragment}")
+            body = body.replace(fragment, "\n" * fragment.count("\n"))
+        return body
+
+    if unit == "suffixes":
+        for prop in ["Total = Hits (S, I, X)", "Is_First (S, I, X, Position)"]:
+            if body.count(prop) != 1:
+                raise ValueError(f"unexpected suffix invariant: {prop}")
+            goal = prop.replace(", I,", ", From,")
+            body = body.replace(prop, f"if I = From then {goal}")
+        return body
+
+    if unit == "searches":
+        for interval in ("S'First .. I", "I .. S'Last"):
+            direct = f"for all K in {interval} => S (K) /= X"
+            if body.count(direct) != 1:
+                raise ValueError(f"unexpected search invariant: {direct}")
+            body = body.replace(direct, f"not (for some K in {interval} => S (K) = X)")
+        return body
+
+    if unit == "overlaps":
+        # Leave the second write in place, removing the snapshot and assertion.
+        declaration = "declare\n         Middle : constant String := S\n         with Ghost;\n      begin"
+        if body.count(declaration) != 2:
+            raise ValueError("unexpected intermediate snapshots")
+        body = body.replace(declaration, "\n" * declaration.count("\n"))
+        body, count = re.subn(
+            r"pragma\s+Assert\s*\([^;]*Middle[^;]*;\s+end;",
+            lambda m: "\n" * m.group().count("\n"),
+            body,
+        )
+        if count != 2:
+            raise ValueError("unexpected intermediate assertions")
+        return body
+
     if unit == "accounting":
         # Remove each lemma call together with its ghost snapshot.
         for fragment, count in [

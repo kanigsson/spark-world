@@ -12,7 +12,7 @@ and runtime. Keep the native compiler fixed across a comparison.
 | widths | [Block sizes and vectorization](../../experiments/proof_frontiers/WIDTHS.md) |
 | search | [Block sizes and removable bounds](../../experiments/proof_frontiers/SEARCH.md) |
 | cases | [Distance, common prefix and digit count](../../experiments/proof_frontiers/CASES.md) |
-| patterns | [Seven proof techniques and six vector API studies](../../experiments/proof_patterns/README.md) |
+| patterns | [Eleven proof techniques and six vector API studies](../../experiments/proof_patterns/README.md) |
 | arithmetic | [Grouping division and multiplication](../../experiments/proof_frontiers/ARITHMETIC.md) |
 | forms | [Six rewrites of a first-match search](../../experiments/proof_frontiers/FORMS.md) |
 | guidance | [Invariant subsets and interactive Fast_Strings frontiers](../../experiments/proof_frontiers/GUIDANCE.md) |

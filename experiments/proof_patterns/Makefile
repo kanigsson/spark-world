@@ -31,11 +31,12 @@ PROVERS ?= gnatprove
 REPS ?= 2
 WORKERS ?= 2
 export GPRBUILD
-STUDIES = api replace copy reverse sorted capacity prefix
+STUDIES = guidance api replace copy reverse sorted capacity prefix
 REPLAYS = $(addprefix replay-,$(STUDIES))
 .PHONY: check replay $(REPLAYS)
 check:
 	python3 -m unittest -v test_replay
+replay-guidance: OPTIONS += --field-steps $(FIELD_STEPS)
 $(REPLAYS): replay-%: check
 	python3 replay.py --$*-only --reps $(REPS) --workers $(WORKERS) $(OPTIONS) $(PROVERS)
 replay: check

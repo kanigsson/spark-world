@@ -36,6 +36,10 @@ The two versions share the same public contracts, ghost models and algorithm.
 | [How do I connect a loop to recursion?](#track-the-model-of-the-processed-prefix) | Resume a count | Find a maximum |
 | [How do I prove existence?](#keep-a-witness) | Find a maximum | Detect a drop |
 | [How does one bit affect the total?](#account-for-a-single-bit) | Reserve a slot | Move a reservation |
+| [When do sorted permutations agree?](PERMUTATIONS.md) | Compare two sorts | Sort an ordered string |
+| [Which suffix should the invariant describe?](#move-the-start-of-the-suffix) | Count matches | Find the first match |
+| [Do overlapping writes need a snapshot?](#compose-overlapping-writes) | Paint two ranges | Shift a range twice |
+| [How should I express absence?](#exclude-earlier-or-later-matches) | First match | Last match |
 
 Run `make replay` for a cold comparison. To reuse earlier proofs when
 adding a release, run `make -C tools/research OPTIONS="--only patterns"`
@@ -43,24 +47,34 @@ from the repository root with the [shared runner](../../tools/research/README.md
 
 ## Results
 
-All fourteen guided examples proved on each installation. The table
-counts **alternatives** that proved after the edit, out of two per column.
-Both cold runs agreed in every cell on x86-64 Linux on 2026-12-17.
+All 22 guided examples proved on all five installations. Each cell below
+counts **alternatives** that proved after the edit, out of two per row.
+Both cold repetitions agreed on x86-64 Linux on 2026-12-17. The three
+FSF versions agreed with one another, as did the two Pro releases.
 
-| GNATprove | Subtotals | Sliding | Frames | Fields | Prefixes | Witnesses | Accounting | Guided checks proved |
-| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
-| FSF 15.0 | 0 | 0 | 0 | 1 | 0 | 0 | 0 | 259/259 |
-| FSF 16.1.0 | 0 | 0 | 0 | 1 | 0 | 0 | 0 | 259/259 |
-| FSF 16.2.0 | 0 | 0 | 0 | 1 | 0 | 0 | 0 | 259/259 |
-| Pro 27.1rc (20261210) | 0 | 0 | 0 | 2 | 0 | 0 | 0 | 264/264 |
-| Pro 28.0w (20261215) | 0 | 0 | 0 | 2 | 0 | 0 | 0 | 264/264 |
+| Example pair | FSF 15.0, 16.1.0, 16.2.0 | Pro 27.1rc (20261210), 28.0w (20261215) |
+| --- | ---: | ---: |
+| Subtotals | 0 | 0 |
+| Sliding | 0 | 0 |
+| Frames | 0 | 0 |
+| Fields | 1 | 2 |
+| Prefixes | 0 | 0 |
+| Witnesses | 0 | 0 |
+| Accounting | 0 | 0 |
+| Permutations | 0 | 0 |
+| Suffixes | 0 | 0 |
+| Overlaps | 2 | 2 |
+| Searches | 2 | 2 |
+| **Guided checks proved per installation** | **490/490** | **501/501** |
 
 We chose the [budgets](patterns.gpr) after exploratory runs to expose
-differences. Fields uses cvc5 at 2,500 steps. The other six packages use
+differences. Fields uses cvc5 at 2,500 steps. The other ten packages use
 Z3 at 5,000 steps. Each open example reached the step limit on **one**
-obligation, identified below. These are observations about whole
-distributions. Step accounting and the generated obligations can vary
-across releases, and a step limit says nothing about whether a claim is true.
+obligation, identified below. Step accounting and the generated obligations
+can vary across releases. A step limit says nothing about whether a claim
+is true. Concurrent Lean jobs were active during the five-installation
+comparison. We [measured proof time separately](#proof-time-for-all-22-examples)
+on FSF 16.1.0 after those jobs stopped.
 
 ### Bound the subtotal
 
@@ -173,6 +187,124 @@ removes both calls to `Marked` and their ghost snapshots. Each operation
 still proves which bits change, but the **count in its postcondition**
 stays open. See [BWT.Counting](../BWT/src/bwt-counting.adb).
 
+### Prove uniqueness once
+
+[Selection sort and bubble sort](src/permutations.adb) each produce an
+ordered string with the original character counts. One ghost procedure
+proves that these two properties determine the result. Calling it closes
+the **postconditions** of both `Agree` and `Idempotent`. Removing the calls
+leaves both equalities open. The [uniqueness proof](PERMUTATIONS.md)
+shows why preserving just the length or the set of values would be too weak.
+
+### Move the start of the suffix
+
+[Count and Find](src/suffixes.adb) scan backwards from the end of a
+string to an arbitrary starting index `From`. At the end of iteration
+`I`, state the desired result for the suffix beginning at **I**.
+For the count, this gives `Total = Hits (S, I, X)`. For the first
+occurrence, `Is_First (S, I, X, Position)` records both the match and
+the absence of an earlier one in the processed suffix.
+
+The alternative states only what is needed at loop exit, for example
+`if I = From then Total = Hits (S, From, X)`. Both initializations
+prove. On a longer input the previous iteration says nothing about the
+suffix beginning at `From + 1`. **Preservation** stays open in both
+loops. The independent bound on the accumulator still proves.
+
+The [contracts](src/suffixes.ads) allow shifted bounds and an empty
+suffix. The recursive count uses the successor of the last index as
+its base case, so its last index must be below `Positive'Last`. The
+relational search can also handle a match at `Positive'Last`.
+
+### Compose overlapping writes
+
+[Paint](src/overlaps.adb) fills two ranges. The second value wins in
+their intersection. `Shift_Twice` shifts a range one position right
+twice, retaining its first character. The second shift reads the
+result of the first. For example, shifting all of `"abcd"` gives
+`"aabc"`, then `"aaab"`.
+
+In each example the guided proof names the intermediate string and
+asserts the second write's effect relative to that snapshot. **Both
+proved directly too.** Removing the snapshot and assertion reduced
+the package from 39 to 30 checks per installation. Because the combined
+alternative also changes the proof of [Frames.Fill](src/frames.adb),
+we separately repeated the direct proof with the original Frames
+implementation. All 34 Frames and 30 Overlaps checks proved on each
+installation. For these clients the two operation contracts suffice.
+
+### Exclude earlier or later matches
+
+[First and Last](src/searches.adb) return an index, or zero when no
+match exists. Each stops on the first match in its direction of travel.
+The invariant excludes matches in the part already visited.
+
+The [alternative](alternatives.py) replaces
+`for all K in S'First .. I => S (K) /= X` with
+`not (for some K in S'First .. I => S (K) = X)`, and makes the
+corresponding edit from `I` through `S'Last` for the reverse search.
+Both formulations proved all 18 checks on each installation. Choose
+the one that reads more naturally with the surrounding contract.
+
+## Proof time for all 22 examples
+
+In all four rounds the guided suite finished at least three seconds
+sooner and proved every check. It used more recorded CPU time. The
+alternative reached the step limit on the same 17 checks each time.
+Its time measures the cost of that incomplete attempt.
+
+| FSF 16.1.0 | Proved | Wall seconds, median (range) | CPU seconds, median (range) |
+| --- | ---: | ---: | ---: |
+| Guided | 490/490 | 9.854 (9.619–9.955) | 30.761 (30.502–31.114) |
+| Alternative | 416/433 | 13.167 (12.900–13.569) | 29.027 (28.293–29.768) |
+
+We ran `make replay-guidance WORKERS=1 REPS=4` with `PROVERS` set to
+GNATprove FSF 16.1.0 on an AMD Ryzen 9 3950X. Each invocation used a
+fresh directory, four proof jobs and the [same budgets](#results).
+We reversed the order on even rounds. Wall time covers GNATprove
+from launch to exit. CPU time records user and system time charged
+to the process and its children. Neither measure includes the native tests.
+
+### Four pairs in isolation
+
+**Overlapping writes** were the clearest opportunity to simplify a
+successful proof. Removing the snapshots and assertions saved 9% of
+median wall time and 11% of recorded CPU time. Both versions proved.
+For searches the ranges overlapped and each formulation finished
+first twice.
+
+| Unit and guidance | Proved | Wall seconds, median (range) | CPU seconds, median (range) |
+| --- | ---: | ---: | ---: |
+| Overlaps, snapshots | 39/39 | 1.696 (1.687–1.702) | 2.913 (2.887–2.922) |
+| Overlaps, direct | 30/30 | 1.538 (1.515–1.542) | 2.592 (2.579–2.636) |
+| Searches, universal | 18/18 | 1.248 (1.235–1.285) | 1.684 (1.674–1.723) |
+| Searches, negated existential | 18/18 | 1.244 (1.233–1.255) | 1.674 (1.662–1.700) |
+| Permutations, call Unique | 140/140 | 4.143 (4.121–4.190) | 10.323 (10.289–10.420) |
+| Permutations, direct equality | 136/138 | 4.199 (4.164–4.295) | 10.218 (10.128–10.339) |
+| Suffixes, moving start | 34/34 | 1.419 (1.413–1.439) | 2.647 (2.636–2.691) |
+| Suffixes, final start only | 30/32 | 2.394 (2.349–2.406) | 2.586 (2.561–2.595) |
+
+The moving start saved 0.93–0.98 seconds in each round and closed
+both preservation checks. Calling [Unique](PERMUTATIONS.md) closed
+both client equalities with little change in elapsed time. Both
+permutation variants include the cost of proving the lemma.
+
+For each pair, repeat the same four rounds with `-u` and the selected
+body, for example `-u overlaps.adb`. In the alternative copy, apply
+[`alternative`](alternatives.py) to that body alone. This keeps
+`Frames.Fill` fixed. Each command includes startup, so adding the
+individual times would count startup repeatedly.
+
+### Machine load
+
+Before each session, five consecutive one-second samples each showed
+less than one logical CPU busy. No Lean or Lake process appeared in
+the one-second checks during the runs. We [sampled CPU activity](COPY.md#timing-and-machine-load)
+every 100 ms. Activity outside the CPU time charged to GNATprove
+averaged 2.48–4.65 logical CPUs out of 32 per full invocation and
+0.61–2.42 per focused invocation. These estimates cannot identify
+which processes accounted for the remaining activity.
+
 ## Historical timing of the first ten examples
 
 On the ten guided examples, Pro 28.0w took **25% less wall time** than
@@ -217,14 +349,15 @@ type invariant and the bounded append postcondition with the repository pin.
 `make replay-api` runs just the Push comparison.
 `make replay-replace`, `make replay-copy`, `make replay-reverse`,
 `make replay-sorted` and `make replay-capacity` select the other API studies.
-Use `make replay-prefix` for the recursive models and step lemmas.
+Use `make replay-prefix` for the recursive models and step lemmas,
+and `make replay-guidance` for the 11 example pairs alone.
 `make replay` defaults to `gnatprove` on PATH. To compare installations,
 set `PROVERS` in an ignored `local.mk` to a space-separated list of
 absolute GNATprove executable paths. Set `REPS` for repetitions and
 `WORKERS` for concurrent trials. Both default to two.
 
 1. Freeze the current sources and generate the alternatives in a copy.
-   Run [1,591 checks](tests/check_patterns.adb) on each set of small examples,
+   Run [13,230 checks](tests/check_patterns.adb) on each set of small examples,
    [40,234 checks](tests/check_vectors.adb) per Push variant,
    [27,544,715 checks](tests/check_updates.adb) per Replace variant,
    [2,782 checks](tests/check_copies.adb) per Copy variant,

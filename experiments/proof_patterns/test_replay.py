@@ -36,6 +36,53 @@ class PatternTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 alternative(body.stem, changed)
 
+    def test_uniqueness_removal_keeps_both_sorts_and_the_lemma(self):
+        body = (HERE / "src/permutations.adb").read_text()
+        direct = alternative("permutations", body)
+        marker = "procedure Agree"
+        self.assertEqual(direct.split(marker)[0], body.split(marker)[0])
+        clients = direct.split(marker)[1]
+        self.assertNotIn("Unique", clients)
+        self.assertNotIn("Original", clients)
+        for call in ("A := B;", "Selection (A);", "Bubble (B);", "Selection (S);"):
+            self.assertEqual(clients.count(call), 1)
+
+    def test_snapshots_leave_both_writes_in_order(self):
+        body = (HERE / "src/overlaps.adb").read_text()
+        direct = alternative("overlaps", body)
+        self.assertNotIn("Middle", direct)
+        self.assertNotIn("Assert", direct)
+        writes = [
+            line.strip()
+            for line in direct.splitlines()
+            if line.strip().startswith(("Frames.Fill (", "Shift ("))
+        ]
+        self.assertEqual(
+            writes,
+            [
+                "Frames.Fill (S, A, B, X);",
+                "Frames.Fill (S, C, D, Y);",
+                "Shift (S, A, B);",
+                "Shift (S, A, B);",
+            ],
+        )
+
+    def test_search_edits_only_change_invariants(self):
+        for name, fragment in [
+            ("suffixes", "if I = From then"),
+            ("searches", "not (for some"),
+        ]:
+            body = (HERE / f"src/{name}.adb").read_text()
+            edited = alternative(name, body)
+            changes = [
+                new
+                for old, new in zip(body.splitlines(), edited.splitlines(), strict=True)
+                if old != new
+            ]
+            self.assertEqual(len(changes), 2)
+            for line in changes:
+                self.assertIn("pragma Loop_Invariant (" + fragment, line)
+
     def test_only_push_postcondition_changes(self):
         spec = (HERE / "api/vectors.ads").read_text()
         before, after = spec.split(f"Post => {FUNCTIONAL};")
@@ -221,6 +268,12 @@ class PatternTests(unittest.TestCase):
 
     def test_other_failures_are_errors(self):
         for entity, rule in [
+            ("Permutations.Unique", POST),
+            ("Permutations.Selection", PRESERVE),
+            ("Permutations.Bubble", PRESERVE),
+            ("Suffixes.Count", POST),
+            ("Overlaps.Shift", POST),
+            ("Searches.First", PRESERVE),
             ("Frames.Write", POST),
             ("Frames.Fill", PRESERVE),
             ("Clients.Filter", POST),

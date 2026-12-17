@@ -124,25 +124,49 @@ the maximum from the start of an array.
 - [x] Remove the lemmas and the base call separately in scratch. Record
   where initialization, preservation and the empty path need guidance.
 
-## 9. Next comparison
+## 9. Direct equality and uniqueness
 
-- [ ] Show that two sorted outputs with the same multiplicity of every
+[Sorted permutations](PERMUTATIONS.md) covers selection sort, bubble
+sort and the induction that strips matching maximum elements.
+
+- [x] Show that two sorted outputs with the same multiplicity of every
   value coincide. Compare direct equality with a proved uniqueness lemma.
-- [ ] Use two sorting clients with the same input. Include empty,
+- [x] Use two sorting clients with the same input. Include empty,
   singleton, duplicate-heavy and already sorted sequences. Check that
   weakening sortedness or multiplicity loses the intended guarantee.
 
-## 10. Further questions
+## 10. Generalizing a suffix invariant
+
+- [x] [Count and locate matches](README.md#move-the-start-of-the-suffix)
+  from an arbitrary start. Compare the result at the requested start
+  with the same property at every current loop index. Test every
+  suffix of every binary string up to length eight, shifted to start
+  at 41, and exercise indices near `Positive'Last`.
+
+## 11. Intermediate state in overlapping writes
+
+- [x] [Paint and shift](README.md#compose-overlapping-writes) overlapping
+  ranges. Keep both updates and their contracts fixed. Remove the
+  snapshot and intermediate assertion. Repeat with the original
+  Frames unit to isolate the call to Fill.
+
+## 12. Direct and negated quantifiers
+
+- [x] Compare universal absence with a negated existential in
+  [first and last searches](README.md#exclude-earlier-or-later-matches).
+  Check repeated matches, no match and empty strings.
+
+## Follow-up experiments
+
+- [x] [Time all 22 examples](README.md#proof-time-for-all-22-examples)
+  with one installation and `make replay-guidance WORKERS=1 REPS=4`.
+  Monitor CPU activity throughout. Record open checks separately and
+  time the four new pairs in isolation.
+- [ ] Compare adjacent and pairwise sortedness in the uniqueness proof.
+  Prove the implication by induction and test whether the sorting
+  clients need to invoke it explicitly.
 
 Use one change at a time. Prove equal meanings on a stated domain before
-comparing proof costs. Run the same clients and check both the provider and
-the clients, even when the change looks purely local.
-
-| Comparison | Client or proof to try |
-| --- | --- |
-| Goal-shaped vs generalized invariant | Prove a suffix scan from an arbitrary start |
-| Explicit intermediate state vs direct reasoning | Compose two overlapping writes |
-| Quantifier formulation | Compare direct and negated existential claims on a search with duplicate matches |
-
-For each small pattern choose two uses, identify the obligation before
-running the alternative and keep the checked-in version fully proved.
+comparing proof costs. For each small pattern choose two uses, identify
+the obligation before running the alternative and keep the checked-in
+version fully proved.

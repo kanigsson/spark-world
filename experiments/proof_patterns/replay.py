@@ -53,6 +53,14 @@ TARGETS = {
     "Witnesses.Has_Drop": POST,
     "Accounting.Reserve": POST,
     "Accounting.Move": POST,
+    "Permutations.Agree": POST,
+    "Permutations.Idempotent": POST,
+    "Suffixes.Count": PRESERVE,
+    "Suffixes.Find": PRESERVE,
+    "Overlaps.Paint": POST,
+    "Overlaps.Shift_Twice": POST,
+    "Searches.First": POST,
+    "Searches.Last": POST,
 }
 MODELS = {
     "Subtotals.Hits",
@@ -60,9 +68,29 @@ MODELS = {
     "Prefixes.Rank",
     "Prefixes.Peak",
     "Accounting.Used",
+    "Permutations.Count",
+    "Suffixes.Hits",
 }
 SCANS = {"Sliding.Has_Pair.Scan", "Sliding.All_Digits.Check"}
-ENTITIES = set(TARGETS) | MODELS | SCANS | {"Frames.Write", "Accounting.Marked"}
+ENTITIES = (
+    set(TARGETS)
+    | MODELS
+    | SCANS
+    | {
+        "Frames.Write",
+        "Accounting.Marked",
+        "Permutations.Ordered",
+        "Permutations.Same_Values",
+        "Permutations.Unique",
+        "Permutations.Absent",
+        "Permutations.Maximum",
+        "Permutations.Swap",
+        "Permutations.Selection",
+        "Permutations.Bubble",
+        "Suffixes.Is_First",
+        "Overlaps.Shift",
+    }
+)
 UNITS = {name.split(".")[0] for name in ENTITIES}
 
 
@@ -191,6 +219,9 @@ def inspect_unit(unit, data, guided, variant=None):
         elif name not in (
             "Capacity_Clients.Filled",
             "Prefixes.Peak",
+            "Permutations.Ordered",
+            "Permutations.Same_Values",
+            "Suffixes.Is_First",
             "Vectors.Append",
             "Vectors.Is_Append",
             "Sorted_Vectors.Sorted",
@@ -207,9 +238,20 @@ def inspect_unit(unit, data, guided, variant=None):
             raise ValueError(f"{name} missing {required.difference(rules)}")
         if name == "Copy_Models.Equivalent":
             rule, count = "VC_ASSERT", 1
+        elif unit == "Overlaps" and name in TARGETS:
+            rule, count = "VC_ASSERT", int(guided)
+        elif name in ("Permutations.Agree", "Permutations.Idempotent"):
+            rule = "VC_PRECONDITION"
+            count = 1 + int(name == "Permutations.Agree") + int(guided)
+        elif name == "Permutations.Bubble":
+            rule, count = PRESERVE, 5
         elif unit == "Fields":
             rule, count = "VC_ASSERT", 2 if guided else 0
         elif name in (
+            "Permutations.Maximum",
+            "Permutations.Unique",
+            "Permutations.Selection",
+            "Suffixes.Count",
             "Update_Clients.Fill",
             "Copies.Copy",
             "Reversals.In_Place",
@@ -227,6 +269,11 @@ def inspect_unit(unit, data, guided, variant=None):
         elif name in SCANS | {
             "Copies.Create",
             "Accounting.Marked",
+            "Permutations.Absent",
+            "Permutations.Swap",
+            "Suffixes.Find",
+            "Searches.First",
+            "Searches.Last",
             "Clients.Extend",
             "Clients.Filter",
         }:
@@ -498,6 +545,7 @@ def main():
         ("sorted", "sortedness on the type and on update operations"),
         ("capacity", "bounded append and retry contracts"),
         ("prefix", "recursive expressions and step lemmas"),
+        ("guidance", "the small examples with and without the selected guidance"),
     ]:
         selection.add_argument(
             f"--{profile}-only",
