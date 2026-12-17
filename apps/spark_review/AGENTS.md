@@ -1,11 +1,13 @@
 # spark_review
 
-A pager-style Git diff reader. The computational core is SPARK: byte-exact
-line comparison comes from spark_diff, hunk planning from Diff_Hunks,
-terminal text escaping and navigation live in src/, and pager layout comes
-from tui. Syntax token choices deliberately have Silver verification in
-source_syntax. Git, allocation, document ownership, event-loop callbacks and
-terminal writes are adapters in cli/, outside the functional theorem.
+A pager-style Git diff reader. The SPARK core uses spark_diff for byte-exact
+line comparison and Diff_Hunks for hunk planning. Review_Assembly.Diffs
+builds text file blocks from byte paths and Review_Assembly assembles the
+message, ordered rows and pager bytes.
+Keep row policy in the SPARK models in src/. The CLI supplies Git inputs,
+owns the buffers, aligns lexer colours and writes to the terminal. Pager
+layout comes from tui. Syntax token choices deliberately have Silver
+verification in source_syntax.
 
 Keep the byte-path, anchor policy and shortest-script postconditions in
 Text_Diffs.

@@ -57,7 +57,7 @@ is
         Ada.Unchecked_Deallocation (Review_Navigation.Markers, Markers_Ref);
       Files, Hunks                    : Markers_Ref;
       Total                           : constant Tui.Text.Line_Total :=
-        Natural (D.Rows.Length);
+        D.Rows'Length;
 
       procedure Search (Forward : Boolean; Again : Boolean) is
          P     : constant Tui.Text.Buffer :=
@@ -114,13 +114,15 @@ is
             begin
                if N <= Total and then Color then
                   declare
-                     Item : constant Review_Documents.Row := D.Rows (N);
-                     Span : constant Tui.Text.Span :=
+                     Item   : constant Review_Documents.Row := D.Rows (N);
+                     Styles : constant Review_Documents.Tokens_Ref :=
+                       D.Styles (N);
+                     Span   : constant Tui.Text.Span :=
                        Tui.Text.Line_Span (Doc.Idx, N);
-                     Line : Tui.Text.Buffer renames
+                     Line   : Tui.Text.Buffer renames
                        Doc.Bytes (Span.Start .. Span.Start + Span.Length - 1);
-                     Pos  : Natural := Line'First;
-                     Col  : Natural := 0;
+                     Pos    : Natural := Line'First;
+                     Col    : Natural := 0;
                   begin
                      Review_Style.Paint_Row
                        (S,
@@ -128,7 +130,7 @@ is
                         Foreground
                           ((if Item.Metadata then Number else Normal), Scheme),
                         Review_Style.Background (Item.Kind, Scheme));
-                     if Item.Styles /= null then
+                     if Styles /= null then
                         while Pos <= Line'Last
                           and then Col < V.Left + Natural (S.Cols)
                         loop
@@ -150,8 +152,7 @@ is
                                     First - V.Left + 1,
                                     Last - V.Left,
                                     Foreground
-                                      (Item.Styles (Pos - Line'First + 1),
-                                       Scheme));
+                                      (Styles (Pos - Line'First + 1), Scheme));
                               end if;
                               Pos := Pos + Unit.Bytes;
                               Col := Col + Unit.Columns;
@@ -333,42 +334,47 @@ is
          return;
       end if;
       if not Pager then
-         for Item of D.Rows loop
-            if Color then
-               declare
-                  Text      : constant String := To_String (Item.Text);
-                  Last_Kind : Token_Kind :=
-                    (if Item.Metadata then Number else Normal);
-                  Run_Start : Positive := 1;
-                  Encoded   : Unbounded_String :=
-                    To_Unbounded_String
-                      (SGR (Review_Style.Background (Item.Kind, Scheme), True)
-                       & SGR (Foreground (Last_Kind, Scheme)));
-               begin
-                  for I in Text'Range loop
-                     if Item.Styles /= null
-                       and then Item.Styles (I) /= Last_Kind
-                     then
-                        Append (Encoded, Text (Run_Start .. I - 1));
-                        Last_Kind := Item.Styles (I);
-                        Append (Encoded, SGR (Foreground (Last_Kind, Scheme)));
-                        Run_Start := I;
-                     end if;
-                  end loop;
-                  Append
-                    (Encoded,
-                     Text (Run_Start .. Text'Last)
-                     & ESC
-                     & "[K"
-                     & ESC
-                     & "[0m"
-                     & ASCII.LF);
-                  Text_File_IO.Print (To_String (Encoded));
-               end;
-            else
-               Text_File_IO.Print (To_String (Item.Text));
-               Text_File_IO.Print ((1 => ASCII.LF));
-            end if;
+         for N in D.Rows'Range loop
+            declare
+               Item   : Review_Documents.Row renames D.Rows (N);
+               Styles : constant Review_Documents.Tokens_Ref := D.Styles (N);
+            begin
+               if Color then
+                  declare
+                     Text      : constant String := To_String (Item.Text);
+                     Last_Kind : Token_Kind :=
+                       (if Item.Metadata then Number else Normal);
+                     Run_Start : Positive := 1;
+                     Encoded   : Unbounded_String :=
+                       To_Unbounded_String
+                         (SGR
+                            (Review_Style.Background (Item.Kind, Scheme), True)
+                          & SGR (Foreground (Last_Kind, Scheme)));
+                  begin
+                     for I in Text'Range loop
+                        if Styles /= null and then Styles (I) /= Last_Kind then
+                           Append (Encoded, Text (Run_Start .. I - 1));
+                           Last_Kind := Styles (I);
+                           Append
+                             (Encoded, SGR (Foreground (Last_Kind, Scheme)));
+                           Run_Start := I;
+                        end if;
+                     end loop;
+                     Append
+                       (Encoded,
+                        Text (Run_Start .. Text'Last)
+                        & ESC
+                        & "[K"
+                        & ESC
+                        & "[0m"
+                        & ASCII.LF);
+                     Text_File_IO.Print (To_String (Encoded));
+                  end;
+               else
+                  Text_File_IO.Print (To_String (Item.Text));
+                  Text_File_IO.Print ([1 => ASCII.LF]);
+               end if;
+            end;
          end loop;
          return;
       end if;

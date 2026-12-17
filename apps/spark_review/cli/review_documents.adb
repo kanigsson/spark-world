@@ -5,7 +5,8 @@ with Source_Syntax;
 with Text_Lines;
 with Spark_Diffs;
 with Diff_Hunks;
-with Unified_Syntax;
+with Review_Style;
+with Review_Assembly.Diffs;
 with Tui.Text;
 
 package body Review_Documents
@@ -13,99 +14,114 @@ package body Review_Documents
 is
    use Source_Syntax.Lexing;
    use Spark_Diffs;
-   type String_Ref is access String;
-   procedure Free_String is new
-     Ada.Unchecked_Deallocation (String, String_Ref);
+   use Review_Assembly;
+   use type Review_Style.Polarity;
+   type Ends_Ref is access Text_Lines.Boundaries;
+   procedure Free_Ends is new
+     Ada.Unchecked_Deallocation (Text_Lines.Boundaries, Ends_Ref);
+   procedure Free_Rows is new
+     Ada.Unchecked_Deallocation (Review_Assembly.Rows, Rows_Ref);
+   procedure Free_Files is new Ada.Unchecked_Deallocation (Changes, Files_Ref);
    procedure Free_Tokens is new
      Ada.Unchecked_Deallocation (Tokens, Tokens_Ref);
 
    function Safe (Text : String) return String is
-      Input, Output : String_Ref;
-      Last          : Natural;
-      Result        : Unbounded_String;
    begin
       if Text'Length > Review_Text.Max_Input then
          raise Constraint_Error with "display text exceeds input limit";
       end if;
-      Input := new String (1 .. Text'Length);
-      Output := new String (1 .. 4 * Text'Length);
-      Input.all := Text;
-      Review_Text.Escape (Input.all, Output.all, Last);
-      Result := To_Unbounded_String (Output (1 .. Last));
-      Free_String (Input);
-      Free_String (Output);
-      return To_String (Result);
+      return Review_Assembly.Safe (Text);
    end Safe;
 
-   procedure Append
-     (D          : in out Document;
-      Text       : String;
-      Kind       : Review_Style.Polarity := Review_Style.Context;
-      Styles     : Tokens_Ref := null;
-      File_Start : Boolean := False;
-      Hunk_Start : Boolean := False;
-      Metadata   : Boolean := False) is
+   procedure Account
+     (Work : in out Builder; Item : Row; Styles : Tokens_Ref := null) is
    begin
-      if Length (D.Bytes) > 64 * 1024 * 1024 - Text'Length - 1
-        or else Natural (D.Rows.Length) = Tui.Text.Max_Lines
+      if Work.Bytes > Max_Bytes - Length (Item.Text) - 1
+        or else Natural (Work.Styles.Length) = Tui.Text.Max_Lines
       then
          raise Constraint_Error with "diff document exceeds display limit";
       end if;
-      if (for some C of Text => C = ASCII.LF or else C = ASCII.ESC) then
-         raise Program_Error with "unescaped display row";
-      end if;
-      D.Rows.Append
-        (Row'
-           (To_Unbounded_String (Text),
-            Styles,
-            Kind,
-            File_Start,
-            Hunk_Start,
-            Metadata));
-      Ada.Strings.Unbounded.Append (D.Bytes, Text);
-      Ada.Strings.Unbounded.Append (D.Bytes, ASCII.LF);
-   end Append;
+      Work.Bytes := Work.Bytes + Length (Item.Text) + 1;
+      Work.Styles.Append (Styles);
+   end Account;
 
-   procedure Add_Message (D : in out Document; Message : String) is
-      First : Positive := Message'First;
-      Last  : Natural := Message'Last;
-      Stop  : Natural;
+   procedure Start
+     (Work : out Builder; Count : Natural; Message : String := "")
+   is
+      Prefix_Length : Natural;
    begin
-      --  Git's log format adds a newline even if the message has its own.
-      while Last >= First and then Message (Last) = ASCII.LF loop
-         Last := Last - 1;
-      end loop;
-      if Last < First then
-         return;
+      if Message'Length > Review_Text.Max_Input then
+         raise Constraint_Error with "display text exceeds input limit";
       end if;
-      while First <= Last loop
-         Stop := Text_Lines.Next_End (Message (First .. Last), First - 1);
-         Append
-           (D,
-            Safe (Message (First .. (if Stop = Last then Stop else Stop - 1))),
-            Metadata => First = Message'First);
-         First := Stop + 1;
+      Work.Files := new Changes (1 .. Count);
+      Work.Message := To_Unbounded_String (Message);
+      Work.Lines :=
+        Text_Lines.Line_Count
+          (Message (Message'First .. Message_End (Message)));
+      Prefix_Length := (if Work.Lines = 0 then 0 else Work.Lines + 1);
+      if Prefix_Length > Tui.Text.Max_Lines then
+         raise Constraint_Error with "diff document exceeds display limit";
+      end if;
+      --  Message rows have no lexer colours. Reserve their slots before
+      --  collecting the per-file token spans.
+      Work.Styles.Set_Length (Ada.Containers.Count_Type (Prefix_Length));
+   end Start;
+
+   procedure Finish (Work : in out Builder; D : out Document) is
+      Written : Natural;
+      Ends    : Ends_Ref := new Text_Lines.Boundaries (0 .. Work.Lines);
+      Prefix  : Rows_Ref :=
+        new Review_Assembly.Rows
+              (1 .. (if Work.Lines = 0 then 0 else Work.Lines + 1));
+   begin
+      D.Rows :=
+        new Review_Assembly.Rows
+              (1 .. Prefix'Length + Natural (Size (Work.Files.all)));
+      Assemble
+        (To_String (Work.Message),
+         Work.Files.all,
+         Ends.all,
+         Prefix.all,
+         D.Rows.all,
+         D.Bytes,
+         Written);
+      Free_Rows (Prefix);
+      Free_Ends (Ends);
+      for F of Work.Files.all loop
+         Free_Rows (F.Items);
       end loop;
-      Append (D, "");
-   end Add_Message;
+      Free_Files (Work.Files);
+      D.Styles.Move (Work.Styles);
+      for Item of D.Rows.all loop
+         if (for some C of To_String (Item.Text) =>
+               C = ASCII.LF or else C = ASCII.ESC)
+         then
+            raise Program_Error with "unescaped display row";
+         end if;
+      end loop;
+      if Written /= D.Rows'Length then
+         raise Constraint_Error with "diff document exceeds display limit";
+      end if;
+   end Finish;
 
    procedure Add_File
-     (D                                 : in out Document;
+     (Work                              : in out Builder;
+      Number                            : Positive;
       Old, New_Text, Old_Name, New_Name : String;
       Context                           : Natural;
       Method                            : Text_Diffs.Algorithm;
       Force_Header                      : Boolean := False;
       Binary                            : Boolean := False;
+      Diagnostic                        : Boolean := False;
       Extra                             : String := "")
    is
-      type Ends_Ref is access Text_Lines.Boundaries;
+
       type Sequence_Ref is access Sequence;
       type Script_Ref is access Script;
       type Mask_Ref is access Diff_Hunks.Mask;
       type Hunks_Ref is access Diff_Hunks.Hunks;
       type Buffer_Ref is access Tui.Text.Buffer;
-      procedure Free_Ends is new
-        Ada.Unchecked_Deallocation (Text_Lines.Boundaries, Ends_Ref);
+
       procedure Free_Sequence is new
         Ada.Unchecked_Deallocation (Sequence, Sequence_Ref);
       procedure Free_Script is new
@@ -125,83 +141,38 @@ is
       Old_Buffer, New_Buffer  : Buffer_Ref;
       Last, H_Last            : Natural;
 
-      procedure Add_Source_Line
-        (E           : Edit;
-         Raw         : String;
-         Ends        : Text_Lines.Boundaries;
-         Full_Styles : Tokens_Ref;
-         I           : Positive)
-      is
-         First      : constant Positive := Ends (I - 1) + 1;
-         Stop       : Natural := Ends (I);
-         Missing_LF : Boolean;
-         Prefix     : constant Character :=
-           (case E.Kind is
-              when Keep   => ' ',
-              when Delete => '-',
-              when Insert => '+');
-         Kind       : constant Review_Style.Polarity :=
-           (case E.Kind is
-              when Keep   => Review_Style.Context,
-              when Delete => Review_Style.Removed,
-              when Insert => Review_Style.Added);
-         Input      : String_Ref := new String (1 .. Stop - First + 1);
-         Output     : String_Ref := new String (1 .. 1 + 4 * Input'Length);
-         Last       : Natural;
+      File : Block renames Work.Files (Number);
+      Info : constant File_Info :=
+        (Classify (Old, New_Text, Force_Header, Binary, Diagnostic),
+         To_Unbounded_String (Old_Name),
+         To_Unbounded_String (New_Name),
+         To_Unbounded_String (Extra));
+
+      --  The proved rows select byte spans. Copy the lexer colours across
+      --  the expanded escape sequences while both token buffers are alive.
+      procedure Colour (Item : Row; Raw : String; Full_Styles : Tokens_Ref) is
+         Styles : constant Tokens_Ref :=
+           new Tokens'(1 .. Length (Item.Text) => Normal);
+         Pos    : Positive := 2;
       begin
-         Input.all := Raw (First .. Stop);
-         Review_Text.Line_Image
-           (Input.all, Prefix, Output.all, Last, Missing_LF);
-         if not Missing_LF then
-            Stop := Stop - 1;
-         end if;
-         declare
-            Styles     : constant Tokens_Ref :=
-              new Tokens'(1 .. Last => Normal);
-            Output_Pos : Positive := 2;
-         begin
-            for P in First .. Stop loop
-               for K in 0 .. Review_Text.Width (Raw (P)) - 1 loop
-                  Styles (Output_Pos + K) := Full_Styles (P);
-               end loop;
-               Output_Pos := Output_Pos + Review_Text.Width (Raw (P));
+         for P in Item.First .. Item.Last loop
+            for K in 0 .. Review_Text.Width (Raw (P)) - 1 loop
+               Styles (Pos + K) := Full_Styles (P);
             end loop;
-            Append (D, Output (1 .. Last), Kind, Styles);
-         end;
-         Free_String (Input);
-         Free_String (Output);
-         if Missing_LF then
-            Append (D, "\ No newline at end of file", Metadata => True);
-         end if;
-      end Add_Source_Line;
-      procedure Add_Source (E : Edit) is
-      begin
-         if E.Kind = Delete then
-            Add_Source_Line (E, Old, A.all, Old_Styles, E.Source + 1);
-         else
-            Add_Source_Line (E, New_Text, B.all, New_Styles, E.Target + 1);
-         end if;
-      end Add_Source;
+            Pos := Pos + Review_Text.Width (Raw (P));
+         end loop;
+         Account (Work, Item, Styles);
+      end Colour;
    begin
-      if Old = New_Text and then not Force_Header then
-         return;
+      if not Fits (Info) then
+         raise Constraint_Error with "display text exceeds input limit";
       end if;
-      Append
-        (D,
-         "diff --git a/" & Safe (Old_Name) & " b/" & Safe (New_Name),
-         File_Start => True,
-         Metadata   => True);
-      if Extra /= "" then
-         Append (D, Safe (Extra), Metadata => True);
-      end if;
-      if Binary
-        or else (for some C of Old => C = ASCII.NUL)
-        or else (for some C of New_Text => C = ASCII.NUL)
-      then
-         Append (D, "Binary file change", Metadata => True);
-         return;
-      end if;
-      if Old = New_Text then
+      if Info.Kind /= Text_Change then
+         File.Items := new Review_Assembly.Rows'(Headers (Info));
+         File.Last := File.Items'Length;
+         for Item of File.Items.all loop
+            Account (Work, Item);
+         end loop;
          return;
       end if;
       A := new Text_Lines.Boundaries (0 .. Text_Lines.Line_Count (Old));
@@ -244,8 +215,6 @@ is
       end;
       Visible := new Diff_Hunks.Mask (1 .. Last);
       H := new Diff_Hunks.Hunks (1 .. Last);
-      Diff_Hunks.Mark (S (1 .. Last), Context, Visible.all);
-      Diff_Hunks.Group (Visible.all, H.all, H_Last);
       Old_Buffer := new Tui.Text.Buffer (1 .. Old'Length);
       New_Buffer := new Tui.Text.Buffer (1 .. New_Text'Length);
       Tui.Text.To_Buffer (Old, Old_Buffer.all);
@@ -260,33 +229,26 @@ is
         (New_Buffer.all,
          Source_Syntax.Path_Language (New_Name),
          New_Styles.all);
-      Append
-        (D,
-         "--- "
-         & (if Old_Name = "/dev/null"
-            then Old_Name
-            else "a/" & Safe (Old_Name)),
-         Metadata => True);
-      Append
-        (D,
-         "+++ "
-         & (if New_Name = "/dev/null"
-            then New_Name
-            else "b/" & Safe (New_Name)),
-         Metadata => True);
-      for G of H (1 .. H_Last) loop
-         Append
-           (D,
-            Unified_Syntax.Image
-              ((S (G.First).Source,
-                Source_After (S (G.Last)) - S (G.First).Source),
-               (S (G.First).Target,
-                Target_After (S (G.Last)) - S (G.First).Target)),
-            Hunk_Start => True,
-            Metadata   => True);
-         for I in G.First .. G.Last loop
-            Add_Source (S (I));
-         end loop;
+      Review_Assembly.Diffs.Build
+        (Info,
+         Old,
+         New_Text,
+         A.all,
+         B.all,
+         S (1 .. Last),
+         Context,
+         Visible.all,
+         H.all,
+         H_Last,
+         File);
+      for Item of File.Items (1 .. File.Last) loop
+         if Item.First = 0 then
+            Account (Work, Item);
+         elsif Item.Kind = Review_Style.Removed then
+            Colour (Item, Old, Old_Styles);
+         else
+            Colour (Item, New_Text, New_Styles);
+         end if;
       end loop;
       Free_Ends (A);
       Free_Ends (B);

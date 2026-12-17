@@ -1,7 +1,7 @@
 include ../../tools/project.mk
 
 GNATPROVE ?= $(SPARK_WORLD_PROVE)
-CORE_UNITS := review_text.adb review_navigation.adb review_style.adb
+CORE_UNITS := review_assembly-diffs.adb review_assembly.adb review_text.adb review_navigation.adb review_style.adb
 .PHONY: build test prove prove-core flow
 build:
 	$(GPRBUILD) -p -P spark_review.gpr -j$(JOBS)

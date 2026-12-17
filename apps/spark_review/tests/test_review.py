@@ -259,6 +259,51 @@ def commit_tests(tmp):
               'empty message adds no blank rows')
 
 
+def assembly_tests(tmp):
+    repo = tmp / 'assembly'
+    git(tmp, 'init', '-qb', 'main', str(repo))
+    git(repo, 'config', 'user.email', 'test@example.invalid')
+    git(repo, 'config', 'user.name', 'Fixture')
+    git(repo, 'config', 'core.filemode', 'true')
+    (repo / 'a').write_bytes(b'alpha\nbeta\ngamma\nomega')
+    (repo / 'b').write_bytes(b'no\0')
+    (repo / 'c').write_bytes(b'contents\n')
+    git(repo, 'add', '.')
+    git(repo, 'commit', '-qm', 'base')
+    (repo / 'a').write_bytes(b'alpha 2\nbeta\ngamma\nomega 2')
+    (repo / 'b').write_bytes(b'yes\0')
+    (repo / 'c').chmod(0o755)
+    git(repo, 'commit', '-qam', 'Test assembly', '-m', 'body\n\nmore')
+    expected = br"""Test assembly
+
+body
+
+more
+
+diff --git a/a b/a
+MODIFIED  old mode 100644  new mode 100644
+--- a/a
++++ b/a
+@@ -1,1 +1,1 @@
+-alpha
++alpha 2
+@@ -4,1 +4,1 @@
+-omega
+\ No newline at end of file
++omega 2
+\ No newline at end of file
+diff --git a/b b/b
+MODIFIED  old mode 100644  new mode 100644
+Binary file change
+diff --git a/c b/c
+MODIFIED  old mode 100644  new mode 100755
+"""
+    args = ['--commit', '-U0']
+    checks.ok(run(args, repo) == expected, 'complete message, hunks and file order')
+    checks.ok(SGR.sub(b'', run([*args, '--color=always'], repo)) == expected,
+              'coloured output follows the same document')
+
+
 class Session:
     def __init__(self, repo, *args, stack_limit=None):
         self.master, self.slave = pty.openpty()
@@ -363,6 +408,7 @@ with tempfile.TemporaryDirectory(prefix='spark-review-test-') as directory:
     file_tests(tmp)
     repo = repository_tests(tmp)
     commit_tests(tmp)
+    assembly_tests(tmp)
     pager_tests(repo)
     large_inputs(tmp)
 checks.passed('diff viewer checks (patch replay, Git fixtures, ANSI and PTY)')

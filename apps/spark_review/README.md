@@ -79,6 +79,8 @@ suppressed checks:
 | `Text_Diffs.Compare` | A complete ordered path through both byte buffers, equality of every kept byte line, retention of the selected Histogram or Patience anchors, and minimum insertions plus deletions in Myers mode. |
 | `Diff_Hunks` | Exactly the requested context around edits, partitioned into maximal ordered runs, without lost or repeated rows. |
 | `Review_Text` | Exact control-byte escaping and source-row images, including prefix and final-newline status. |
+| [`Review_Assembly.Diffs.Build`](src/review_assembly-diffs.ads) | Given a byte path from `Text_Diffs`, select exactly the requested hunks and produce the file headers, range headers, source rows and missing-newline markers in order. |
+| [`Review_Assembly.Assemble`](src/review_assembly.ads) | Escape the message line by line, highlight the first row as metadata, add a blank separator for a nonempty message, and append each supplied file block once in order. The pager buffer contains each row followed by LF up to the byte limit. |
 | `Review_Navigation` | Exact scrolling and structural jumps; nearest literal match, including repeated-search exclusion and complete failure results. |
 | `Review_Style` | Style updates preserve glyphs and the specified frame. |
 | `Tui.Text`, `Tui.UTF8`, `Tui.Width`, `Tui.Pager` | Exact line partition and owned-document construction, strict UTF-8 decoding/encoding, width-table membership, viewport motion, literal search and every rendered cell. |
@@ -89,11 +91,20 @@ Myers. Their anchor choices can differ from Git's. Width correctness is relative
 to the shipped tables. The remaining app-kit/pane APIs
 are outside this viewer's computational path and retain their documented scope.
 
-The adapter boundary is explicit: Git processes and formats retain
-`git_changes`' documented Silver/ordinary-Ada boundary. Filesystem access,
-allocation failure, document ownership and assembly in `cli/`, keyboard event
-acquisition, callbacks, ANSI emission and actual terminal behavior are external
-to the functional theorem. These are covered by integration and PTY tests.
+The row models include text, file and hunk markers, change polarity, metadata
+flags and the byte ranges used for highlighting. `Headers` also defines the
+complete rows for binary, metadata-only and diagnostic files. `Byte_Model`
+defines the serialized document. If a row would exceed 64 MiB, the core
+returns the number of complete rows that fit and the CLI rejects the view
+before printing anything.
+
+The Git adapter supplies the message, file order, names, mode summaries,
+diagnostics and contents. The proof starts from those inputs. Choosing the
+right Git objects, passing the corresponding blocks to the assembler and
+aligning lexer colours with the rows remain adapter responsibilities.
+`git_changes` retains its documented Silver/ordinary-Ada boundary.
+Filesystem access, allocation failure, document ownership, callbacks, ANSI
+emission and terminal behavior are covered by integration and PTY tests.
 Syntax classification has Silver safety/termination proofs. Component receipts
 are not a theorem about Git, the operating system, or the terminal.
 

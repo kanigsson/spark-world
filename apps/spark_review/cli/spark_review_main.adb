@@ -187,6 +187,7 @@ begin
            with "--no-index requires exactly two file operands";
       end if;
       declare
+         Work     : Review_Documents.Builder;
          Old      : constant String :=
            Text_File_IO.Load
              (Operands (1), 8 * 1024 * 1024, Allow_Nul => True);
@@ -194,8 +195,17 @@ begin
            Text_File_IO.Load
              (Operands (2), 8 * 1024 * 1024, Allow_Nul => True);
       begin
+         Review_Documents.Start (Work, 1);
          Review_Documents.Add_File
-           (D, Old, New_Text, Operands (1), Operands (2), Context, Method);
+           (Work,
+            1,
+            Old,
+            New_Text,
+            Operands (1),
+            Operands (2),
+            Context,
+            Method);
+         Review_Documents.Finish (Work, D);
       end;
    else
       if Operands.Length > 2
@@ -271,7 +281,7 @@ begin
                  and then Isatty (1) /= 0
                  and then not Dumb
                  and then not Ada.Environment_Variables.Exists ("NO_COLOR")));
-   if Exit_Code and then (for some Row of D.Rows => Row.File_Start) then
+   if Exit_Code and then (for some Row of D.Rows.all => Row.File_Start) then
       Set_Exit_Status (1);
    end if;
 exception

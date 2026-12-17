@@ -42,6 +42,8 @@ is
       D            : in out Review_Documents.Document;
       Show_Message : Boolean)
    is
+      Work    : Review_Documents.Builder;
+      Message : Unbounded_String;
       Changes : Change_Set;
       Error   : Error_Info;
       Options : Capture_Options := Default_Options;
@@ -54,7 +56,7 @@ is
         and then (Paths'Length = 0 or else File_Count (Changes) > 0)
       then
          declare
-            Author, Date, Message : Unbounded_String;
+            Author, Date : Unbounded_String;
          begin
             --  Commit_Change supplied the pinned commit ID. The endpoint's
             --  resolved identity is the tree, which has no message.
@@ -67,12 +69,15 @@ is
                Message,
                Error);
             Check (Error);
-            Review_Documents.Add_Message (D, To_String (Message));
          end;
       end if;
+      Review_Documents.Start (Work, File_Count (Changes), To_String (Message));
       for F in 1 .. File_Count (Changes) loop
          declare
             Old, New_Text, Old_Path, New_Path, Extra : Unbounded_String;
+            Diagnostic                               : constant Boolean :=
+              Is_Submodule (Changes, F)
+              or else File_Kind (Changes, F) = Unmerged;
          begin
             Old_Path :=
               To_Unbounded_String
@@ -92,32 +97,9 @@ is
             if Has_Mode (Changes, F, New_Side) then
                Append (Extra, "  new mode " & Mode (Changes, F, New_Side));
             end if;
-            if Is_Submodule (Changes, F)
-              or else File_Kind (Changes, F) = Unmerged
-            then
-               Review_Documents.Append
-                 (D,
-                  "file: " & Review_Documents.Safe (To_String (New_Path)),
-                  File_Start => True,
-                  Metadata   => True);
-               Review_Documents.Append
-                 (D,
-                  Review_Documents.Safe
-                    (To_String (Extra) & "  " & File_Diagnostic (Changes, F)),
-                  Metadata => True);
-            elsif Is_Binary (Changes, F) then
-               Review_Documents.Add_File
-                 (D,
-                  "",
-                  "",
-                  To_String (Old_Path),
-                  To_String (New_Path),
-                  Context,
-                  Method,
-                  Force_Header => True,
-                  Binary       => True,
-                  Extra        => To_String (Extra));
-            else
+            if Diagnostic then
+               Append (Extra, "  " & File_Diagnostic (Changes, F));
+            elsif not Is_Binary (Changes, F) then
                if Has_Path (Changes, F, Old_Side) then
                   if not Content_Available (Changes, F, Old_Side) then
                      raise Constraint_Error with File_Diagnostic (Changes, F);
@@ -133,18 +115,22 @@ is
                     (Changes, F, New_Side, New_Text, Error);
                   Check (Error);
                end if;
-               Review_Documents.Add_File
-                 (D,
-                  To_String (Old),
-                  To_String (New_Text),
-                  To_String (Old_Path),
-                  To_String (New_Path),
-                  Context,
-                  Method,
-                  Force_Header => True,
-                  Extra        => To_String (Extra));
             end if;
+            Review_Documents.Add_File
+              (Work,
+               F,
+               To_String (Old),
+               To_String (New_Text),
+               To_String (Old_Path),
+               To_String (New_Path),
+               Context,
+               Method,
+               Force_Header => True,
+               Binary       => Is_Binary (Changes, F),
+               Diagnostic   => Diagnostic,
+               Extra        => To_String (Extra));
          end;
       end loop;
+      Review_Documents.Finish (Work, D);
    end Load;
 end Review_Repository;
