@@ -18,6 +18,11 @@ search in [Fast_Strings](libs/fast_strings/README.md). It describes how to
 compare implementations, measure proof costs and turn findings into executable
 examples. Each project documents its own verification scope and limitations.
 
+Explore the [Fast_Strings results](experiments/proof_frontiers/GUIDANCE.md)
+and [interactive plot](experiments/proof_frontiers/guidance.html) for Count,
+byte Find and May_Match. Open the HTML file locally to switch workloads,
+proof costs and releases.
+
 Run `make -C tools/research` to replay the studies. The [research
 runner](tools/research/README.md) keeps local proof results so you can add a
 GNATprove release and compare it with earlier builds.

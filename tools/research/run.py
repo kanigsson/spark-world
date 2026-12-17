@@ -20,6 +20,7 @@ SUITES = {
     "patterns": ("proof_patterns",),
     "arithmetic": ("proof_frontiers", "arithmetic"),
     "forms": ("proof_frontiers", "forms"),
+    "guidance": ("proof_frontiers", "guidance"),
 }
 
 
@@ -60,7 +61,7 @@ def run(args, root, name):
     report = folder / "results.json"
     if report.exists():
         data = json.loads(report.read_text())
-        for trial in data["runs"]:
+        for trial in data["runs"] + data.get("controls", []):
             field = (
                 "missing"
                 if trial.get("missing")

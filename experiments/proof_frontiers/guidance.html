@@ -1,0 +1,186 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Fast_Strings · Performance and verification</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;background:#f4f5f2;color:#182f38;font:15px/1.5 system-ui,sans-serif}
+main{max-width:1040px;margin:auto;padding:28px 18px 44px}
+h1{font-size:clamp(24px,4vw,35px);letter-spacing:-1px;margin:4px 0}
+h2{font-size:18px;margin:0 0 8px}
+p{margin:6px 0 14px}
+header{color:#05685e;font:600 13px monospace;letter-spacing:1px}
+section{background:white;border:1px solid #d9e0e4;border-radius:14px;padding:18px;margin:16px 0}
+.controls{display:flex;gap:12px;align-items:center;flex-wrap:wrap}
+label{display:grid;gap:4px;font-weight:600;flex:1;min-width:150px;font-size:14px}
+select{font:inherit;font-weight:400;color:inherit;padding:7px;background:white;border:1px solid #c2ccd4;border-radius:6px;width:100%}
+input[type=range]{accent-color:#136e64;width:100%;margin:6px 0}
+#stressFilter{display:block;margin-top:14px;font-weight:400}
+input[type=checkbox]{accent-color:#136e64;vertical-align:middle}
+table{border-collapse:collapse;width:100%;font-variant-numeric:tabular-nums;white-space:nowrap}
+th,td{text-align:right;padding:7px 9px;border-bottom:1px solid #e3e7ec}
+th:first-child,td:first-child{text-align:left}
+tr.active{background:#e5f3ee}
+button{color:#075e56;border:0;background:transparent;font:inherit;text-decoration:underline;text-underline-offset:3px;cursor:pointer}
+small,summary{font-size:13px;color:#465f70}
+svg{display:block;width:100%;min-width:560px}
+#choice{font-weight:600;background:#edf4f2;padding:10px;border-radius:6px;margin:12px 0}
+.scroll{overflow:auto}
+#warning{color:#9a4011}
+@media(max-width:640px){main{padding:16px 9px}section{padding:12px}label{min-width:126px}}
+</style>
+<main>
+<header>SPARK WORLD &nbsp; / &nbsp; FAST_STRINGS</header>
+<h1>How much does a faster loop cost to prove?</h1>
+<p>Lower and farther left is better. Compare implementations under one contract. Switch releases to see how proof cost moves with the native benchmark held fixed.</p>
+<section>
+<div class="controls">
+<label>Operation<select id="op"><option value="count">Count</option><option value="find">Find · byte</option><option value="probe">May_Match</option></select></label>
+<label>Workload<select id="work"></select></label>
+<label>GNATprove<select id="release"></select></label>
+<label>Guidance<select id="mode"><option value="all">All finalists</option><option value="original">Frozen originals</option><option value="small">Fewest per body</option></select></label>
+<label>Proof cost<select id="cost"><option value="wall">Wall seconds</option><option value="cpu">CPU seconds</option><option value="lines">Guidance lines</option><option value="inv">Loop invariants</option></select></label>
+</div>
+<label id="stressFilter"><input id="stress" type="checkbox"> Also require a successful 5,000-step probe</label>
+<p id="warning"></p>
+<div class="scroll"><svg role="img" aria-label="Runtime versus proof cost" viewBox="0 0 860 280" id="plot"></svg></div>
+<small>Filled marks show the Pareto frontier. Open marks are dominated. Bars span observed ranges. Axes stay fixed across releases.</small>
+<div class="scroll"><table><thead><tr><th>Implementation</th><th>ns/call</th><th>Lines</th><th>Invariants</th><th>Wall s</th><th>CPU s</th><th>10k passes</th><th>5k probe</th></tr></thead><tbody id="points"></tbody></table></div>
+</section>
+<section>
+<h2>Fastest implementation within budget</h2>
+<label><span id="cap"></span><input type="range" id="limit" aria-label="Proof budget" min="0"></label>
+<p id="choice" aria-live="polite"></p>
+<div class="scroll"><table><thead><tr><th>GNATprove</th><th>Frontier</th><th>Fastest within budget</th><th>ns/call</th></tr></thead><tbody id="matrix"></tbody></table></div>
+<p><small>For Count on 1 MiB, compare limits of 3 wall seconds and 4 CPU seconds. The slider filters medians after measurement. It does not impose a timeout. Select a release in the table to inspect its points.</small></p>
+<small>Each point needs a successful screen and all serial confirmations at 10,000 Alt-Ergo steps. Reductions also need the full library proof at level 2. The 5,000-step column is a separate single trial. A cross means a proof did not qualify under the current filters. Wall and CPU seconds cover the whole isolated GNATprove invocation with two jobs. Lines count invariant and variant pragmas and helper contracts. Invariant counts exclude contracts and termination variants. None of these measures estimates developer hours. Small differences may be noise.</small>
+</section>
+</main>
+<script type="application/json" id="data">{"tools":{"1":"FSF 15.0","2":"FSF 16.1.0","3":"FSF 16.2.0","4":"SPARK Pro 27.1rc (20261210)","5":"SPARK Pro 28.0w (20261215)"},"samples":{"count-scalar":{"LONG":[91930.2890625,91494.1171875,90294.7265625,91132.0,82321.6640625],"SHORT":[4.9983235,4.9372325,4.9966685,4.9415975,4.975168]},"count-block":{"LONG":[22208.15625,25476.0,22834.5625,23531.2890625,22796.9921875],"SHORT":[6.426865,6.2234125,6.341289,6.234778,6.282793]},"find-scalar":{"MISS":[117.042694091797,107.382232666016,119.427062988281,121.290466308594,112.966094970703],"FIRST":[5.0184235,4.960378,4.880937,4.9510375,4.9391625]},"find-block":{"MISS":[42.086669921875,53.3633728027344,52.3870849609375,52.4923706054688,46.7030944824219],"FIRST":[3.3881945,3.452815,3.4604855,3.2333925,3.4083195]},"probe-direct":{"REJECT":[181.0178675,180.514021,173.5087495,177.126817,178.188544],"CANDIDATE":[4.2597095,4.245785,4.0569025,4.1406535,4.1535585]},"probe-sliding":{"REJECT":[8.1931105,7.387451,7.891257,8.0195085,7.620299],"CANDIDATE":[7.366636,7.3897265,7.73407,7.637324,7.627059]}},"points":[{"tool":"1","name":"count-scalar","base":"count-scalar","inv":1,"screen":"pass","status":"pass","library":"\u2014","stress":"pass","passed":3,"eligible":true,"wall":[2.428,2.452,2.435],"cpu":[1.813,1.839,1.842],"lines":3},
+{"tool":"1","name":"count-block","base":"count-block","inv":5,"screen":"pass","status":"pass","library":"\u2014","stress":"unknown","passed":3,"eligible":true,"wall":[6.657,6.734,6.729],"cpu":[3.889,3.947,3.931],"lines":19},
+{"tool":"1","name":"count-block-done","base":"count-block","inv":4,"screen":"pass","status":"pass","library":"pass","stress":"unknown","passed":3,"eligible":true,"wall":[6.682,6.664,6.684],"cpu":[3.811,3.876,3.869],"lines":18},
+{"tool":"1","name":"find-scalar","base":"find-scalar","inv":1,"screen":"pass","status":"pass","library":"\u2014","stress":"pass","passed":3,"eligible":true,"wall":[1.344,1.375,1.379],"cpu":[1.143,1.177,1.181],"lines":1},
+{"tool":"1","name":"find-block","base":"find-block","inv":4,"screen":"pass","status":"pass","library":"\u2014","stress":"pass","passed":3,"eligible":true,"wall":[2.022,2.025,2.017],"cpu":[1.971,1.967,1.946],"lines":10},
+{"tool":"1","name":"probe-direct","base":"probe-direct","inv":1,"screen":"pass","status":"pass","library":"\u2014","stress":"pass","passed":3,"eligible":true,"wall":[2.471,2.469,2.462],"cpu":[2.291,2.277,2.285],"lines":4},
+{"tool":"1","name":"probe-sliding","base":"probe-sliding","inv":1,"screen":"pass","status":"pass","library":"\u2014","stress":"pass","passed":3,"eligible":true,"wall":[3.721,3.723,3.714],"cpu":[3.439,3.395,3.425],"lines":17},
+{"tool":"2","name":"count-scalar","base":"count-scalar","inv":1,"screen":"pass","status":"pass","library":"\u2014","stress":"pass","passed":3,"eligible":true,"wall":[1.834,1.829,1.801],"cpu":[1.81,1.86,1.822],"lines":3},
+{"tool":"2","name":"count-block","base":"count-block","inv":5,"screen":"pass","status":"pass","library":"\u2014","stress":"unproved","passed":3,"eligible":true,"wall":[4.041,4.06,4.255],"cpu":[3.81,3.808,3.824],"lines":19},
+{"tool":"2","name":"count-block-done","base":"count-block","inv":4,"screen":"pass","status":"pass","library":"pass","stress":"unproved","passed":3,"eligible":true,"wall":[4.008,4.004,4.023],"cpu":[3.736,3.744,3.829],"lines":18},
+{"tool":"2","name":"find-scalar","base":"find-scalar","inv":1,"screen":"pass","status":"pass","library":"\u2014","stress":"pass","passed":3,"eligible":true,"wall":[1.327,1.322,1.323],"cpu":[1.138,1.137,1.133],"lines":1},
+{"tool":"2","name":"find-block","base":"find-block","inv":4,"screen":"pass","status":"pass","library":"\u2014","stress":"pass","passed":3,"eligible":true,"wall":[1.999,2.023,2.022],"cpu":[1.943,2.002,1.976],"lines":10},
+{"tool":"2","name":"probe-direct","base":"probe-direct","inv":1,"screen":"pass","status":"pass","library":"\u2014","stress":"pass","passed":3,"eligible":true,"wall":[2.403,2.407,2.397],"cpu":[2.217,2.249,2.27],"lines":4},
+{"tool":"2","name":"probe-sliding","base":"probe-sliding","inv":1,"screen":"pass","status":"pass","library":"\u2014","stress":"pass","passed":3,"eligible":true,"wall":[3.654,3.654,3.667],"cpu":[3.436,3.4,3.447],"lines":17},
+{"tool":"3","name":"count-scalar","base":"count-scalar","inv":1,"screen":"pass","status":"pass","library":"\u2014","stress":"pass","passed":3,"eligible":true,"wall":[1.79,1.798,1.797],"cpu":[1.81,1.823,1.822],"lines":3},
+{"tool":"3","name":"count-block","base":"count-block","inv":5,"screen":"pass","status":"pass","library":"\u2014","stress":"unproved","passed":3,"eligible":true,"wall":[4.079,4.069,4.015],"cpu":[3.871,3.88,3.806],"lines":19},
+{"tool":"3","name":"count-block-done","base":"count-block","inv":4,"screen":"pass","status":"pass","library":"pass","stress":"unproved","passed":3,"eligible":true,"wall":[3.952,3.996,4.026],"cpu":[3.629,3.774,3.755],"lines":18},
+{"tool":"3","name":"find-scalar","base":"find-scalar","inv":1,"screen":"pass","status":"pass","library":"\u2014","stress":"pass","passed":3,"eligible":true,"wall":[1.291,1.309,1.313],"cpu":[1.105,1.125,1.118],"lines":1},
+{"tool":"3","name":"find-block","base":"find-block","inv":4,"screen":"pass","status":"pass","library":"\u2014","stress":"pass","passed":3,"eligible":true,"wall":[1.99,1.998,2.009],"cpu":[1.938,1.975,1.992],"lines":10},
+{"tool":"3","name":"probe-direct","base":"probe-direct","inv":1,"screen":"pass","status":"pass","library":"\u2014","stress":"pass","passed":3,"eligible":true,"wall":[2.392,2.365,2.376],"cpu":[2.23,2.193,2.245],"lines":4},
+{"tool":"3","name":"probe-sliding","base":"probe-sliding","inv":1,"screen":"pass","status":"pass","library":"\u2014","stress":"pass","passed":3,"eligible":true,"wall":[3.649,3.633,3.672],"cpu":[3.37,3.389,3.433],"lines":17},
+{"tool":"4","name":"count-scalar","base":"count-scalar","inv":1,"screen":"pass","status":"pass","library":"\u2014","stress":"pass","passed":3,"eligible":true,"wall":[1.24,1.241,1.255],"cpu":[2.444,2.483,2.48],"lines":3},
+{"tool":"4","name":"count-block","base":"count-block","inv":5,"screen":"pass","status":"pass","library":"\u2014","stress":"pass","passed":3,"eligible":true,"wall":[2.899,2.914,2.878],"cpu":[7.041,7.081,7.012],"lines":19},
+{"tool":"4","name":"count-block-done","base":"count-block","inv":4,"screen":"pass","status":"pass","library":"pass","stress":"pass","passed":3,"eligible":true,"wall":[2.847,2.847,2.834],"cpu":[6.87,6.878,6.867],"lines":18},
+{"tool":"4","name":"find-scalar","base":"find-scalar","inv":1,"screen":"pass","status":"pass","library":"\u2014","stress":"pass","passed":3,"eligible":true,"wall":[0.821,0.83,0.819],"cpu":[1.09,1.111,1.094],"lines":1},
+{"tool":"4","name":"find-block","base":"find-block","inv":4,"screen":"pass","status":"pass","library":"\u2014","stress":"pass","passed":3,"eligible":true,"wall":[1.465,1.472,1.463],"cpu":[2.904,2.911,2.881],"lines":10},
+{"tool":"4","name":"probe-direct","base":"probe-direct","inv":1,"screen":"pass","status":"pass","library":"\u2014","stress":"pass","passed":3,"eligible":true,"wall":[1.859,1.867,1.859],"cpu":[3.974,3.979,3.958],"lines":4},
+{"tool":"4","name":"probe-sliding","base":"probe-sliding","inv":1,"screen":"pass","status":"pass","library":"\u2014","stress":"pass","passed":3,"eligible":true,"wall":[3.081,3.072,3.039],"cpu":[7.142,7.098,7.087],"lines":17},
+{"tool":"5","name":"count-scalar","base":"count-scalar","inv":1,"screen":"pass","status":"pass","library":"\u2014","stress":"pass","passed":3,"eligible":true,"wall":[1.177,1.202,1.188],"cpu":[2.331,2.397,2.365],"lines":3},
+{"tool":"5","name":"count-block","base":"count-block","inv":5,"screen":"pass","status":"pass","library":"\u2014","stress":"pass","passed":3,"eligible":true,"wall":[2.729,2.796,3.144],"cpu":[6.708,6.868,7.707],"lines":19},
+{"tool":"5","name":"count-block-done","base":"count-block","inv":4,"screen":"pass","status":"pass","library":"pass","stress":"pass","passed":3,"eligible":true,"wall":[2.668,2.709,2.704],"cpu":[6.564,6.639,6.636],"lines":18},
+{"tool":"5","name":"find-scalar","base":"find-scalar","inv":1,"screen":"pass","status":"pass","library":"\u2014","stress":"pass","passed":3,"eligible":true,"wall":[0.794,0.809,0.799],"cpu":[1.037,1.064,1.057],"lines":1},
+{"tool":"5","name":"find-block","base":"find-block","inv":4,"screen":"pass","status":"pass","library":"\u2014","stress":"pass","passed":3,"eligible":true,"wall":[1.426,1.459,1.455],"cpu":[2.849,2.921,2.897],"lines":10},
+{"tool":"5","name":"probe-direct","base":"probe-direct","inv":1,"screen":"pass","status":"pass","library":"\u2014","stress":"pass","passed":3,"eligible":true,"wall":[1.796,1.821,1.807],"cpu":[3.879,3.916,3.889],"lines":4},
+{"tool":"5","name":"probe-sliding","base":"probe-sliding","inv":1,"screen":"pass","status":"pass","library":"\u2014","stress":"pass","passed":3,"eligible":true,"wall":[2.951,2.945,3.041],"cpu":[6.998,6.959,7.112],"lines":17}],"reps":3,"reused":false}</script>
+<script>
+const el = id => document.getElementById(id);
+const data = JSON.parse(el("data").textContent);
+const op = el("op"), work = el("work"), release = el("release"), cost = el("cost");
+const mode = el("mode"), limit = el("limit");
+const workloads = {
+  count: {LONG:"1 MiB · ⅛ hits", SHORT:"16 B · ⅛ hits"},
+  find: {MISS:"4 KiB · absent", FIRST:"4 KiB · first byte"},
+  probe: {REJECT:"128 starts · miss", CANDIDATE:"First candidate"}
+};
+const choices = (select, items) => select.replaceChildren(...Object.entries(items).map(([id,text]) => new Option(text,id)));
+choices(release, data.tools);
+if (data.reused) el("warning").textContent = "Descriptive timings only. Some trials reuse saved measurements.";
+const median = values => {
+  const v = [...values].sort((a,b)=>a-b), i = Math.floor(v.length/2);
+  return (v[i]+v[v.length-1-i])/2;
+};
+const fmt = n => n.toLocaleString("en-US",{maximumFractionDigits:3});
+const label = p => p.name.split("-").slice(1).join(" − ");
+const frontier = (p,rows) => !rows.some(q=>q.x<=p.x && q.y<=p.y && (q.x<p.x || q.y<p.y));
+const colors = ["#275fa7","#087964","#b55021","#79348c"];
+function rowsFor(key) {
+  const rows = data.points.filter(p=>p.tool===key && p.base.startsWith(op.value+"-")).map((p,i)=>{
+    const times = data.samples[p.base][work.value];
+    const costs = Array.isArray(p[cost.value]) ? p[cost.value] : [p[cost.value]];
+    const qualifies = p.eligible && (!el("stress").checked || p.stress==="pass");
+    return {...p, qualifies, times, costs, x:median(costs), y:median(times), color:colors[i%colors.length]};
+  });
+  return rows.filter(p=>mode.value==="all" || (mode.value==="original" ? p.base===p.name :
+    !rows.some(q=>q.base===p.base && q.qualifies && q.inv<p.inv)));
+}
+function draw(reset=false) {
+  const groups = Object.keys(data.tools).map(k=>[k,rowsFor(k)]);
+  const valid = groups.flatMap(([k,rows])=>rows.filter(p=>p.eligible));
+  const maximum = Math.max(1,Math.ceil(Math.max(...valid.flatMap(p=>p.costs))));
+  const peak = Math.max(1,...valid.flatMap(p=>p.times));
+  const unit = 10 ** Math.floor(Math.log10(peak/4));
+  const height = 4*unit*Math.ceil(peak/(4*unit));
+  const step = ["inv","lines"].includes(cost.value)?1:0.01;
+  limit.step=step;
+  limit.max=maximum;
+  if (reset) limit.value=maximum;
+  const budget=Number(limit.value);
+  el("cap").textContent = cost.selectedOptions[0].text+" ≤ "+fmt(budget);
+  const X = x=>85+735*x/maximum, Y = y=>225-193*y/height;
+  let graph='<g font-size="13" fill="#385463"><text x="14" y="15">ns / call</text><text x="450" y="271" text-anchor="middle">'+cost.selectedOptions[0].text+'</text>';
+  const steps = cost.value==="inv"?maximum:5;
+  for (let i=0;i<=steps;i++) {
+    const v=maximum*i/steps;
+    graph+='<text x="'+X(v)+'" y="248" text-anchor="middle">'+fmt(v)+'</text>';
+  }
+  for (let i=0;i<=4;i++) {
+    const v=height*i/4;
+    graph+='<line stroke="#d8e1e4" x1="85" x2="820" y1="'+Y(v)+'" y2="'+Y(v)+'"/><text x="76" y="'+(Y(v)+5)+'" text-anchor="end">'+fmt(v)+'</text>';
+  }
+  graph+='<line x1="'+X(budget)+'" x2="'+X(budget)+'" y1="22" y2="225" stroke="#466782" stroke-dasharray="5 5"/>';
+  el("points").replaceChildren();
+  el("matrix").replaceChildren();
+  for(const [key,rows] of groups) {
+    const active = key===release.value, shown=rows.filter(p=>p.qualifies);
+    const best=shown.filter(p=>frontier(p,shown)).sort((a,b)=>a.x-b.x);
+    const winner=best.filter(p=>p.x<=budget).sort((a,b)=>a.y-b.y || a.x-b.x)[0];
+    const row=el("matrix").insertRow();
+    const button=document.createElement("button");
+    button.textContent=data.tools[key];
+    button.onclick=()=>{release.value=key;draw()};
+    row.insertCell().append(button);
+    for(const value of [best.map(label).join(", ")||"—",winner?label(winner):"—",winner?fmt(winner.y):"—"]) row.insertCell().textContent=value;
+    if(!active) continue;
+    row.className="active";
+    el("choice").textContent=winner?label(winner)+" · "+fmt(winner.y)+" ns/call":"No confirmed proof within budget.";
+    for(const p of rows) {
+      const tr=el("points").insertRow(), mark=best.includes(p)?"●":"○";
+      const cell=tr.insertCell();
+      cell.textContent=(p.qualifies?mark:"×")+" "+label(p);
+      cell.style.color=p.color;
+      const reason=[p.screen,p.status,p.library].find(v=>v!=="pass" && v!=="—");
+      for(const value of [fmt(p.y),p.lines,p.inv,p.eligible?fmt(median(p.wall)):reason,p.eligible?fmt(median(p.cpu)):"—",p.passed+"/"+data.reps,p.stress]) tr.insertCell().textContent=value;
+      if(!p.qualifies) continue;
+      const x=X(p.x), y=Y(p.y);
+      graph+='<g stroke="'+p.color+'" stroke-width="2"><path d="M'+X(Math.min(...p.costs))+' '+y+' H'+X(Math.max(...p.costs))+' M'+x+' '+Y(Math.min(...p.times))+' V'+Y(Math.max(...p.times))+'"/>';
+      graph+='<circle cx="'+x+'" cy="'+y+'" r="'+(best.includes(p)?5:9)+'" fill="'+(best.includes(p)?p.color:"none")+'"><title>'+label(p)+' · '+fmt(p.x)+' / '+fmt(p.y)+' ns</title></circle></g>';
+    }
+  }
+  el("plot").innerHTML=graph+"</g>";
+}
+op.onchange=()=>{choices(work,workloads[op.value]);draw(true)};
+cost.onchange=mode.onchange=()=>draw(true);
+el("stress").onchange=work.onchange=release.onchange=limit.oninput=()=>draw();
+op.onchange();
+</script>
+</html>

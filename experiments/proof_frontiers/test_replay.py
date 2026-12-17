@@ -261,3 +261,88 @@ class FormsTest(unittest.TestCase):
             self.assertEqual(
                 forms.classify("local", False, [dict(failure, **update)]), "unexpected"
             )
+
+
+class GuidanceTest(unittest.TestCase):
+    def test_search_space(self):
+        import guidance as g
+
+        variants = dict(g.generate())
+        self.assertEqual(len(variants), 56)
+        self.assertEqual(len({v[g.BODY] for v in variants.values()}), 56)
+        specs = {}
+        for name, files in variants.items():
+            op = name.split("-")[0]
+            self.assertEqual(specs.setdefault(op, files[g.SPEC]), files[g.SPEC])
+            base = variants[g.family(name)]
+            self.assertEqual(
+                g.INVARIANT.sub("", files[g.BODY]), g.INVARIANT.sub("", base[g.BODY])
+            )
+            self.assertEqual(files[g.BODY].count("Loop_Invariant"), len(g.kept(name)))
+        self.assertIn("function Possible", variants["probe-sliding-possible"][g.BODY])
+        self.assertIn("function Tally", variants["count-block-part"][g.BODY])
+        full = g.full_sources("count-block-done", variants["count-block-done"])
+        original = sources("block", False)
+        self.assertEqual(full[g.SPEC], original[g.SPEC])
+        self.assertEqual(
+            full[g.BODY],
+            original[g.BODY].replace(
+                "         pragma Loop_Invariant (Done <= S'Length);", "", 1
+            ),
+        )
+        with self.assertRaisesRegex(ValueError, "unexpected executable change"):
+            g.full_sources("count-block-done", variants["count-block-part"])
+
+    def test_line_count_excludes_shared_contract(self):
+        import guidance as g
+
+        variants = dict(g.generate())
+        for name, lines in {
+            "probe-direct": 4,
+            "probe-sliding": 17,
+            "count-block": 19,
+            "count-block-done": 18,
+            "find-scalar-prefix": 0,
+        }.items():
+            self.assertEqual(g.guidance_lines(variants[name][g.BODY]), lines)
+
+    def test_sliding_proof_needs_possible(self):
+        import guidance as g
+
+        names = ["Fast_Strings", "Fast_Strings.May_Match", "Fast_Strings.Matches"]
+        data = dict(
+            entities={str(i): dict(name=n) for i, n in enumerate(names)},
+            spark={str(i): "all" for i in range(3)},
+        )
+        with self.assertRaisesRegex(ValueError, "scope"):
+            g.inspect(data, "probe-sliding")
+
+    def test_reduction_requires_all_confirmations_and_library(self):
+        import guidance as g
+
+        name = "count-block-done"
+        run = dict(tool="1", variant=name, status="pass", wall=2, cpu=3)
+        data = dict(
+            options=dict(reps=2),
+            tools={"1": {}},
+            variants=[name],
+            controls=[
+                dict(run, profile="10000"),
+                dict(run, profile="5000", status="timeout"),
+            ],
+            runs=[dict(run, rep=1), dict(run, rep=2)],
+        )
+
+        def point():
+            return g.summary(data)[0]
+
+        self.assertFalse(point()["eligible"])
+        data["controls"].append(dict(run, profile="level2"))
+        self.assertTrue(point()["eligible"])
+        self.assertEqual(point()["stress"], "timeout")
+        data["runs"][1]["status"] = "unknown"
+        self.assertFalse(point()["eligible"])
+        self.assertEqual(point()["status"], "mixed")
+        data["runs"].pop()
+        self.assertEqual(point()["status"], "missing")
+        self.assertEqual(point()["cpu"], [])

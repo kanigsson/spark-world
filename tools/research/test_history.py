@@ -163,6 +163,19 @@ class HistoryTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "damaged proof observation"):
             self.trial()
 
+    def test_seed_includes_discovery_controls(self):
+        run = self.trial(rep=0)
+        run.update(tool="1", rep=0, sources=history.inputs(self.root / "1"))
+        data = dict(
+            tools={"1": self.tool},
+            start=run["measured"],
+            host={},
+            runs=[],
+            controls=[run],
+        )
+        (self.root / "results.json").write_text(json.dumps(data))
+        self.assertEqual(history.seed(self.store, self.root), 1)
+
     def test_reject_changed_seed(self):
         self.trial()
         run = dict(

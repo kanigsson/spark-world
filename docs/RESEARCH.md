@@ -217,6 +217,21 @@ Replay each reduction across releases to distinguish guidance already
 removable on FSF 15 from guidance that becomes removable on later
 builds. Reserve claims of minimality for exhaustively searched sets.
 
+The [first Stage 6 study](../experiments/proof_frontiers/GUIDANCE.md)
+compares six implementations of Count, byte Find and May_Match. All five
+releases proved the same seven of 56 invariant sets at the main budget.
+The outer Count bound was removable even on FSF 15. Use the
+[interactive plot](../experiments/proof_frontiers/guidance.html) to compare
+frozen bodies with the smallest confirmed guidance per release, including
+at a tighter budget. Replay with
+`make -C tools/research REPS=3 OPTIONS="--only guidance --fresh"`.
+
+Next cover Reverse_Find and ASCII_Prefix, which share Find's block scan,
+then the remaining Fast_Strings operations. Keep the two overloads of
+each search distinct. Extend the search to assertions and lemma calls
+when moving to Ore and sequence_diff. Track human or agent time spent
+finding proofs separately from machine time to replay them.
+
 ### 7. Track verification progress across releases
 
 **How does the performance and proof frontier move as SPARK evolves?**

@@ -370,6 +370,7 @@ def main():
             "cases",
             "arithmetic",
             "forms",
+            "guidance",
         ],
     )
     parser.add_argument("--workers", type=int, default=3)
@@ -380,9 +381,12 @@ def main():
         parser.error("reps and workers must be positive")
     args.provers = args.provers or ["gnatprove"]
     out = history.output(
-        {"cases": "kernels-", "arithmetic": "arithmetic-", "forms": "forms-"}.get(
-            args.action, "count-"
-        )
+        {
+            "cases": "kernels-",
+            "arithmetic": "arithmetic-",
+            "forms": "forms-",
+            "guidance": "guidance-",
+        }.get(args.action, "count-")
     )
     print("Results in", out, flush=True)
     result = dict(
@@ -403,7 +407,7 @@ def main():
     )
     (out / "lscpu").write_bytes(subprocess.check_output(["lscpu"]))
     study = None
-    if args.action in ("cases", "arithmetic", "forms"):
+    if args.action in ("cases", "arithmetic", "forms", "guidance"):
         if args.action == "cases":
             import cases as study
 
@@ -412,6 +416,10 @@ def main():
             import arithmetic as study
 
             allowed = ("pass", "open")
+        elif args.action == "guidance":
+            import guidance as study
+
+            allowed = ("pass", "unproved", "unknown", "timeout")
         else:
             import forms as study
 
@@ -419,12 +427,15 @@ def main():
 
         study.replay(out, args, result)
         failed = any("unsupported" in t for t in result["tools"].values()) or any(
-            r["status"] not in allowed for r in result["runs"]
+            r["status"] not in allowed
+            for r in result["runs"] + result.get("controls", [])
         )
     else:
         failed = replay_count(out, args, result)
     (out / "results.json").write_text(json.dumps(result, indent=2))
-    if study:
+    if args.action == "guidance":
+        table = study.report(result, out)
+    elif study:
         table = study.report(result)
     elif args.action == "search":
         table = report(result, out)

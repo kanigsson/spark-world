@@ -26,3 +26,11 @@ Keep the caller's indices in the public contract and test the last legal
 window. Time flow and full proof in separate fresh directories. Use
 `make -C tools/research time OPTIONS="--only forms"` from the root for
 release timings.
+
+`make guidance` screens invariant subsets and replays the successful ones
+across releases. Keep the operation and helper coverage checks in
+`guidance.py` independent of the candidate source. The native-only
+Probe_Test wrapper exposes May_Match to the driver. Check the driver with
+`../../tools/gnatformat --check bench_guidance.adb`. Refresh `guidance.html`
+from a fresh serial confirmation run. Its embedded data doubles as the
+published example and gets replaced in each replay's output.

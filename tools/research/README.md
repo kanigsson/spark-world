@@ -1,7 +1,7 @@
 # Comparing GNATprove releases
 
 From the repository root, run `make -C tools/research`. This checks the
-harnesses, runs the seven suites in sequence and prints the output directory.
+harnesses, runs the eight suites in sequence and prints the output directory.
 Use a full clone on Linux, Python 3.11+, GNAT with C support, GPRbuild,
 GNU objdump and one or more GNATprove distributions with bundled solvers
 and runtime. Keep the native compiler fixed across a comparison.
@@ -15,6 +15,14 @@ and runtime. Keep the native compiler fixed across a comparison.
 | patterns | [Five proof techniques](../../experiments/proof_patterns/README.md) |
 | arithmetic | [Grouping division and multiplication](../../experiments/proof_frontiers/ARITHMETIC.md) |
 | forms | [Six rewrites of a first-match search](../../experiments/proof_frontiers/FORMS.md) |
+| guidance | [Invariant subsets and interactive Fast_Strings frontiers](../../experiments/proof_frontiers/GUIDANCE.md) |
+
+The guidance suite uses `WORKERS` for discovery and runs its timing
+repetitions serially. For fresh measurements with a parallel search,
+use `make -C tools/research REPS=3 OPTIONS="--only guidance --fresh"`.
+The index includes discovery and validation trials. Only the repeated
+isolated proofs enter `timings.md`. Open `guidance/guidance.html` locally
+for the chart.
 
 ## Adding a release
 

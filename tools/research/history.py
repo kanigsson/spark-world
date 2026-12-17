@@ -157,7 +157,7 @@ def seed(store, folder):
     data = json.loads((folder / "results.json").read_text())
     count = 0
     for key, tool in data["tools"].items():
-        runs = [r for r in data["runs"] if r["tool"] == key]
+        runs = [r for r in data["runs"] + data.get("controls", []) if r["tool"] == key]
         if "smoke" in tool:
             runs.append(tool["smoke"])
         for r in runs:
