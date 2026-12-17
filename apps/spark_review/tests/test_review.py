@@ -208,11 +208,11 @@ def commit_tests(tmp):
     git(repo, 'add', 'main.txt')
     initial = run(['--staged'], repo)
     git(repo, 'commit', '-qm', 'root')
-    checks.ok(b'+root\n' in initial and run(['--commit'], repo) == initial,
-              'root commit shows the initial files')
+    checks.ok(b'+root\n' in initial and run(['--commit'], repo) == b'root\n\n' + initial,
+              'root commit shows its message and initial files')
 
     (repo / 'main.txt').write_text('first change\n')
-    git(repo, 'commit', '-qam', 'first change')
+    git(repo, 'commit', '-qam', 'Update main', '-m', 'Why café?\n  Keep \x1b[31m literal.')
     git(repo, 'tag', '-a', 'first', '-m', 'annotated tag')
     git(repo, 'switch', '-qc', 'side')
     (repo / 'side.txt').write_text('from side\n')
@@ -227,18 +227,36 @@ def commit_tests(tmp):
     (repo / 'main.txt').write_text('unstaged\n')
 
     first = run(['HEAD~3', 'HEAD~2'], repo)
-    checks.ok(b'+first change\n' in first and run(['--commit', 'HEAD~2'], repo) == first,
-              'historical revision shows only its own change')
-    checks.ok(run(['--commit', 'first', '--', 'main.txt'], repo) == first,
+    message = 'Update main\n\nWhy café?\n  Keep \\x1b[31m literal.\n\n'.encode()
+    checks.ok(first.startswith(b'diff --git ') and b'+first change\n' in first
+              and run(['--commit', 'HEAD~2'], repo) == message + first,
+              'only commit mode includes the selected message, with escaped controls')
+    checks.ok(run(['--commit', 'first', '--', 'main.txt'], repo) == message + first,
               'annotated tag and path filter')
+    colored = run(['--commit', 'first', '--color=always'], repo)
+    checks.ok(SGR.sub(b'', colored) == message + first, 'ANSI preserves message text')
+    s = Session(repo, '--commit', 'first')
+    try:
+        s.wait(b'Update main')
+        s.key(b'/Why\r', b'match at line 3')
+        s.key(b'}', b'+first change')
+        s.close()
+    finally:
+        if s.p.poll() is None: s.p.kill(); s.p.wait()
     merge = run(['--commit', '--exit-code'], repo, code=1)
-    checks.ok(b'+from side\n' in merge and merge == run(['HEAD^1', 'HEAD'], repo),
+    checks.ok(b'+from side\n' in merge and merge == b'merge side\n\n' + run(['HEAD^1', 'HEAD'], repo),
               'default HEAD compares a merge against its first parent')
     checks.ok(run(['--commit', '--exit-code', '--', 'main.txt'], repo) == b'',
               'filtered merge with no changes')
     for args in (['missing'], ['HEAD^{tree}'], ['HEAD', 'HEAD'], ['--staged'],
                  ['--no-index', 'main.txt', 'side.txt']):
         run(['--commit', *args], repo, code=2)
+    git(repo, 'commit', '--only', '--allow-empty', '-qm', 'Empty commit')
+    checks.ok(run(['--commit', '--exit-code'], repo) == b'Empty commit\n\n',
+              'a message alone is not a change')
+    git(repo, 'commit', '--allow-empty-message', '-qm', '')
+    checks.ok(run(['--commit', '--exit-code'], repo, code=1) == run(['HEAD^', 'HEAD'], repo),
+              'empty message adds no blank rows')
 
 
 class Session:

@@ -91,9 +91,9 @@ procedure Spark_Review_Main with SPARK_Mode => Off is
       Put_Line
         ("Two: revision vs revision. --staged [REV]: revision (HEAD) vs index.");
       Put_Line
-        ("  --commit [REV]         show one commit (default HEAD) against its");
+        ("  --commit [REV]         show message and changes for REV (default HEAD)");
       Put_Line
-        ("                         first parent, or the empty tree for a root");
+        ("                         against its first parent or the empty tree");
       Put_Line
         ("  --repo DIR             repository (default current directory)");
       Put_Line
@@ -249,7 +249,14 @@ begin
          else
             Comparison := Tree_To_Tree (Operands (1), Operands (2));
          end if;
-         Review_Repository.Load (Repo, Comparison, Specs, Context, Method, D);
+         Review_Repository.Load
+           (Repo,
+            Comparison,
+            Specs,
+            Context,
+            Method,
+            D,
+            Show_Message => Mode = Commit);
       end;
    end if;
    Review_Display.Show
@@ -264,7 +271,7 @@ begin
                  and then Isatty (1) /= 0
                  and then not Dumb
                  and then not Ada.Environment_Variables.Exists ("NO_COLOR")));
-   if Exit_Code and then not D.Rows.Is_Empty then
+   if Exit_Code and then (for some Row of D.Rows => Row.File_Start) then
       Set_Exit_Status (1);
    end if;
 exception

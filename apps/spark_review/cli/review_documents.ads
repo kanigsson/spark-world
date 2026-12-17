@@ -30,6 +30,7 @@ is
       File_Start : Boolean := False;
       Hunk_Start : Boolean := False;
       Metadata   : Boolean := False);
+   procedure Add_Message (D : in out Document; Message : String);
    procedure Add_File
      (D                                 : in out Document;
       Old, New_Text, Old_Name, New_Name : String;

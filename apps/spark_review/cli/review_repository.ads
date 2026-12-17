@@ -10,10 +10,11 @@ is
       return Git_Changes.Comparison;
 
    procedure Load
-     (Repo       : Git_Changes.Repository;
-      Comparison : Git_Changes.Comparison;
-      Paths      : Git_Changes.Pathspec_Array;
-      Context    : Natural;
-      Method     : Text_Diffs.Algorithm;
-      D          : in out Review_Documents.Document);
+     (Repo         : Git_Changes.Repository;
+      Comparison   : Git_Changes.Comparison;
+      Paths        : Git_Changes.Pathspec_Array;
+      Context      : Natural;
+      Method       : Text_Diffs.Algorithm;
+      D            : in out Review_Documents.Document;
+      Show_Message : Boolean);
 end Review_Repository;

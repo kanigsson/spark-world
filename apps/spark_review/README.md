@@ -20,9 +20,14 @@ bin/spark-review --no-index old.adb new.adb
 bin/spark-review --no-pager --color=always | less -R
 ```
 
-`--commit [REV]` compares the selected commit with its first parent. For a
-merge this shows what the merge brought into the first parent's branch. For
-a root commit the comparison starts from the empty tree.
+`--commit [REV]` shows the commit subject and body above the diff in both
+the pager and plain output. Press `}` to jump to the first file. An empty
+commit still shows its message and returns 0 with `--exit-code`. A path
+filter that matches no changes produces no output.
+
+The diff compares the selected commit with its first parent. For a merge
+this shows what the merge brought into the first parent's branch. For a root
+commit the comparison starts from the empty tree.
 
 `--diff=patience|histogram|myers` selects the line diff algorithm for any
 comparison. Histogram is the default and anchors on rare matching lines.

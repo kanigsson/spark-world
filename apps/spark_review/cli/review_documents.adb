@@ -66,6 +66,29 @@ is
       Ada.Strings.Unbounded.Append (D.Bytes, ASCII.LF);
    end Append;
 
+   procedure Add_Message (D : in out Document; Message : String) is
+      First : Positive := Message'First;
+      Last  : Natural := Message'Last;
+      Stop  : Natural;
+   begin
+      --  Git's log format adds a newline even if the message has its own.
+      while Last >= First and then Message (Last) = ASCII.LF loop
+         Last := Last - 1;
+      end loop;
+      if Last < First then
+         return;
+      end if;
+      while First <= Last loop
+         Stop := Text_Lines.Next_End (Message (First .. Last), First - 1);
+         Append
+           (D,
+            Safe (Message (First .. (if Stop = Last then Stop else Stop - 1))),
+            Metadata => First = Message'First);
+         First := Stop + 1;
+      end loop;
+      Append (D, "");
+   end Add_Message;
+
    procedure Add_File
      (D                                 : in out Document;
       Old, New_Text, Old_Name, New_Name : String;

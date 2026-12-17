@@ -1,4 +1,5 @@
 with Ada.Strings.Unbounded; use Ada.Strings.Unbounded;
+with Git_Changes.History;
 with Git_Changes.Revisions;
 with Git_Changes.Contents;
 
@@ -33,12 +34,13 @@ is
    end Commit_Change;
 
    procedure Load
-     (Repo       : Git_Changes.Repository;
-      Comparison : Git_Changes.Comparison;
-      Paths      : Git_Changes.Pathspec_Array;
-      Context    : Natural;
-      Method     : Text_Diffs.Algorithm;
-      D          : in out Review_Documents.Document)
+     (Repo         : Git_Changes.Repository;
+      Comparison   : Git_Changes.Comparison;
+      Paths        : Git_Changes.Pathspec_Array;
+      Context      : Natural;
+      Method       : Text_Diffs.Algorithm;
+      D            : in out Review_Documents.Document;
+      Show_Message : Boolean)
    is
       Changes : Change_Set;
       Error   : Error_Info;
@@ -48,6 +50,26 @@ is
       Options.Staleness := Fail_If_Stale;
       Capture (Repo, Comparison, Paths, Options, Changes, Error);
       Check (Error);
+      if Show_Message
+        and then (Paths'Length = 0 or else File_Count (Changes) > 0)
+      then
+         declare
+            Author, Date, Message : Unbounded_String;
+         begin
+            --  Commit_Change supplied the pinned commit ID. The endpoint's
+            --  resolved identity is the tree, which has no message.
+            Git_Changes.History.Describe
+              (Repo,
+               Requested_Name (New_Endpoint (Changes)),
+               Options,
+               Author,
+               Date,
+               Message,
+               Error);
+            Check (Error);
+            Review_Documents.Add_Message (D, To_String (Message));
+         end;
+      end if;
       for F in 1 .. File_Count (Changes) loop
          declare
             Old, New_Text, Old_Path, New_Path, Extra : Unbounded_String;
