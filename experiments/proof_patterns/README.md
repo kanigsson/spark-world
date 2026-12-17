@@ -1,12 +1,15 @@
 # Proof patterns
 
-Two studies compare equivalent contracts across a vector package boundary.
+Three studies compare equivalent contracts across a vector package boundary.
 
 - [Push](API.md) compares `Append`, `Is_Append` and their conjunction
   across seven clients.
 - [Replace](REPLACE.md) compares a delta aggregate with a pointwise update
   across five clients. A second experiment changes how a loop observes
   the vector.
+- [Copy](COPY.md) compares the same two invariant forms on a shifted
+  source slice, then tests what callers can prove with just length
+  and element observations.
 
 The [plan](PLAN.md) tracks further examples.
 
@@ -198,9 +201,10 @@ make replay
 make replay FIELD_STEPS=10000
 ```
 
-`make prove` checks the guided sources, functional Push and delta Replace
-with the repository pin. `make replay-api` runs just the Push comparison.
-`make replay-replace` runs just the Replace comparison.
+`make prove` checks the guided sources, functional Push, delta Replace and
+observer-only Copy with the repository pin. `make replay-api` runs just
+the Push comparison.
+`make replay-replace` and `make replay-copy` select the other studies.
 `make replay` defaults to `gnatprove` on PATH. To compare installations,
 set `PROVERS` in an ignored `local.mk` to a space-separated list of
 absolute GNATprove executable paths. Set `REPS` for repetitions and
@@ -208,9 +212,10 @@ absolute GNATprove executable paths. Set `REPS` for repetitions and
 
 1. Freeze the current sources and generate the alternatives in a copy.
    Run [1,591 checks](tests/check_patterns.adb) on each set of small examples,
-   [40,234 checks](tests/check_vectors.adb) per Push variant and
-   [27,544,715 checks](tests/check_updates.adb) per Replace variant,
-   all with assertions enabled.
+   [40,234 checks](tests/check_vectors.adb) per Push variant,
+   [27,544,715 checks](tests/check_updates.adb) per Replace variant and
+   [2,782 checks](tests/check_copies.adb) per Copy variant, all with
+   assertions enabled.
 2. Run each proof in a fresh directory with `GNATPROVE_CACHE` unset,
    four jobs, a ten-second timeout and counterexamples disabled. The
    guided proof checks each installation end to end.

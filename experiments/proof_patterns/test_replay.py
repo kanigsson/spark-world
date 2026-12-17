@@ -9,6 +9,8 @@ from alternatives import (
     POINTWISE,
     PREDICATE,
     alternative,
+    copy_element,
+    copy_whole,
     model_invariant,
     push_contract,
     replace_contract,
@@ -63,6 +65,36 @@ class PatternTests(unittest.TestCase):
         )
         with self.assertRaises(ValueError):
             model_invariant(changed)
+
+    def test_copy_invariant_changes_only_the_two_reads(self):
+        body = (HERE / "api/copies.adb").read_text()
+        changed = copy_element(body)
+        self.assertEqual(changed.count("Vectors.Element ("), 2)
+        for vector in ("B.V", "B'Loop_Entry.V"):
+            changed = changed.replace(
+                f"Vectors.Element ({vector}, K)", f"Vectors.Model ({vector}) (K)"
+            )
+        self.assertEqual(changed, body)
+        with self.assertRaises(ValueError):
+            copy_element(copy_element(body))
+
+    def test_copy_observer_boundary(self):
+        spec = (HERE / "api/copies.ads").read_text()
+        self.assertNotIn("model", spec.lower())
+        self.assertIn('pragma Annotate (GNATprove, Hide_Info, "Private_Part")', spec)
+        for path in (HERE / "api").glob("copy_clients.ad?"):
+            for hidden in ("model", "vectors"):
+                self.assertNotIn(hidden, path.read_text().lower())
+        whole = copy_whole(spec)
+        self.assertIn("Model (B) = Copy_Models.Updated", whole)
+        self.assertIn("Element'Result = Model (B) (K)", whole)
+        self.assertIn("Length'Result = Model (B)'Length", whole)
+        self.assertEqual(
+            spec.split("procedure Copy")[1].split("Post =>")[0],
+            whole.split("procedure Copy")[1].split("Post =>")[0],
+        )
+        with self.assertRaises(ValueError):
+            copy_whole(whole)
 
     def test_alternatives_may_start_proving(self):
         self.assertEqual(classify([], False, 0), "pass")

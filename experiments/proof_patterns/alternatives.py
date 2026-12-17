@@ -100,3 +100,53 @@ def model_invariant(body):
             raise ValueError(f"unexpected Fill invariant: {call}")
         loop = loop.replace(call, f"Model ({vector}) (K)")
     return prefix + start + loop
+
+
+def copy_element(body):
+    """Observe the vector through Element in both reads of the invariant."""
+    for vector in ("B.V", "B'Loop_Entry.V"):
+        read = f"Vectors.Model ({vector}) (K)"
+        if body.count(read) != 1:
+            raise ValueError(f"unexpected Copy invariant: {read}")
+        body = body.replace(read, f"Vectors.Element ({vector}, K)")
+    return body
+
+
+def copy_whole(spec):
+    """Expose the model and its observer laws only in the whole-model API."""
+    edits = [
+        ("private with Vectors;", "with Copy_Models;\nprivate with Vectors;"),
+        (
+            "   function Length (B : Buffer) return Natural;",
+            """   function Model (B : Buffer) return String
+   with Ghost, Post => Model'Result'First = 1 and Model'Result'Length <= 100;
+
+   function Length (B : Buffer) return Natural
+   with Post => Length'Result = Model (B)'Length;""",
+        ),
+        (
+            "with Pre => K <= Length (B);",
+            "with Pre => K <= Length (B), Post => Element'Result = Model (B) (K);",
+        ),
+        (
+            """Length (B) = Length (B'Old)
+       and then (for all K in 1 .. Length (B'Old) =>
+                   Element (B, K)
+                   = (if K >= First and then K - First < S'Length
+                      then S (S'First + (K - First))
+                      else Element (B'Old, K)));""",
+            "Model (B) = Copy_Models.Updated (Model (B'Old), First, S);",
+        ),
+        (
+            "   function Length (B : Buffer) return Natural\n   is",
+            """   function Model (B : Buffer) return String is (Vectors.Model (B.V));
+
+   function Length (B : Buffer) return Natural
+   is""",
+        ),
+    ]
+    for old, new in edits:
+        if spec.count(old) != 1:
+            raise ValueError(f"unexpected Copy interface: {old}")
+        spec = spec.replace(old, new)
+    return spec

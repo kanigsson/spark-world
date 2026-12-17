@@ -48,19 +48,35 @@ the additional range-fill loop. The implementation is in a child of
   client failures, count extra assertions or lemmas needed to close them,
   and use one worker for timing. Publish results even if the variants tie.
 
-## 4. Next comparison
+## 4. Range copy and observer-only contracts
 
-- [ ] Use `Fill` as a starting point for a range-copy client. Keep the
+[Copy results and replay](COPY.md) cover a shifted input, a null range
+and a source ending at `Positive'Last`. The observer-only interface hides
+the private part from proof. [Copy_Models](api/copy_models.ads) proves
+the link between the two views independently.
+
+- [x] Use `Fill` as a starting point for a range-copy client. Keep the
   public `Replace` contract fixed and compare model indexing with calls to
   `Element` in the same loop invariant. Read back a copied position and
   preserve an arbitrary outside position. Include a source slice whose
   lower bound differs from the destination.
-- [ ] Then vary what the provider exposes. Compare clients given model
+- [x] Then vary what the provider exposes. Compare clients given model
   equality with clients given only length and element observations. Keep
   the observer-to-model proof separate so that the observer-only study
   cannot silently use the whole model.
 
-## 5. Further questions
+## 5. Next comparison
+
+- [ ] Compare two implementations of reverse on the same vector. One
+  swaps symmetric positions in place. The other builds a fresh vector
+  by pushing elements in reverse order. Include empty, singleton, odd,
+  even and full vectors with repeated values.
+- [ ] Compare model equality and pointwise equality as the final client
+  goal. Keep both implementations and their contracts fixed. Prove that
+  the two goals are equivalent under the shared one-based model. Record
+  whether the client needs an explicit extensionality lemma.
+
+## 6. Further questions
 
 Use one change at a time. Prove equal meanings on a stated domain before
 comparing proof costs. Run the same clients and check both the provider and
@@ -68,7 +84,6 @@ the clients, even when the change looks purely local.
 
 | Comparison | Client or proof to try |
 | --- | --- |
-| Model equality vs pointwise equality | Compare two independent implementations of reverse |
 | Type invariant vs operation contracts | Maintain sorted order through insertion and deletion |
 | Precondition vs explicit failure | Fill to capacity and retry, relating successful calls and checking the failure frame separately |
 | Recursive expression vs step lemma | Resume a traversal from a saved state |

@@ -5,7 +5,9 @@ with "../../tools/testing/testing.gpr";
 project Tests is
    for Source_Dirs use ("tests");
    for Object_Dir use "obj/tests";
-   for Main use ("check_patterns.adb", "check_vectors.adb", "check_updates.adb");
+   for Main use
+     ("check_patterns.adb", "check_vectors.adb", "check_updates.adb",
+      "check_copies.adb");
    package Compiler is
       for Default_Switches ("Ada") use ("-gnat2022", "-gnata", "-O2");
    end Compiler;

@@ -15,6 +15,8 @@ from alternatives import (
     CONTRACTS,
     UPDATES,
     alternative,
+    copy_element,
+    copy_whole,
     model_invariant,
     push_contract,
     replace_contract,
@@ -80,6 +82,9 @@ API = {
         "Without",
         "Filter",
     },
+    "Copies": {"Buffer", "Length", "Element", "Create", "Copy"},
+    "Copy_Models": {"Updated", "Equivalent"},
+    "Copy_Clients": {"Read_Back", "Preserve"},
     "Vectors.Updates": {"Replace"},
     "Update_Clients": {
         "Equivalent",
@@ -93,17 +98,20 @@ API = {
 # Prove the shared parent with just one study's clients and implementation.
 API_UNITS = {
     "api": ("Vectors", "Clients"),
+    "copy": ("Vectors", "Vectors.Updates", "Copy_Models", "Copies", "Copy_Clients"),
     "replace": ("Vectors", "Vectors.Updates", "Update_Clients"),
 }
 PROFILES = {
     "guidance": ["guided", "alternative"],
     "api": list(CONTRACTS),
     "replace": list(UPDATES),
+    "copy": ["copy-element", "copy-model", "copy-whole"],
 }
 MAINS = {
     "guidance": "check_patterns",
     "api": "check_vectors",
     "replace": "check_updates",
+    "copy": "check_copies",
 }
 
 
@@ -111,23 +119,32 @@ def stem(unit):
     return unit.lower().replace(".", "-")
 
 
-def inspect_unit(unit, data, guided):
+def inspect_unit(unit, data, guided, whole=False):
     expected = {n for n in ENTITIES if n.startswith(unit + ".")}
     if unit in API:
         expected = {f"{unit}.{n}" for n in API[unit]}
+    if whole and unit == "Copies":
+        expected.add("Copies.Model")
     names, checks = gnat.checked_unit(data, expected | {unit})
-    for name in expected - {"Vectors.Vector"}:
+    for name in expected - {"Vectors.Vector", "Copies.Buffer"}:
         rules = [c["rule"] for c in checks if names[c["entity"]] == name]
         required = {"SUBPROGRAM_TERMINATION"}
-        if name not in ("Prefixes.Peak", "Vectors.Append", "Vectors.Is_Append"):
+        observer = name in ("Copies.Length", "Copies.Element")
+        if name not in ("Prefixes.Peak", "Vectors.Append", "Vectors.Is_Append") and (
+            whole or not observer
+        ):
             required.add(POST)
+        if observer and not whole and POST in rules:
+            raise ValueError(f"unexpected observer postcondition on {name}")
         if name in MODELS or name == "Clients.Without":
             required.add("VC_SUBPROGRAM_VARIANT")
         if required.difference(rules):
             raise ValueError(f"{name} missing {required.difference(rules)}")
-        if unit == "Fields":
+        if name == "Copy_Models.Equivalent":
+            rule, count = "VC_ASSERT", 1
+        elif unit == "Fields":
             rule, count = "VC_ASSERT", 2 if guided else 0
-        elif name == "Update_Clients.Fill":
+        elif name in ("Update_Clients.Fill", "Copies.Copy"):
             rule, count = PRESERVE, 2
         elif unit == "Witnesses":
             rule, count = PRESERVE, 3 if guided else 2
@@ -135,7 +152,12 @@ def inspect_unit(unit, data, guided):
             # The two Used calls and, for Move, the Reserve call remain.
             rule = "VC_PRECONDITION"
             count = 2 + int(name == "Accounting.Move") + int(guided)
-        elif name in SCANS | {"Accounting.Marked", "Clients.Extend", "Clients.Filter"}:
+        elif name in SCANS | {
+            "Copies.Create",
+            "Accounting.Marked",
+            "Clients.Extend",
+            "Clients.Filter",
+        }:
             rule, count = PRESERVE, 1
         elif name in TARGETS and unit != "Sliding":
             rule, count = PRESERVE, 2 if guided else 1
@@ -202,7 +224,10 @@ def trial(folder, tool, source, steps, profile, variant, rep, api_z3):
         for unit in sorted(API_UNITS.get(profile, UNITS)):
             report = reports / (stem(unit) + ".spark")
             count, errors = inspect_unit(
-                unit, json.loads(report.read_text()), variant == "guided"
+                unit,
+                json.loads(report.read_text()),
+                variant == "guided",
+                variant == "copy-whole",
             )
             result["unit_checks"][unit] = count
             result["checks"] += count
@@ -253,6 +278,17 @@ def prepare(out, profiles, use_model):
             if profile == "replace" and use_model:
                 body = spec.with_name("update_clients.adb")
                 body.write_text(model_invariant(body.read_text()))
+
+    for variant in profiles.get("copy", []):
+        base = out / variant
+        shutil.copytree(guided, base)
+        api = base / HERE.relative_to(ROOT) / "api"
+        if variant == "copy-element":
+            body = api / "copies.adb"
+            body.write_text(copy_element(body.read_text()))
+        elif variant == "copy-whole":
+            spec = api / "copies.ads"
+            spec.write_text(copy_whole(spec.read_text()))
 
     inputs = {}
     for variant, profile in variants(profiles):
@@ -309,7 +345,11 @@ def summary(result):
     rows = ["# Proof patterns"]
     if "guidance" in result["profile_variants"]:
         rows += guidance_rows(result)
-    for profile, operation in [("api", "Push"), ("replace", "Replace")]:
+    for profile, operation in [
+        ("api", "Push"),
+        ("replace", "Replace"),
+        ("copy", "Copy"),
+    ]:
         if profile in result["profile_variants"]:
             rows += contract_rows(result, profile, operation)
     return "\n".join(rows) + "\n"
@@ -361,6 +401,13 @@ def main():
         action="store_const",
         const="replace",
         help="only compare Replace contracts",
+    )
+    selection.add_argument(
+        "--copy-only",
+        dest="only",
+        action="store_const",
+        const="copy",
+        help="only compare range copy invariants and APIs",
     )
     parser.add_argument(
         "--api-z3", action="store_true", help="require Z3 alone for the API studies"
