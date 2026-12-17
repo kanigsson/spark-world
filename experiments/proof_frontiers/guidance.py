@@ -12,7 +12,17 @@ import subprocess
 import sys
 
 from count import BASE, OLD, ROOT, git, hashes, snapshot, sources, write_inputs
-from proof import PROFILES
+from proof import PROFILES as COUNT_PROFILES
+import scans
+
+PROFILES = {
+    **COUNT_PROFILES,
+    "500": ["--prover=altergo", "--steps=500", *COUNT_PROFILES["5000"][2:]],
+    **{
+        "z3-" + budget: ["--prover=z3", *COUNT_PROFILES[budget][1:]]
+        for budget in ("5000", "10000")
+    },
+}
 
 sys.path.insert(0, str(ROOT / "tools"))
 from research import gnat, history
@@ -30,6 +40,7 @@ FAMILIES = {
     "find-block": ("contains", "range", "skipped", "prefix"),
     "probe-direct": ("rejected",),
     "probe-sliding": ("possible",),
+    **scans.FAMILIES,
 }
 
 
@@ -43,6 +54,9 @@ def implementation(name, isolated):
         return sources("simple" if name == "count-scalar" else "block", isolated)
     files = sources("block", False)
     spec, body = files[SPEC], files[BODY]
+    if name in scans.FAMILIES:
+        files[SPEC], files[BODY] = scans.implementation(name, spec, body, isolated)
+        return files
     if name.startswith("find-"):
         start = "   function Find (S : String;"
         if name == "find-scalar":
@@ -91,8 +105,8 @@ def implementation(name, isolated):
     return {**files, SPEC: spec, BODY: body}
 
 
-def generate():
-    for family, labels in FAMILIES.items():
+def generate(families=FAMILIES):
+    for family, labels in families.items():
         isolated = implementation(family, True)
         body = isolated[BODY]
         matches = list(INVARIANT.finditer(body))
@@ -106,10 +120,19 @@ def generate():
                     m = matches[i]
                     code = code[: m.start()] + code[m.end() :]
                 yield name, {**isolated, BODY: code}
+        if family in scans.EDITS:
+            forms = ("exists", "bounds", "assert")
+            if family == "ascii-block":
+                forms += ("bit",)
+            for form in forms:
+                yield family + "+" + form, {
+                    **isolated,
+                    BODY: scans.reformulate(body, family, form),
+                }
 
 
 def family(name):
-    return "-".join(name.split("-")[:2])
+    return "-".join(name.partition("+")[0].split("-")[:2])
 
 
 def kept(name):
@@ -129,6 +152,16 @@ def inspect(data, name):
             "Count.Tally": inv & {"part", "subtotal"},
             "Prefix_Count": set(),
         },
+        "reverse-scalar": {"Reverse_Find": inv},
+        "reverse-block": {
+            "Reverse_Find": inv - {"contains"},
+            "Contains": inv & {"contains"},
+        },
+        "ascii-scalar": {"ASCII_Prefix": inv},
+        "ascii-block": {
+            "ASCII_Prefix": inv - {"chunk"},
+            "ASCII_Chunk": inv & {"chunk"},
+        },
         "find-scalar": {"Find": inv},
         "find-block": {"Find": inv - {"contains"}, "Contains": inv & {"contains"}},
         "probe-direct": {"Matches": set(), "May_Match": inv},
@@ -147,9 +180,16 @@ def inspect(data, name):
         required = {"SUBPROGRAM_TERMINATION"}
         if op != "Matches":
             required.add("VC_POSTCONDITION")
-        if op != "Contains":
+        if op not in ("Contains", "ASCII_Chunk"):
             required.add("VC_RANGE_CHECK")
-        if op in ("Find", "May_Match", "May_Match.Possible", "Prefix_Count"):
+        if op in (
+            "Find",
+            "Reverse_Find",
+            "ASCII_Prefix",
+            "May_Match",
+            "May_Match.Possible",
+            "Prefix_Count",
+        ):
             required.add("VC_INDEX_CHECK")
         if op in (
             "Count.Tally",
@@ -161,8 +201,14 @@ def inspect(data, name):
             required.add("VC_OVERFLOW_CHECK")
         if op == "Prefix_Count":
             required.add("VC_SUBPROGRAM_VARIANT")
-        if op in ("Find", "Count") and family(name).endswith("-block"):
+        if op in ("Find", "Count", "Reverse_Find", "ASCII_Prefix") and family(
+            name
+        ).endswith("-block"):
             required.add("VC_LOOP_VARIANT")
+        if op in ("ASCII_Prefix", "Reverse_Find") and rules.count("VC_ASSERT") != int(
+            name.endswith("+assert")
+        ):
+            raise ValueError(f"{op} unexpected assertion coverage")
         if required - set(rules):
             raise ValueError(f"{op} missing {required - set(rules)}")
         for rule in ("VC_LOOP_INVARIANT_INIT", "VC_LOOP_INVARIANT_PRESERV"):
@@ -203,6 +249,12 @@ def trial(out, tools, key, name, files, profile, rep):
     return dict(tool=key, variant=name, profile=profile, rep=rep, **run)
 
 
+def budget(name, steps):
+    # Alt-Ergo cannot close the bitwise ASCII_Chunk invariant in the
+    # reference run. Keep that screen and use Z3 throughout the ASCII plot.
+    return "z3-" + steps if name.startswith("ascii-") else steps
+
+
 def batch(out, tools, variants, profile, reps, workers):
     keys = [k for k, t in tools.items() if "unsupported" not in t]
     with ThreadPoolExecutor(workers) as pool:
@@ -235,9 +287,29 @@ def full_sources(name, files):
     new = INVARIANT.sub(
         lambda m: m[0] if next(labels) in kept(name) else "\n" * m[0].count("\n"), old
     )
-    if full[BODY].count(old) != 1 or new.split() != fragment(files[BODY]).split():
+    form = name.partition("+")[2]
+    if form:
+        new = scans.reformulate(new, base, form)
+    if new.split() != fragment(files[BODY]).split():
         raise ValueError("unexpected executable change")
-    return {**full, BODY: full[BODY].replace(old, new)}
+    if base in scans.EDITS and form != "assert":
+        # Give the additional assertion a spare line in the other builds.
+        advance = scans.EDITS[base]["advance"]
+        new = new.replace(advance, "\n" + advance)
+    pairs = (
+        zip(scans.fragments(old, base), scans.fragments(new, base), strict=True)
+        if base in scans.FAMILIES
+        else [(old, new)]
+    )
+    for before, after in pairs:
+        if full[BODY].count(before) != 1:
+            raise ValueError("missing or ambiguous library body")
+        full[BODY] = full[BODY].replace(before, after)
+    return full
+
+
+def reduction(name):
+    return len(kept(name)) < len(FAMILIES[family(name)])
 
 
 def selected(variants, screen):
@@ -257,20 +329,22 @@ def native(out, variants):
     }
     write_inputs(out, support)
     runs = {}
-    declaration = (
+    probe = (
         "   function Probe_Test (S, Pattern : String; From : Positive) return Boolean"
     )
+    prefix = "   function Prefix_Test (S : String) return Natural"
     for name, files in variants.items():
         folder = out / "libs" / name
         full = full_sources(name, files)
-        # Only the native test build exposes the private filter. Keep May_Match
-        # inline so we measure its body with one public call, like Find.
+        # Only the benchmark build exposes private operations. Preserve
+        # May_Match's original inlining and measure one public call.
         full[SPEC] = full[SPEC].replace(
-            "end Fast_Strings;", declaration + ";\nend Fast_Strings;"
+            "end Fast_Strings;", f"{probe};\n{prefix};\nend Fast_Strings;"
         )
         full[BODY] = full[BODY].replace(
             "end Fast_Strings;",
-            declaration + "\n   is (May_Match (S, Pattern, From));\nend Fast_Strings;",
+            f"{probe}\n   is (May_Match (S, Pattern, From));\n"
+            f"{prefix}\n   is (ASCII_Prefix (S));\nend Fast_Strings;",
         )
         full.update(
             {
@@ -303,8 +377,9 @@ def native(out, variants):
         )
         if entry["assembly"] != runs[family(name)]["assembly"]:
             raise ValueError(f"annotation changed native code in {name}")
+    bodies = [n for n in variants if n in FAMILIES]
     for i in range(5):
-        for name in list(FAMILIES)[:: 1 if i % 2 == 0 else -1]:
+        for name in bodies[:: 1 if i % 2 == 0 else -1]:
             output = subprocess.check_output(
                 ["./obj/tests-native/bench_guidance", name.split("-")[0]],
                 cwd=out / "libs" / name,
@@ -327,6 +402,8 @@ def inspect_library(data, files):
     contracts = """Is_UTF8 To_Upper_ASCII Valid_Block Find To_Lower_ASCII Is_ASCII
       Reverse_Find Find Count May_Match Replace Reverse_Find ASCII_Prefix
       Prefix_Count Contains ASCII_Chunk Search""".split()
+    if "end ASCII_Chunk;" not in files[BODY]:
+        contracts.remove("ASCII_Chunk")
     if "end Tally;" in files[BODY]:
         contracts.append("Count.Tally")
     if "end Possible;" in files[BODY]:
@@ -350,13 +427,24 @@ def inspect_library(data, files):
 
 def replay(out, args, result):
     tools = history.tools(args.provers)
-    variants = dict(generate())
+    variants = dict(generate(scans.FAMILIES if args.action == "scans" else FAMILIES))
     screen = batch(out, tools, variants, "10000", [0], args.workers)
+    ascii_variants = {n: f for n, f in variants.items() if n.startswith("ascii-")}
+    screen += batch(out, tools, ascii_variants, "z3-10000", [0], args.workers)
     finalists = selected(variants, screen)
     stress = batch(out, tools, finalists, "5000", [0], args.workers)
-    reductions = {
-        n: full_sources(n, f) for n, f in finalists.items() if n not in FAMILIES
-    }
+    stress += batch(
+        out,
+        tools,
+        {n: f for n, f in finalists.items() if n in ascii_variants},
+        "z3-5000",
+        [0],
+        args.workers,
+    )
+    # Exploratory follow-up around the observed Alt-Ergo step boundary.
+    reverse = {n: f for n, f in finalists.items() if n.startswith("reverse-")}
+    stress += batch(out, tools, reverse, "500", [1, 2], args.workers)
+    reductions = {n: full_sources(n, f) for n, f in finalists.items() if reduction(n)}
     integration = batch(out, tools, reductions, "level2", [0], args.workers)
     result.update(tools=tools, controls=screen + stress + integration)
     measure(out, args, result, finalists)
@@ -372,10 +460,21 @@ def measure(out, args, result, finalists):
         screen_workers=args.workers,
         options={**vars(args), "workers": 1},
         native=native(out, finalists),
-        runs=batch(
-            out, result["tools"], finalists, "10000", range(1, args.reps + 1), 1
-        ),
+        runs=[],
     )
+    result["profile_variants"] = profile_variants(finalists)
+    for profile, names in result["profile_variants"].items():
+        group = {name: finalists[name] for name in names}
+        result["runs"].extend(
+            batch(out, result["tools"], group, profile, range(1, args.reps + 1), 1)
+        )
+
+
+def profile_variants(names):
+    groups = {}
+    for name in names:
+        groups.setdefault(budget(name, "10000"), []).append(name)
+    return groups
 
 
 def status(rows, reps):
@@ -391,16 +490,31 @@ def summary(result):
     for key in result["tools"]:
         for name in result["variants"]:
             runs = [
-                r for r in result["runs"] if r["tool"] == key and r["variant"] == name
+                r
+                for r in result["runs"]
+                if r["tool"] == key
+                and r["variant"] == name
+                and r["profile"] == budget(name, "10000")
             ]
-            controls = {
-                r["profile"]: r["status"]
-                for r in result["controls"]
-                if r["tool"] == key and r["variant"] == name
-            }
+
+            def control(profile, reps=(0,)):
+                rows = [
+                    r
+                    for r in result["controls"]
+                    if r["tool"] == key
+                    and r["variant"] == name
+                    and r["profile"] == profile
+                ]
+                return status(rows, reps)
+
             state = status(runs, range(1, reps + 1))
-            screen = controls.get("10000", "missing")
-            library = controls.get("level2", "missing") if name not in FAMILIES else "—"
+            screen = control(budget(name, "10000"))
+            library = control("level2") if reduction(name) else "—"
+            extra = {}
+            if name.startswith("reverse-"):
+                extra["tight"] = control("500", (1, 2))
+            if name.startswith("ascii-"):
+                extra.update(alt10=control("10000"), alt5=control("5000"))
             eligible = screen == state == "pass" and library in ("pass", "—")
             points.append(
                 dict(
@@ -411,7 +525,8 @@ def summary(result):
                     screen=screen,
                     status=state,
                     library=library,
-                    stress=controls.get("5000", "missing"),
+                    stress=control(budget(name, "5000")),
+                    **extra,
                     passed=sum(r["status"] == "pass" for r in runs),
                     eligible=eligible,
                     wall=[r["wall"] for r in runs] if eligible else [],
@@ -430,16 +545,20 @@ def guidance_lines(body):
         contracts = contracts[1:]
     if len(contracts) != sum(
         "function " + helper + " " in body
-        for helper in ("Tally", "Contains", "Possible")
+        for helper in ("Tally", "Contains", "Possible", "ASCII_Chunk")
     ):
         raise ValueError("unexpected helper contracts")
-    return sum(
-        text.count("\n") for text in INVARIANT.findall(body) + contracts
-    ) + body.count("pragma Loop_Variant")
+    return (
+        sum(text.count("\n") for text in INVARIANT.findall(body) + contracts)
+        + body.count("pragma Loop_Variant")
+        + body.count("pragma Assert")
+    )
 
 
 def report(result, out):
-    variants = dict(generate())
+    variants = dict(
+        generate(scans.FAMILIES if result["options"]["action"] == "scans" else FAMILIES)
+    )
     points = summary(result)
     for p in points:
         p["lines"] = guidance_lines(variants[p["name"]][BODY])
@@ -477,7 +596,8 @@ def report(result, out):
         "",
         "[Explore runtime and proof costs](guidance.html)",
         "",
-        "Each suffix names a deleted invariant. The search tried all subsets at 10,000 Alt-Ergo steps. "
+        "A minus names a deleted invariant. A plus names a proof rewrite. "
+        "The main budget is 10,000 steps with Z3 for ASCII_Prefix and Alt-Ergo elsewhere. "
         "Confirmations use the same budget in separate directories. The 5,000-step probe runs once per finalist. "
         "A reduction also needs a full library proof at level 2.",
         "",
@@ -518,22 +638,38 @@ def report(result, out):
             lines.append(f"| {name} | {workload} | {median(values):.2f} |")
     lines += [
         "",
-        "## All invariant subsets",
+        "## Additional probes",
         "",
-        "| Body | " + " | ".join(tools.values()) + " |",
-        "|---|" + "---|" * len(tools),
+        "Reverse_Find at 500 Alt-Ergo steps is exploratory. Each cell requires agreement between two runs. "
+        "The ASCII rows use Alt-Ergo once at each limit to compare with the main Z3 results.",
+        "",
+        "| Variant | Steps | " + " | ".join(tools.values()) + " |",
+        "|---|---:|" + "---|" * len(tools),
+    ]
+    for name in result["variants"]:
+        rows = [p for p in points if p["name"] == name]
+        for key, limit in (("tight", 500), ("alt10", 10000), ("alt5", 5000)):
+            if rows and key in rows[0]:
+                lines.append(
+                    f"| {name} | {limit} | " + " | ".join(p[key] for p in rows) + " |"
+                )
+    lines += [
+        "",
+        "## All invariant subsets and rewrites",
+        "",
+        "| Body | Prover | " + " | ".join(tools.values()) + " |",
+        "|---|---|" + "---|" * len(tools),
     ]
     screen = {
-        (r["variant"], r["tool"]): r["status"]
+        (r["variant"], r["tool"], r["profile"]): r["status"]
         for r in result["controls"]
-        if r["profile"] == "10000"
+        if r["profile"] in ("10000", "z3-10000")
     }
     for name in variants:
-        lines.append(
-            "| "
-            + name
-            + " | "
-            + " | ".join(screen.get((name, k), "missing") for k in tools)
-            + " |"
-        )
+        for profile in (
+            ["10000", "z3-10000"] if name.startswith("ascii-") else ["10000"]
+        ):
+            prover = "Z3" if profile == "z3-10000" else "Alt-Ergo"
+            values = [screen.get((name, k, profile), "missing") for k in tools]
+            lines.append(f"| {name} | {prover} | " + " | ".join(values) + " |")
     return "\n".join(lines) + "\n"

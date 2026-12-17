@@ -226,11 +226,18 @@ frozen bodies with the smallest confirmed guidance per release, including
 at a tighter budget. Replay with
 `make -C tools/research REPS=3 OPTIONS="--only guidance --fresh"`.
 
-Next cover Reverse_Find and ASCII_Prefix, which share Find's block scan,
-then the remaining Fast_Strings operations. Keep the two overloads of
-each search distinct. Extend the search to assertions and lemma calls
-when moving to Ore and sequence_diff. Track human or agent time spent
-finding proofs separately from machine time to replay them.
+The [scan study](../experiments/proof_frontiers/GUIDANCE.md#reverse_find-and-ascii_prefix)
+extends the comparison to byte Reverse_Find and ASCII_Prefix. It tries
+all invariant subsets and seven proof rewrites. One intermediate assertion
+helped Reverse_Find at an exploratory limit on FSF 16.1 and 16.2. Recheck
+that effect before recommending it as a pattern. Replay just the scans
+with `make -C tools/research REPS=3 OPTIONS="--only scans --fresh"`.
+
+Next cover Is_UTF8, substring search and the remaining Fast_Strings
+operations. Keep the two overloads of each search distinct. Extend the
+search to assertions and lemma calls when moving to Ore and sequence_diff.
+Track human or agent time spent finding proofs separately from machine
+time to replay them.
 
 ### 7. Track verification progress across releases
 

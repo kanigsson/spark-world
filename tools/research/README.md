@@ -17,6 +17,11 @@ and runtime. Keep the native compiler fixed across a comparison.
 | forms | [Six rewrites of a first-match search](../../experiments/proof_frontiers/FORMS.md) |
 | guidance | [Invariant subsets and interactive Fast_Strings frontiers](../../experiments/proof_frontiers/GUIDANCE.md) |
 
+Use `--only scans` for the [Reverse_Find and ASCII_Prefix subset](../../experiments/proof_frontiers/GUIDANCE.md#reverse_find-and-ascii_prefix).
+Its output is under `scans/`. The default run includes it once within
+`guidance`. The ASCII timings use Z3, with separate Alt-Ergo controls.
+The timing report groups only operations measured with the same solver.
+
 The guidance suite uses `WORKERS` for discovery and runs its timing
 repetitions serially. For fresh measurements with a parallel search,
 use `make -C tools/research REPS=3 OPTIONS="--only guidance --fresh"`.

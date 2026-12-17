@@ -16,7 +16,11 @@ section{background:white;border:1px solid #d9e0e4;border-radius:14px;padding:18p
 label{display:grid;gap:4px;font-weight:600;flex:1;min-width:150px;font-size:14px}
 select{font:inherit;font-weight:400;color:inherit;padding:7px;background:white;border:1px solid #c2ccd4;border-radius:6px;width:100%}
 input[type=range]{accent-color:#136e64;width:100%;margin:6px 0}
-#stressFilter{display:block;margin-top:14px;font-weight:400}
+.filters{display:flex;flex-wrap:wrap;gap:4px 16px;margin-top:14px}
+.filters label{flex:none;display:block;font-weight:400}
+[hidden]{display:none!important}
+#note{margin:5px 0}
+#points tr:hover{background:#edf4f2}
 input[type=checkbox]{accent-color:#136e64;vertical-align:middle}
 table{border-collapse:collapse;width:100%;font-variant-numeric:tabular-nums;white-space:nowrap}
 th,td{text-align:right;padding:7px 9px;border-bottom:1px solid #e3e7ec}
@@ -36,34 +40,49 @@ svg{display:block;width:100%;min-width:560px}
 <p>Lower and farther left is better. Compare implementations under one contract. Switch releases to see how proof cost moves with the native benchmark held fixed.</p>
 <section>
 <div class="controls">
-<label>Operation<select id="op"><option value="count">Count</option><option value="find">Find · byte</option><option value="probe">May_Match</option></select></label>
+<label>Operation<select id="op"></select></label>
 <label>Workload<select id="work"></select></label>
 <label>GNATprove<select id="release"></select></label>
 <label>Guidance<select id="mode"><option value="all">All finalists</option><option value="original">Frozen originals</option><option value="small">Fewest per body</option></select></label>
 <label>Proof cost<select id="cost"><option value="wall">Wall seconds</option><option value="cpu">CPU seconds</option><option value="lines">Guidance lines</option><option value="inv">Loop invariants</option></select></label>
 </div>
-<label id="stressFilter"><input id="stress" type="checkbox"> Also require a successful 5,000-step probe</label>
+<div class="filters">
+<label><input id="stress" type="checkbox"> Require a 5,000-step pass</label>
+<label id="extraFilter"><input id="extra" type="checkbox"> <span id="extraText"></span></label>
+</div>
+<p id="note"></p>
 <p id="warning"></p>
 <div class="scroll"><svg role="img" aria-label="Runtime versus proof cost" viewBox="0 0 860 280" id="plot"></svg></div>
 <small>Filled marks show the Pareto frontier. Open marks are dominated. Bars span observed ranges. Axes stay fixed across releases.</small>
-<div class="scroll"><table><thead><tr><th>Implementation</th><th>ns/call</th><th>Lines</th><th>Invariants</th><th>Wall s</th><th>CPU s</th><th>10k passes</th><th>5k probe</th></tr></thead><tbody id="points"></tbody></table></div>
+<div class="scroll"><table><thead><tr><th>Implementation</th><th>ns/call</th><th>Lines</th><th>Invariants</th><th>Wall s</th><th>CPU s</th><th>10k passes</th><th>5k probe</th><th id="probeHead"></th></tr></thead><tbody id="points"></tbody></table></div>
 </section>
 <section>
 <h2>Fastest implementation within budget</h2>
 <label><span id="cap"></span><input type="range" id="limit" aria-label="Proof budget" min="0"></label>
 <p id="choice" aria-live="polite"></p>
 <div class="scroll"><table><thead><tr><th>GNATprove</th><th>Frontier</th><th>Fastest within budget</th><th>ns/call</th></tr></thead><tbody id="matrix"></tbody></table></div>
-<p><small>For Count on 1 MiB, compare limits of 3 wall seconds and 4 CPU seconds. The slider filters medians after measurement. It does not impose a timeout. Select a release in the table to inspect its points.</small></p>
-<small>Each point needs a successful screen and all serial confirmations at 10,000 Alt-Ergo steps. Reductions also need the full library proof at level 2. The 5,000-step column is a separate single trial. A cross means a proof did not qualify under the current filters. Wall and CPU seconds cover the whole isolated GNATprove invocation with two jobs. Lines count invariant and variant pragmas and helper contracts. Invariant counts exclude contracts and termination variants. None of these measures estimates developer hours. Small differences may be noise.</small>
+<p><small>The slider filters medians after measurement. It does not impose a timeout. Select a release in the table to inspect its points.</small></p>
+<small>Each point needs a successful screen and all serial confirmations at 10,000 steps with Z3 for ASCII_Prefix and Alt-Ergo elsewhere. Reductions also need the full library proof at level 2. The 5,000-step column is a separate single trial. A cross means a proof did not qualify under the current filters. Wall and CPU seconds cover the whole isolated GNATprove invocation with two jobs. Lines count invariant, variant and assertion pragmas and helper contracts. Invariant counts exclude contracts and termination variants. None of these measures estimates developer hours. Small differences may be noise.</small>
 </section>
 </main>
-<script type="application/json" id="data">{"tools":{"1":"FSF 15.0","2":"FSF 16.1.0","3":"FSF 16.2.0","4":"SPARK Pro 27.1rc (20261210)","5":"SPARK Pro 28.0w (20261215)"},"samples":{"count-scalar":{"LONG":[91930.2890625,91494.1171875,90294.7265625,91132.0,82321.6640625],"SHORT":[4.9983235,4.9372325,4.9966685,4.9415975,4.975168]},"count-block":{"LONG":[22208.15625,25476.0,22834.5625,23531.2890625,22796.9921875],"SHORT":[6.426865,6.2234125,6.341289,6.234778,6.282793]},"find-scalar":{"MISS":[117.042694091797,107.382232666016,119.427062988281,121.290466308594,112.966094970703],"FIRST":[5.0184235,4.960378,4.880937,4.9510375,4.9391625]},"find-block":{"MISS":[42.086669921875,53.3633728027344,52.3870849609375,52.4923706054688,46.7030944824219],"FIRST":[3.3881945,3.452815,3.4604855,3.2333925,3.4083195]},"probe-direct":{"REJECT":[181.0178675,180.514021,173.5087495,177.126817,178.188544],"CANDIDATE":[4.2597095,4.245785,4.0569025,4.1406535,4.1535585]},"probe-sliding":{"REJECT":[8.1931105,7.387451,7.891257,8.0195085,7.620299],"CANDIDATE":[7.366636,7.3897265,7.73407,7.637324,7.627059]}},"points":[{"tool":"1","name":"count-scalar","base":"count-scalar","inv":1,"screen":"pass","status":"pass","library":"\u2014","stress":"pass","passed":3,"eligible":true,"wall":[2.428,2.452,2.435],"cpu":[1.813,1.839,1.842],"lines":3},
+<script type="application/json" id="data">{"tools":{"1":"FSF 15.0","2":"FSF 16.1.0","3":"FSF 16.2.0","4":"SPARK Pro 27.1rc (20261210)","5":"SPARK Pro 28.0w (20261215)"},"samples":{"count-scalar":{"LONG":[91930.2890625,91494.1171875,90294.7265625,91132.0,82321.6640625],"SHORT":[4.9983235,4.9372325,4.9966685,4.9415975,4.975168]},"count-block":{"LONG":[22208.15625,25476.0,22834.5625,23531.2890625,22796.9921875],"SHORT":[6.426865,6.2234125,6.341289,6.234778,6.282793]},"find-scalar":{"MISS":[117.042694091797,107.382232666016,119.427062988281,121.290466308594,112.966094970703],"FIRST":[5.0184235,4.960378,4.880937,4.9510375,4.9391625]},"find-block":{"MISS":[42.086669921875,53.3633728027344,52.3870849609375,52.4923706054688,46.7030944824219],"FIRST":[3.3881945,3.452815,3.4604855,3.2333925,3.4083195]},"probe-direct":{"REJECT":[181.0178675,180.514021,173.5087495,177.126817,178.188544],"CANDIDATE":[4.2597095,4.245785,4.0569025,4.1406535,4.1535585]},"probe-sliding":{"REJECT":[8.1931105,7.387451,7.891257,8.0195085,7.620299],"CANDIDATE":[7.366636,7.3897265,7.73407,7.637324,7.627059]},"reverse-scalar":{"BACK_MISS":[116.873016357422,120.437805175781,118.139495849609,139.981506347656,118.119049072266],"BACK_LAST":[6.6906685,5.2407865,5.464764,5.1629155,5.307377]},"reverse-block":{"BACK_MISS":[60.7019958496094,64.6229553222656,64.9501037597656,67.2066040039063,63.863037109375],"BACK_LAST":[2.3385075,2.2603965,2.3197025,2.384438,2.510959]},"ascii-scalar":{"ALL_ASCII":[101.926544189453,107.588836669922,126.848419189453,124.261077880859,106.100189208984],"EARLY":[5.621646,5.558025,5.470629,5.6199755,5.579575],"LATE":[83.5001220703125,78.726806640625,78.1243896484375,81.7218322753906,80.0094909667969]},"ascii-block":{"ALL_ASCII":[75.1223449707031,64.2109680175781,63.4840393066406,63.5026245117188,47.0379028320313],"EARLY":[7.926103,7.609114,7.525138,7.4509775,7.351481],"LATE":[44.4927062988281,43.8210144042969,43.7233581542969,42.4464721679688,43.1453552246094]}},"points":[{"tool":"1","name":"count-scalar","base":"count-scalar","inv":1,"screen":"pass","status":"pass","library":"\u2014","stress":"pass","passed":3,"eligible":true,"wall":[2.428,2.452,2.435],"cpu":[1.813,1.839,1.842],"lines":3},
 {"tool":"1","name":"count-block","base":"count-block","inv":5,"screen":"pass","status":"pass","library":"\u2014","stress":"unknown","passed":3,"eligible":true,"wall":[6.657,6.734,6.729],"cpu":[3.889,3.947,3.931],"lines":19},
 {"tool":"1","name":"count-block-done","base":"count-block","inv":4,"screen":"pass","status":"pass","library":"pass","stress":"unknown","passed":3,"eligible":true,"wall":[6.682,6.664,6.684],"cpu":[3.811,3.876,3.869],"lines":18},
 {"tool":"1","name":"find-scalar","base":"find-scalar","inv":1,"screen":"pass","status":"pass","library":"\u2014","stress":"pass","passed":3,"eligible":true,"wall":[1.344,1.375,1.379],"cpu":[1.143,1.177,1.181],"lines":1},
 {"tool":"1","name":"find-block","base":"find-block","inv":4,"screen":"pass","status":"pass","library":"\u2014","stress":"pass","passed":3,"eligible":true,"wall":[2.022,2.025,2.017],"cpu":[1.971,1.967,1.946],"lines":10},
 {"tool":"1","name":"probe-direct","base":"probe-direct","inv":1,"screen":"pass","status":"pass","library":"\u2014","stress":"pass","passed":3,"eligible":true,"wall":[2.471,2.469,2.462],"cpu":[2.291,2.277,2.285],"lines":4},
 {"tool":"1","name":"probe-sliding","base":"probe-sliding","inv":1,"screen":"pass","status":"pass","library":"\u2014","stress":"pass","passed":3,"eligible":true,"wall":[3.721,3.723,3.714],"cpu":[3.439,3.395,3.425],"lines":17},
+{"tool":"1","name":"reverse-scalar","base":"reverse-scalar","inv":1,"screen":"pass","status":"pass","library":"\u2014","stress":"pass","tight":"pass","passed":3,"eligible":true,"wall":[1.372,1.345,1.37],"cpu":[1.171,1.149,1.166],"lines":1},
+{"tool":"1","name":"reverse-block","base":"reverse-block","inv":4,"screen":"pass","status":"pass","library":"\u2014","stress":"pass","tight":"unknown","passed":3,"eligible":true,"wall":[1.966,1.963,1.971],"cpu":[1.921,1.919,1.921],"lines":11},
+{"tool":"1","name":"reverse-block+exists","base":"reverse-block","inv":4,"screen":"pass","status":"pass","library":"\u2014","stress":"pass","tight":"unknown","passed":3,"eligible":true,"wall":[1.956,1.956,1.975],"cpu":[1.934,1.912,1.927],"lines":11},
+{"tool":"1","name":"reverse-block+bounds","base":"reverse-block","inv":4,"screen":"pass","status":"pass","library":"\u2014","stress":"pass","tight":"unknown","passed":3,"eligible":true,"wall":[2.016,2.029,2.018],"cpu":[1.94,1.947,1.953],"lines":11},
+{"tool":"1","name":"reverse-block+assert","base":"reverse-block","inv":4,"screen":"pass","status":"pass","library":"\u2014","stress":"pass","tight":"unknown","passed":3,"eligible":true,"wall":[2.026,2.055,2.025],"cpu":[1.972,1.991,1.977],"lines":12},
+{"tool":"1","name":"ascii-scalar","base":"ascii-scalar","inv":1,"screen":"pass","status":"pass","library":"\u2014","stress":"pass","alt10":"pass","alt5":"pass","passed":3,"eligible":true,"wall":[1.35,1.386,1.377],"cpu":[1.246,1.272,1.245],"lines":2},
+{"tool":"1","name":"ascii-block","base":"ascii-block","inv":4,"screen":"pass","status":"pass","library":"\u2014","stress":"pass","alt10":"unknown","alt5":"unknown","passed":3,"eligible":true,"wall":[1.732,1.767,1.741],"cpu":[2.096,2.097,2.077],"lines":13},
+{"tool":"1","name":"ascii-block+exists","base":"ascii-block","inv":4,"screen":"pass","status":"pass","library":"\u2014","stress":"pass","alt10":"unknown","alt5":"unknown","passed":3,"eligible":true,"wall":[1.767,1.752,1.729],"cpu":[2.098,2.098,2.081],"lines":13},
+{"tool":"1","name":"ascii-block+bounds","base":"ascii-block","inv":4,"screen":"pass","status":"pass","library":"\u2014","stress":"pass","alt10":"unknown","alt5":"unknown","passed":3,"eligible":true,"wall":[1.71,1.722,1.709],"cpu":[2.041,2.089,2.059],"lines":13},
+{"tool":"1","name":"ascii-block+assert","base":"ascii-block","inv":4,"screen":"pass","status":"pass","library":"\u2014","stress":"pass","alt10":"unknown","alt5":"unknown","passed":3,"eligible":true,"wall":[1.788,1.791,1.773],"cpu":[2.141,2.097,2.117],"lines":14},
+{"tool":"1","name":"ascii-block+bit","base":"ascii-block","inv":4,"screen":"pass","status":"pass","library":"\u2014","stress":"pass","alt10":"unknown","alt5":"unknown","passed":3,"eligible":true,"wall":[1.773,1.735,1.731],"cpu":[2.109,2.091,2.092],"lines":13},
 {"tool":"2","name":"count-scalar","base":"count-scalar","inv":1,"screen":"pass","status":"pass","library":"\u2014","stress":"pass","passed":3,"eligible":true,"wall":[1.834,1.829,1.801],"cpu":[1.81,1.86,1.822],"lines":3},
 {"tool":"2","name":"count-block","base":"count-block","inv":5,"screen":"pass","status":"pass","library":"\u2014","stress":"unproved","passed":3,"eligible":true,"wall":[4.041,4.06,4.255],"cpu":[3.81,3.808,3.824],"lines":19},
 {"tool":"2","name":"count-block-done","base":"count-block","inv":4,"screen":"pass","status":"pass","library":"pass","stress":"unproved","passed":3,"eligible":true,"wall":[4.008,4.004,4.023],"cpu":[3.736,3.744,3.829],"lines":18},
@@ -71,6 +90,17 @@ svg{display:block;width:100%;min-width:560px}
 {"tool":"2","name":"find-block","base":"find-block","inv":4,"screen":"pass","status":"pass","library":"\u2014","stress":"pass","passed":3,"eligible":true,"wall":[1.999,2.023,2.022],"cpu":[1.943,2.002,1.976],"lines":10},
 {"tool":"2","name":"probe-direct","base":"probe-direct","inv":1,"screen":"pass","status":"pass","library":"\u2014","stress":"pass","passed":3,"eligible":true,"wall":[2.403,2.407,2.397],"cpu":[2.217,2.249,2.27],"lines":4},
 {"tool":"2","name":"probe-sliding","base":"probe-sliding","inv":1,"screen":"pass","status":"pass","library":"\u2014","stress":"pass","passed":3,"eligible":true,"wall":[3.654,3.654,3.667],"cpu":[3.436,3.4,3.447],"lines":17},
+{"tool":"2","name":"reverse-scalar","base":"reverse-scalar","inv":1,"screen":"pass","status":"pass","library":"\u2014","stress":"pass","tight":"pass","passed":3,"eligible":true,"wall":[1.337,1.312,1.337],"cpu":[1.135,1.125,1.144],"lines":1},
+{"tool":"2","name":"reverse-block","base":"reverse-block","inv":4,"screen":"pass","status":"pass","library":"\u2014","stress":"pass","tight":"unproved","passed":3,"eligible":true,"wall":[1.901,1.92,1.943],"cpu":[1.918,1.953,1.945],"lines":11},
+{"tool":"2","name":"reverse-block+exists","base":"reverse-block","inv":4,"screen":"pass","status":"pass","library":"\u2014","stress":"pass","tight":"unproved","passed":3,"eligible":true,"wall":[1.918,1.942,1.928],"cpu":[1.929,1.927,1.942],"lines":11},
+{"tool":"2","name":"reverse-block+bounds","base":"reverse-block","inv":4,"screen":"pass","status":"pass","library":"\u2014","stress":"pass","tight":"unproved","passed":3,"eligible":true,"wall":[1.981,2.003,1.999],"cpu":[1.941,1.972,1.964],"lines":11},
+{"tool":"2","name":"reverse-block+assert","base":"reverse-block","inv":4,"screen":"pass","status":"pass","library":"\u2014","stress":"pass","tight":"pass","passed":3,"eligible":true,"wall":[1.992,1.998,1.996],"cpu":[1.995,1.994,1.976],"lines":12},
+{"tool":"2","name":"ascii-scalar","base":"ascii-scalar","inv":1,"screen":"pass","status":"pass","library":"\u2014","stress":"pass","alt10":"pass","alt5":"pass","passed":3,"eligible":true,"wall":[1.313,1.321,1.299],"cpu":[1.193,1.209,1.2],"lines":2},
+{"tool":"2","name":"ascii-block","base":"ascii-block","inv":4,"screen":"pass","status":"pass","library":"\u2014","stress":"pass","alt10":"unproved","alt5":"unproved","passed":3,"eligible":true,"wall":[1.721,1.71,1.727],"cpu":[2.091,2.081,2.1],"lines":13},
+{"tool":"2","name":"ascii-block+exists","base":"ascii-block","inv":4,"screen":"pass","status":"pass","library":"\u2014","stress":"pass","alt10":"unproved","alt5":"unproved","passed":3,"eligible":true,"wall":[1.71,1.747,1.733],"cpu":[2.109,2.092,2.111],"lines":13},
+{"tool":"2","name":"ascii-block+bounds","base":"ascii-block","inv":4,"screen":"pass","status":"pass","library":"\u2014","stress":"pass","alt10":"unproved","alt5":"unproved","passed":3,"eligible":true,"wall":[1.678,1.677,1.651],"cpu":[2.069,2.072,2.064],"lines":13},
+{"tool":"2","name":"ascii-block+assert","base":"ascii-block","inv":4,"screen":"pass","status":"pass","library":"\u2014","stress":"pass","alt10":"unproved","alt5":"unproved","passed":3,"eligible":true,"wall":[1.727,1.75,1.767],"cpu":[2.14,2.144,2.144],"lines":14},
+{"tool":"2","name":"ascii-block+bit","base":"ascii-block","inv":4,"screen":"pass","status":"pass","library":"\u2014","stress":"pass","alt10":"unproved","alt5":"unproved","passed":3,"eligible":true,"wall":[1.691,1.697,1.722],"cpu":[2.095,2.088,2.098],"lines":13},
 {"tool":"3","name":"count-scalar","base":"count-scalar","inv":1,"screen":"pass","status":"pass","library":"\u2014","stress":"pass","passed":3,"eligible":true,"wall":[1.79,1.798,1.797],"cpu":[1.81,1.823,1.822],"lines":3},
 {"tool":"3","name":"count-block","base":"count-block","inv":5,"screen":"pass","status":"pass","library":"\u2014","stress":"unproved","passed":3,"eligible":true,"wall":[4.079,4.069,4.015],"cpu":[3.871,3.88,3.806],"lines":19},
 {"tool":"3","name":"count-block-done","base":"count-block","inv":4,"screen":"pass","status":"pass","library":"pass","stress":"unproved","passed":3,"eligible":true,"wall":[3.952,3.996,4.026],"cpu":[3.629,3.774,3.755],"lines":18},
@@ -78,6 +108,17 @@ svg{display:block;width:100%;min-width:560px}
 {"tool":"3","name":"find-block","base":"find-block","inv":4,"screen":"pass","status":"pass","library":"\u2014","stress":"pass","passed":3,"eligible":true,"wall":[1.99,1.998,2.009],"cpu":[1.938,1.975,1.992],"lines":10},
 {"tool":"3","name":"probe-direct","base":"probe-direct","inv":1,"screen":"pass","status":"pass","library":"\u2014","stress":"pass","passed":3,"eligible":true,"wall":[2.392,2.365,2.376],"cpu":[2.23,2.193,2.245],"lines":4},
 {"tool":"3","name":"probe-sliding","base":"probe-sliding","inv":1,"screen":"pass","status":"pass","library":"\u2014","stress":"pass","passed":3,"eligible":true,"wall":[3.649,3.633,3.672],"cpu":[3.37,3.389,3.433],"lines":17},
+{"tool":"3","name":"reverse-scalar","base":"reverse-scalar","inv":1,"screen":"pass","status":"pass","library":"\u2014","stress":"pass","tight":"pass","passed":3,"eligible":true,"wall":[1.333,1.313,1.303],"cpu":[1.139,1.129,1.118],"lines":1},
+{"tool":"3","name":"reverse-block","base":"reverse-block","inv":4,"screen":"pass","status":"pass","library":"\u2014","stress":"pass","tight":"unproved","passed":3,"eligible":true,"wall":[1.907,1.909,1.933],"cpu":[1.948,1.94,1.934],"lines":11},
+{"tool":"3","name":"reverse-block+exists","base":"reverse-block","inv":4,"screen":"pass","status":"pass","library":"\u2014","stress":"pass","tight":"unproved","passed":3,"eligible":true,"wall":[1.934,1.911,1.937],"cpu":[1.934,1.908,1.94],"lines":11},
+{"tool":"3","name":"reverse-block+bounds","base":"reverse-block","inv":4,"screen":"pass","status":"pass","library":"\u2014","stress":"pass","tight":"unproved","passed":3,"eligible":true,"wall":[2.009,2.003,1.981],"cpu":[1.949,1.977,1.942],"lines":11},
+{"tool":"3","name":"reverse-block+assert","base":"reverse-block","inv":4,"screen":"pass","status":"pass","library":"\u2014","stress":"pass","tight":"pass","passed":3,"eligible":true,"wall":[1.995,1.977,1.989],"cpu":[1.989,1.984,1.982],"lines":12},
+{"tool":"3","name":"ascii-scalar","base":"ascii-scalar","inv":1,"screen":"pass","status":"pass","library":"\u2014","stress":"pass","alt10":"pass","alt5":"pass","passed":3,"eligible":true,"wall":[1.322,1.375,1.329],"cpu":[1.206,1.25,1.219],"lines":2},
+{"tool":"3","name":"ascii-block","base":"ascii-block","inv":4,"screen":"pass","status":"pass","library":"\u2014","stress":"pass","alt10":"unproved","alt5":"unproved","passed":3,"eligible":true,"wall":[1.733,1.702,1.73],"cpu":[2.109,2.099,2.081],"lines":13},
+{"tool":"3","name":"ascii-block+exists","base":"ascii-block","inv":4,"screen":"pass","status":"pass","library":"\u2014","stress":"pass","alt10":"unproved","alt5":"unproved","passed":3,"eligible":true,"wall":[1.727,1.721,1.74],"cpu":[2.092,2.105,2.119],"lines":13},
+{"tool":"3","name":"ascii-block+bounds","base":"ascii-block","inv":4,"screen":"pass","status":"pass","library":"\u2014","stress":"pass","alt10":"unproved","alt5":"unproved","passed":3,"eligible":true,"wall":[1.684,1.635,1.684],"cpu":[2.064,2.048,2.096],"lines":13},
+{"tool":"3","name":"ascii-block+assert","base":"ascii-block","inv":4,"screen":"pass","status":"pass","library":"\u2014","stress":"pass","alt10":"unproved","alt5":"unproved","passed":3,"eligible":true,"wall":[1.747,1.715,1.729],"cpu":[2.152,2.124,2.134],"lines":14},
+{"tool":"3","name":"ascii-block+bit","base":"ascii-block","inv":4,"screen":"pass","status":"pass","library":"\u2014","stress":"pass","alt10":"unproved","alt5":"unproved","passed":3,"eligible":true,"wall":[1.705,1.738,1.681],"cpu":[2.122,2.103,2.078],"lines":13},
 {"tool":"4","name":"count-scalar","base":"count-scalar","inv":1,"screen":"pass","status":"pass","library":"\u2014","stress":"pass","passed":3,"eligible":true,"wall":[1.24,1.241,1.255],"cpu":[2.444,2.483,2.48],"lines":3},
 {"tool":"4","name":"count-block","base":"count-block","inv":5,"screen":"pass","status":"pass","library":"\u2014","stress":"pass","passed":3,"eligible":true,"wall":[2.899,2.914,2.878],"cpu":[7.041,7.081,7.012],"lines":19},
 {"tool":"4","name":"count-block-done","base":"count-block","inv":4,"screen":"pass","status":"pass","library":"pass","stress":"pass","passed":3,"eligible":true,"wall":[2.847,2.847,2.834],"cpu":[6.87,6.878,6.867],"lines":18},
@@ -85,13 +126,35 @@ svg{display:block;width:100%;min-width:560px}
 {"tool":"4","name":"find-block","base":"find-block","inv":4,"screen":"pass","status":"pass","library":"\u2014","stress":"pass","passed":3,"eligible":true,"wall":[1.465,1.472,1.463],"cpu":[2.904,2.911,2.881],"lines":10},
 {"tool":"4","name":"probe-direct","base":"probe-direct","inv":1,"screen":"pass","status":"pass","library":"\u2014","stress":"pass","passed":3,"eligible":true,"wall":[1.859,1.867,1.859],"cpu":[3.974,3.979,3.958],"lines":4},
 {"tool":"4","name":"probe-sliding","base":"probe-sliding","inv":1,"screen":"pass","status":"pass","library":"\u2014","stress":"pass","passed":3,"eligible":true,"wall":[3.081,3.072,3.039],"cpu":[7.142,7.098,7.087],"lines":17},
+{"tool":"4","name":"reverse-scalar","base":"reverse-scalar","inv":1,"screen":"pass","status":"pass","library":"\u2014","stress":"pass","tight":"pass","passed":3,"eligible":true,"wall":[0.812,0.817,0.821],"cpu":[1.088,1.098,1.094],"lines":1},
+{"tool":"4","name":"reverse-block","base":"reverse-block","inv":4,"screen":"pass","status":"pass","library":"\u2014","stress":"pass","tight":"unproved","passed":3,"eligible":true,"wall":[1.378,1.399,1.381],"cpu":[2.766,2.787,2.784],"lines":11},
+{"tool":"4","name":"reverse-block+exists","base":"reverse-block","inv":4,"screen":"pass","status":"pass","library":"\u2014","stress":"pass","tight":"unproved","passed":3,"eligible":true,"wall":[1.382,1.408,1.369],"cpu":[2.758,2.745,2.738],"lines":11},
+{"tool":"4","name":"reverse-block+bounds","base":"reverse-block","inv":4,"screen":"pass","status":"pass","library":"\u2014","stress":"pass","tight":"unproved","passed":3,"eligible":true,"wall":[1.431,1.446,1.439],"cpu":[2.856,2.893,2.865],"lines":11},
+{"tool":"4","name":"reverse-block+assert","base":"reverse-block","inv":4,"screen":"pass","status":"pass","library":"\u2014","stress":"pass","tight":"unproved","passed":3,"eligible":true,"wall":[1.436,1.461,1.448],"cpu":[2.919,2.954,2.888],"lines":12},
+{"tool":"4","name":"ascii-scalar","base":"ascii-scalar","inv":1,"screen":"pass","status":"pass","library":"\u2014","stress":"pass","alt10":"pass","alt5":"pass","passed":3,"eligible":true,"wall":[0.788,0.82,0.815],"cpu":[1.121,1.189,1.153],"lines":2},
+{"tool":"4","name":"ascii-block","base":"ascii-block","inv":4,"screen":"pass","status":"pass","library":"\u2014","stress":"pass","alt10":"unproved","alt5":"unproved","passed":3,"eligible":true,"wall":[1.186,1.172,1.146],"cpu":[2.577,2.53,2.472],"lines":13},
+{"tool":"4","name":"ascii-block+exists","base":"ascii-block","inv":4,"screen":"pass","status":"pass","library":"\u2014","stress":"pass","alt10":"unproved","alt5":"unproved","passed":3,"eligible":true,"wall":[1.149,1.184,1.135],"cpu":[2.491,2.58,2.445],"lines":13},
+{"tool":"4","name":"ascii-block+bounds","base":"ascii-block","inv":4,"screen":"pass","status":"pass","library":"\u2014","stress":"pass","alt10":"unproved","alt5":"unproved","passed":3,"eligible":true,"wall":[1.132,1.131,1.156],"cpu":[2.461,2.463,2.475],"lines":13},
+{"tool":"4","name":"ascii-block+assert","base":"ascii-block","inv":4,"screen":"pass","status":"pass","library":"\u2014","stress":"pass","alt10":"unproved","alt5":"unproved","passed":3,"eligible":true,"wall":[1.18,1.233,1.213],"cpu":[2.584,2.666,2.629],"lines":14},
+{"tool":"4","name":"ascii-block+bit","base":"ascii-block","inv":4,"screen":"pass","status":"pass","library":"\u2014","stress":"pass","alt10":"unproved","alt5":"unproved","passed":3,"eligible":true,"wall":[1.173,1.181,1.168],"cpu":[2.545,2.561,2.531],"lines":13},
 {"tool":"5","name":"count-scalar","base":"count-scalar","inv":1,"screen":"pass","status":"pass","library":"\u2014","stress":"pass","passed":3,"eligible":true,"wall":[1.177,1.202,1.188],"cpu":[2.331,2.397,2.365],"lines":3},
 {"tool":"5","name":"count-block","base":"count-block","inv":5,"screen":"pass","status":"pass","library":"\u2014","stress":"pass","passed":3,"eligible":true,"wall":[2.729,2.796,3.144],"cpu":[6.708,6.868,7.707],"lines":19},
 {"tool":"5","name":"count-block-done","base":"count-block","inv":4,"screen":"pass","status":"pass","library":"pass","stress":"pass","passed":3,"eligible":true,"wall":[2.668,2.709,2.704],"cpu":[6.564,6.639,6.636],"lines":18},
 {"tool":"5","name":"find-scalar","base":"find-scalar","inv":1,"screen":"pass","status":"pass","library":"\u2014","stress":"pass","passed":3,"eligible":true,"wall":[0.794,0.809,0.799],"cpu":[1.037,1.064,1.057],"lines":1},
 {"tool":"5","name":"find-block","base":"find-block","inv":4,"screen":"pass","status":"pass","library":"\u2014","stress":"pass","passed":3,"eligible":true,"wall":[1.426,1.459,1.455],"cpu":[2.849,2.921,2.897],"lines":10},
 {"tool":"5","name":"probe-direct","base":"probe-direct","inv":1,"screen":"pass","status":"pass","library":"\u2014","stress":"pass","passed":3,"eligible":true,"wall":[1.796,1.821,1.807],"cpu":[3.879,3.916,3.889],"lines":4},
-{"tool":"5","name":"probe-sliding","base":"probe-sliding","inv":1,"screen":"pass","status":"pass","library":"\u2014","stress":"pass","passed":3,"eligible":true,"wall":[2.951,2.945,3.041],"cpu":[6.998,6.959,7.112],"lines":17}],"reps":3,"reused":false}</script>
+{"tool":"5","name":"probe-sliding","base":"probe-sliding","inv":1,"screen":"pass","status":"pass","library":"\u2014","stress":"pass","passed":3,"eligible":true,"wall":[2.951,2.945,3.041],"cpu":[6.998,6.959,7.112],"lines":17},
+{"tool":"5","name":"reverse-scalar","base":"reverse-scalar","inv":1,"screen":"pass","status":"pass","library":"\u2014","stress":"pass","tight":"pass","passed":3,"eligible":true,"wall":[0.799,0.796,0.808],"cpu":[1.044,1.043,1.046],"lines":1},
+{"tool":"5","name":"reverse-block","base":"reverse-block","inv":4,"screen":"pass","status":"pass","library":"\u2014","stress":"pass","tight":"unproved","passed":3,"eligible":true,"wall":[1.366,1.364,1.341],"cpu":[2.715,2.75,2.711],"lines":11},
+{"tool":"5","name":"reverse-block+exists","base":"reverse-block","inv":4,"screen":"pass","status":"pass","library":"\u2014","stress":"pass","tight":"unproved","passed":3,"eligible":true,"wall":[1.344,1.33,1.352],"cpu":[2.696,2.675,2.738],"lines":11},
+{"tool":"5","name":"reverse-block+bounds","base":"reverse-block","inv":4,"screen":"pass","status":"pass","library":"\u2014","stress":"pass","tight":"unproved","passed":3,"eligible":true,"wall":[1.407,1.425,1.422],"cpu":[2.819,2.9,2.873],"lines":11},
+{"tool":"5","name":"reverse-block+assert","base":"reverse-block","inv":4,"screen":"pass","status":"pass","library":"\u2014","stress":"pass","tight":"unproved","passed":3,"eligible":true,"wall":[1.426,1.419,1.406],"cpu":[2.911,2.875,2.872],"lines":12},
+{"tool":"5","name":"ascii-scalar","base":"ascii-scalar","inv":1,"screen":"pass","status":"pass","library":"\u2014","stress":"pass","alt10":"pass","alt5":"pass","passed":3,"eligible":true,"wall":[0.84,0.797,0.801],"cpu":[1.204,1.124,1.128],"lines":2},
+{"tool":"5","name":"ascii-block","base":"ascii-block","inv":4,"screen":"pass","status":"pass","library":"\u2014","stress":"pass","alt10":"unproved","alt5":"unproved","passed":3,"eligible":true,"wall":[1.178,1.127,1.158],"cpu":[2.572,2.488,2.535],"lines":13},
+{"tool":"5","name":"ascii-block+exists","base":"ascii-block","inv":4,"screen":"pass","status":"pass","library":"\u2014","stress":"pass","alt10":"unproved","alt5":"unproved","passed":3,"eligible":true,"wall":[1.182,1.172,1.145],"cpu":[2.575,2.571,2.503],"lines":13},
+{"tool":"5","name":"ascii-block+bounds","base":"ascii-block","inv":4,"screen":"pass","status":"pass","library":"\u2014","stress":"pass","alt10":"unproved","alt5":"unproved","passed":3,"eligible":true,"wall":[1.122,1.071,1.14],"cpu":[2.435,2.325,2.489],"lines":13},
+{"tool":"5","name":"ascii-block+assert","base":"ascii-block","inv":4,"screen":"pass","status":"pass","library":"\u2014","stress":"pass","alt10":"unproved","alt5":"unproved","passed":3,"eligible":true,"wall":[1.188,1.176,1.191],"cpu":[2.592,2.583,2.645],"lines":14},
+{"tool":"5","name":"ascii-block+bit","base":"ascii-block","inv":4,"screen":"pass","status":"pass","library":"\u2014","stress":"pass","alt10":"unproved","alt5":"unproved","passed":3,"eligible":true,"wall":[1.159,1.173,1.144],"cpu":[2.531,2.566,2.504],"lines":13}],"reps":3,"reused":false}</script>
 <script>
 const el = id => document.getElementById(id);
 const data = JSON.parse(el("data").textContent);
@@ -100,9 +163,16 @@ const mode = el("mode"), limit = el("limit");
 const workloads = {
   count: {LONG:"1 MiB · ⅛ hits", SHORT:"16 B · ⅛ hits"},
   find: {MISS:"4 KiB · absent", FIRST:"4 KiB · first byte"},
+  reverse: {BACK_MISS:"4 KiB · absent", BACK_LAST:"4 KiB · last byte"},
+  ascii: {ALL_ASCII:"4 KiB · all ASCII", EARLY:"High byte first", LATE:"High byte last"},
   probe: {REJECT:"128 starts · miss", CANDIDATE:"First candidate"}
 };
 const choices = (select, items) => select.replaceChildren(...Object.entries(items).map(([id,text]) => new Option(text,id)));
+const operations = {count:"Count",find:"Find · byte",probe:"May_Match",reverse:"Reverse_Find · byte",ascii:"ASCII_Prefix"};
+for(const key of Object.keys(operations)) {
+  if(!data.points.some(p=>p.base.startsWith(key+"-"))) delete operations[key];
+}
+choices(op,operations);
 choices(release, data.tools);
 if (data.reused) el("warning").textContent = "Descriptive timings only. Some trials reuse saved measurements.";
 const median = values => {
@@ -110,18 +180,19 @@ const median = values => {
   return (v[i]+v[v.length-1-i])/2;
 };
 const fmt = n => n.toLocaleString("en-US",{maximumFractionDigits:3});
-const label = p => p.name.split("-").slice(1).join(" − ");
+const label = p => p.name.split("-").slice(1).join(" − ").replace("+"," + ");
 const frontier = (p,rows) => !rows.some(q=>q.x<=p.x && q.y<=p.y && (q.x<p.x || q.y<p.y));
-const colors = ["#275fa7","#087964","#b55021","#79348c"];
+const colors = ["#275fa7","#087964","#b55021","#79348c","#a12d5a","#546119"];
 function rowsFor(key) {
   const rows = data.points.filter(p=>p.tool===key && p.base.startsWith(op.value+"-")).map((p,i)=>{
     const times = data.samples[p.base][work.value];
     const costs = Array.isArray(p[cost.value]) ? p[cost.value] : [p[cost.value]];
-    const qualifies = p.eligible && (!el("stress").checked || p.stress==="pass");
+    const qualifies = p.eligible && (!el("stress").checked || p.stress==="pass")
+      && (!el("extra").checked || (op.value==="reverse" ? p.tight : p.alt10)==="pass");
     return {...p, qualifies, times, costs, x:median(costs), y:median(times), color:colors[i%colors.length]};
   });
   return rows.filter(p=>mode.value==="all" || (mode.value==="original" ? p.base===p.name :
-    !rows.some(q=>q.base===p.base && q.qualifies && q.inv<p.inv)));
+    !rows.some(q=>q.base===p.base && q.qualifies && (q.inv<p.inv || (q.inv===p.inv && q.lines<p.lines)))));
 }
 function draw(reset=false) {
   const groups = Object.keys(data.tools).map(k=>[k,rowsFor(k)]);
@@ -170,17 +241,34 @@ function draw(reset=false) {
       cell.style.color=p.color;
       const reason=[p.screen,p.status,p.library].find(v=>v!=="pass" && v!=="—");
       for(const value of [fmt(p.y),p.lines,p.inv,p.eligible?fmt(median(p.wall)):reason,p.eligible?fmt(median(p.cpu)):"—",p.passed+"/"+data.reps,p.stress]) tr.insertCell().textContent=value;
+      if(op.value==="reverse") tr.insertCell().textContent=p.tight;
+      if(op.value==="ascii") tr.insertCell().textContent=p.alt10+" / "+p.alt5;
       if(!p.qualifies) continue;
       const x=X(p.x), y=Y(p.y);
-      graph+='<g stroke="'+p.color+'" stroke-width="2"><path d="M'+X(Math.min(...p.costs))+' '+y+' H'+X(Math.max(...p.costs))+' M'+x+' '+Y(Math.min(...p.times))+' V'+Y(Math.max(...p.times))+'"/>';
+      // Several annotations may emit identical native code and overlap.
+      const id="point-"+p.name;
+      tr.onmouseenter=()=>{const g=el(id);g.parentNode.append(g);g.setAttribute("stroke-width","5")};
+      tr.onmouseleave=()=>el(id).setAttribute("stroke-width","2");
+      graph+='<g id="'+id+'" stroke="'+p.color+'" stroke-width="2"><path d="M'+X(Math.min(...p.costs))+' '+y+' H'+X(Math.max(...p.costs))+' M'+x+' '+Y(Math.min(...p.times))+' V'+Y(Math.max(...p.times))+'"/>';
       graph+='<circle cx="'+x+'" cy="'+y+'" r="'+(best.includes(p)?5:9)+'" fill="'+(best.includes(p)?p.color:"none")+'"><title>'+label(p)+' · '+fmt(p.x)+' / '+fmt(p.y)+' ns</title></circle></g>';
     }
   }
   el("plot").innerHTML=graph+"</g>";
 }
-op.onchange=()=>{choices(work,workloads[op.value]);draw(true)};
+op.onchange=()=>{
+  choices(work,workloads[op.value]);
+  const reverse=op.value==="reverse", ascii=op.value==="ascii";
+  el("extra").checked=false;
+  el("extraFilter").hidden=el("probeHead").hidden=!(reverse||ascii);
+  el("extraText").textContent=reverse?"Require both 500-step passes":"Require Alt-Ergo at 10,000 steps too";
+  el("probeHead").textContent=reverse?"500 × 2":"Alt-Ergo 10k / 5k";
+  el("note").textContent=reverse?
+    "Alt-Ergo. The exploratory 500-step limit was chosen after inspecting the initial runs.":
+    ascii?"Z3 timings. The last column shows separate Alt-Ergo probes.":"";
+  draw(true);
+};
 cost.onchange=mode.onchange=()=>draw(true);
-el("stress").onchange=work.onchange=release.onchange=limit.oninput=()=>draw();
+el("extra").onchange=el("stress").onchange=work.onchange=release.onchange=limit.oninput=()=>draw();
 op.onchange();
 </script>
 </html>

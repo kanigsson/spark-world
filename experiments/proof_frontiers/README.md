@@ -1,7 +1,8 @@
 # Proof frontiers
 
 - [Minimize Fast_Strings invariants and compare proof costs](GUIDANCE.md)
-  with `make guidance`. [Open the plot](guidance.html) locally.
+  with `make guidance`. Use `make scans` for just Reverse_Find and
+  ASCII_Prefix. [Open the plot](guidance.html) locally.
 - [Compare six first-match rewrites](FORMS.md) with `make forms`.
 - [Regroup division and multiplication](ARITHMETIC.md) with `make arithmetic`.
 - [Search block widths and removable invariants](SEARCH.md) with `make search`.

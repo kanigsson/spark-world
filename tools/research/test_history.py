@@ -218,6 +218,17 @@ class TimingTests(unittest.TestCase):
             ],
         )
 
+    def test_only_expected_profile_pairs_are_reported(self):
+        self.data["profile_variants"] = {"proof": ["first", "second"], "alt": ["third"]}
+        for run in self.data["runs"]:
+            if run["variant"] == "third":
+                run["profile"] = "alt"
+        table = timings.report(self.data)
+        self.assertNotIn("missing", table)
+        self.assertIn("| alt | third | FSF 1 | pass", table)
+        self.data["runs"].pop()
+        self.assertIn("| alt | third | FSF 2 | missing", timings.report(self.data))
+
     def test_same_sources_and_median_of_sums(self):
         table = timings.report(self.data)
         # Per-repetition sums 4, 6 and 8. Summing separate medians would give 4.

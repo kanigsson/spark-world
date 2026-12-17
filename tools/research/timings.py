@@ -51,7 +51,7 @@ def sections(data):
     variants = data.get("variants") or list(data["inputs"])
     for profile in profiles:
         common = []
-        for name in variants:
+        for name in data.get("profile_variants", {}).get(profile, variants):
             passed = True
             for key, tool in tools.items():
                 rows = groups[profile, name, key]

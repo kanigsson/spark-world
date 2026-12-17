@@ -21,6 +21,7 @@ SUITES = {
     "arithmetic": ("proof_frontiers", "arithmetic"),
     "forms": ("proof_frontiers", "forms"),
     "guidance": ("proof_frontiers", "guidance"),
+    "scans": ("proof_frontiers", "scans"),
 }
 
 
@@ -118,7 +119,8 @@ def main():
             print(path, history.seed(db, path.resolve()), "observations")
         return
     args.provers = args.provers or ["gnatprove"]
-    suites = list(dict.fromkeys(args.only or SUITES))
+    # The default guidance run already includes the focused scan study.
+    suites = list(dict.fromkeys(args.only or [s for s in SUITES if s != "scans"]))
     if args.baseline:
         args.baseline = args.baseline.resolve()
         for name in suites:

@@ -371,6 +371,7 @@ def main():
             "arithmetic",
             "forms",
             "guidance",
+            "scans",
         ],
     )
     parser.add_argument("--workers", type=int, default=3)
@@ -386,6 +387,7 @@ def main():
             "arithmetic": "arithmetic-",
             "forms": "forms-",
             "guidance": "guidance-",
+            "scans": "scans-",
         }.get(args.action, "count-")
     )
     print("Results in", out, flush=True)
@@ -407,7 +409,7 @@ def main():
     )
     (out / "lscpu").write_bytes(subprocess.check_output(["lscpu"]))
     study = None
-    if args.action in ("cases", "arithmetic", "forms", "guidance"):
+    if args.action in ("cases", "arithmetic", "forms", "guidance", "scans"):
         if args.action == "cases":
             import cases as study
 
@@ -416,7 +418,7 @@ def main():
             import arithmetic as study
 
             allowed = ("pass", "open")
-        elif args.action == "guidance":
+        elif args.action in ("guidance", "scans"):
             import guidance as study
 
             allowed = ("pass", "unproved", "unknown", "timeout")
@@ -433,7 +435,7 @@ def main():
     else:
         failed = replay_count(out, args, result)
     (out / "results.json").write_text(json.dumps(result, indent=2))
-    if args.action == "guidance":
+    if args.action in ("guidance", "scans"):
         table = study.report(result, out)
     elif study:
         table = study.report(result)

@@ -29,8 +29,11 @@ release timings.
 
 `make guidance` screens invariant subsets and replays the successful ones
 across releases. Keep the operation and helper coverage checks in
-`guidance.py` independent of the candidate source. The native-only
-Probe_Test wrapper exposes May_Match to the driver. Check the driver with
+`guidance.py` independent of the candidate source. `make scans` focuses on
+the byte Reverse_Find overload and ASCII_Prefix. Keep the guard around
+`Stop + 1` in `scans.py` for windows ending at Positive'Last. The native-only
+Probe_Test and Prefix_Test wrappers expose May_Match and ASCII_Prefix.
+Check the driver with
 `../../tools/gnatformat --check bench_guidance.adb`. Refresh `guidance.html`
 from a fresh serial confirmation run. Its embedded data doubles as the
 published example and gets replaced in each replay's output.

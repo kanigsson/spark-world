@@ -268,15 +268,23 @@ class GuidanceTest(unittest.TestCase):
         import guidance as g
 
         variants = dict(g.generate())
-        self.assertEqual(len(variants), 56)
-        self.assertEqual(len({v[g.BODY] for v in variants.values()}), 56)
+        self.assertEqual(len(variants), 99)
+        self.assertEqual(len({v[g.BODY] for v in variants.values()}), 99)
         specs = {}
         for name, files in variants.items():
             op = name.split("-")[0]
             self.assertEqual(specs.setdefault(op, files[g.SPEC]), files[g.SPEC])
             base = variants[g.family(name)]
+            code = files[g.BODY]
+            if name.endswith("+assert"):
+                self.assertEqual(code.count("pragma Assert"), 1)
+                code = "".join(
+                    line
+                    for line in code.splitlines(keepends=True)
+                    if "pragma Assert" not in line
+                )
             self.assertEqual(
-                g.INVARIANT.sub("", files[g.BODY]), g.INVARIANT.sub("", base[g.BODY])
+                g.INVARIANT.sub("", code), g.INVARIANT.sub("", base[g.BODY])
             )
             self.assertEqual(files[g.BODY].count("Loop_Invariant"), len(g.kept(name)))
         self.assertIn("function Possible", variants["probe-sliding-possible"][g.BODY])
@@ -292,6 +300,71 @@ class GuidanceTest(unittest.TestCase):
         )
         with self.assertRaisesRegex(ValueError, "unexpected executable change"):
             g.full_sources("count-block-done", variants["count-block-part"])
+
+    def test_scan_rewrites_and_shared_helper(self):
+        import guidance as g
+
+        variants = dict(g.generate(g.scans.FAMILIES))
+        self.assertEqual(sum("+" not in name for name in variants), 36)
+        self.assertEqual(sum("+" in name for name in variants), 7)
+        for base in ("reverse-block", "ascii-block"):
+            self.assertEqual(
+                g.guidance_lines(variants[base + "+assert"][g.BODY]),
+                1 + g.guidance_lines(variants[base][g.BODY]),
+            )
+        self.assertIn(
+            "if Stop < S'Last then (for all J in Stop + 1",
+            variants["reverse-block+bounds"][g.BODY],
+        )
+        self.assertIn("Bits and 16#80#", variants["ascii-block+bit"][g.BODY])
+        ref = g.sources("block", False)
+        for name in (
+            "reverse-block-contains",
+            "ascii-block+assert",
+            "ascii-scalar",
+            "reverse-scalar",
+        ):
+            full = g.full_sources(name, variants[name])
+            self.assertEqual(full[g.SPEC], ref[g.SPEC])
+            self.assertEqual(
+                g.between(full[g.BODY], "   function Find (S :", "   end Find;"),
+                g.between(ref[g.BODY], "   function Find (S :", "   end Find;"),
+            )
+        self.assertNotIn(
+            "function Reverse_Find (S, Pattern", variants["reverse-block"][g.SPEC]
+        )
+
+    def test_solver_and_probe_outcomes_are_separate(self):
+        import guidance as g
+
+        def point(name, controls):
+            run = dict(tool="1", variant=name, status="pass", wall=1, cpu=2)
+            result = dict(
+                options=dict(reps=1),
+                tools={"1": {}},
+                variants=[name],
+                controls=[
+                    dict(run, profile=p, rep=rep, status=s) for p, rep, s in controls
+                ],
+                runs=[dict(run, rep=1, profile=g.budget(name, "10000"))],
+            )
+            return g.summary(result)[0]
+
+        rows = [
+            ("10000", 0, "unproved"),
+            ("z3-10000", 0, "pass"),
+            ("5000", 0, "timeout"),
+        ]
+        p = point("ascii-block+bit", rows)
+        self.assertTrue(p["eligible"])
+        self.assertEqual(p["alt10"], "unproved")
+        self.assertEqual(p["stress"], "missing")
+        self.assertEqual(p["alt5"], "timeout")
+        self.assertFalse(point("ascii-block", [("10000", 0, "pass")])["eligible"])
+        rows = [("10000", 0, "pass"), ("500", 1, "pass")]
+        self.assertEqual(point("reverse-block+assert", rows)["tight"], "missing")
+        rows.append(("500", 2, "timeout"))
+        self.assertEqual(point("reverse-block+assert", rows)["tight"], "mixed")
 
     def test_line_count_excludes_shared_contract(self):
         import guidance as g
@@ -321,7 +394,9 @@ class GuidanceTest(unittest.TestCase):
         import guidance as g
 
         name = "count-block-done"
-        run = dict(tool="1", variant=name, status="pass", wall=2, cpu=3)
+        run = dict(
+            tool="1", variant=name, status="pass", wall=2, cpu=3, rep=0, profile="10000"
+        )
         data = dict(
             options=dict(reps=2),
             tools={"1": {}},
