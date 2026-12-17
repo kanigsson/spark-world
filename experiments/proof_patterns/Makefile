@@ -15,6 +15,8 @@ test test-contracts:
 	./obj/tests/check_vectors
 	./obj/tests/check_updates
 	./obj/tests/check_copies
+	./obj/tests/check_reversals
+	./obj/tests/check_sorted
 flow:
 	$(GNATPROVE) -P patterns.gpr $(PROOF) --mode=flow
 	$(GNATPROVE) -P api.gpr $(PROOF) --mode=flow
@@ -28,7 +30,7 @@ PROVERS ?= gnatprove
 REPS ?= 2
 WORKERS ?= 2
 export GPRBUILD
-.PHONY: check replay replay-api replay-replace replay-copy
+.PHONY: check replay replay-api replay-replace replay-copy replay-reverse replay-sorted
 check:
 	python3 -m unittest -v test_replay
 replay-api: check
@@ -37,5 +39,9 @@ replay-replace: check
 	python3 replay.py --replace-only --reps $(REPS) --workers $(WORKERS) $(OPTIONS) $(PROVERS)
 replay-copy: check
 	python3 replay.py --copy-only --reps $(REPS) --workers $(WORKERS) $(OPTIONS) $(PROVERS)
+replay-reverse: check
+	python3 replay.py --reverse-only --reps $(REPS) --workers $(WORKERS) $(OPTIONS) $(PROVERS)
+replay-sorted: check
+	python3 replay.py --sorted-only --reps $(REPS) --workers $(WORKERS) $(OPTIONS) $(PROVERS)
 replay: check
 	python3 replay.py --reps $(REPS) --workers $(WORKERS) --field-steps $(FIELD_STEPS) $(PROVERS)

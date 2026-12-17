@@ -150,3 +150,57 @@ def copy_whole(spec):
             raise ValueError(f"unexpected Copy interface: {old}")
         spec = spec.replace(old, new)
     return spec
+
+
+MODEL_EQUALITY = "Model (A) = Model (B)"
+POINTWISE_EQUALITY = """Model (A)'Length = Model (B)'Length
+       and then (for all K in Model (A)'Range =>
+                   Model (A) (K) = Model (B) (K))"""
+REVERSE_GOALS = {
+    "reverse-model": MODEL_EQUALITY,
+    "reverse-pointwise": POINTWISE_EQUALITY,
+}
+
+
+def reverse_goal(spec, variant):
+    original = f"Post => {MODEL_EQUALITY};"
+    if spec.count(original) != 1:
+        raise ValueError("unexpected Compare contract")
+    return spec.replace(original, f"Post => {REVERSE_GOALS[variant]};")
+
+
+def sorted_contract(spec, variant):
+    """Move only the order guarantee between the type and the operations."""
+    if variant not in ("sorted-invariant", "sorted-operations"):
+        raise ValueError(f"unknown sorted vector variant: {variant}")
+    invariant = (
+        "end record\n   with Type_Invariant => Sorted (Vector.Data (1 .. Vector.N));"
+    )
+    edits = [(invariant, "end record;")]
+    for pre, post in [
+        (
+            "Fits (Contents (V), I, X)",
+            "Inserted (Contents (V)'Old, Contents (V), I, X)",
+        ),
+        ("I <= Contents (V)'Length", "Deleted (Contents (V)'Old, Contents (V), I)"),
+    ]:
+        edits.append(
+            (f"Pre  => {pre},", f"Pre  => Sorted (Contents (V)) and then {pre},")
+        )
+        edits.append(
+            (f"Post => {post};", f"Post => {post} and then Sorted (Contents (V));")
+        )
+    for old, new in edits:
+        if spec.count(old) != 1:
+            raise ValueError(f"unexpected sorted vector contract: {old}")
+        if variant == "sorted-operations":
+            spec = spec.replace(old, new)
+    return spec
+
+
+def omit_order(spec):
+    """Remove the premise from the two callers, keeping the model lemmas."""
+    premise = "Sorted (Contents (V))\n       and then "
+    if spec.count(premise) != 2:
+        raise ValueError("unexpected sorted client preconditions")
+    return spec.replace(premise, "")

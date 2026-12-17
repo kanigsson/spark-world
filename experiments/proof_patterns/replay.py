@@ -13,13 +13,17 @@ import sys
 
 from alternatives import (
     CONTRACTS,
+    REVERSE_GOALS,
     UPDATES,
     alternative,
     copy_element,
     copy_whole,
     model_invariant,
+    omit_order,
     push_contract,
     replace_contract,
+    reverse_goal,
+    sorted_contract,
 )
 
 BUILD = os.environ.get("GPRBUILD", "gprbuild")
@@ -85,6 +89,19 @@ API = {
     "Copies": {"Buffer", "Length", "Element", "Create", "Copy"},
     "Copy_Models": {"Updated", "Equivalent"},
     "Copy_Clients": {"Read_Back", "Preserve"},
+    "Reversals": {"In_Place", "Rebuilt"},
+    "Reverse_Clients": {"Equivalent", "Compare"},
+    "Sorted_Vectors": {
+        "Vector",
+        "Contents",
+        "Sorted",
+        "Fits",
+        "Inserted",
+        "Deleted",
+        "Insert",
+        "Delete",
+    },
+    "Sorted_Clients": {"After_Insert", "After_Delete", "Insert_Order", "Delete_Order"},
     "Vectors.Updates": {"Replace"},
     "Update_Clients": {
         "Equivalent",
@@ -95,23 +112,35 @@ API = {
         "Fill",
     },
 }
-# Prove the shared parent with just one study's clients and implementation.
+# Include just the selected study's clients, implementation and dependencies.
 API_UNITS = {
     "api": ("Vectors", "Clients"),
+    "sorted": ("Sorted_Vectors", "Sorted_Clients"),
     "copy": ("Vectors", "Vectors.Updates", "Copy_Models", "Copies", "Copy_Clients"),
     "replace": ("Vectors", "Vectors.Updates", "Update_Clients"),
+    "reverse": (
+        "Vectors",
+        "Vectors.Updates",
+        "Update_Clients",
+        "Reversals",
+        "Reverse_Clients",
+    ),
 }
 PROFILES = {
     "guidance": ["guided", "alternative"],
     "api": list(CONTRACTS),
     "replace": list(UPDATES),
     "copy": ["copy-element", "copy-model", "copy-whole"],
+    "reverse": list(REVERSE_GOALS),
+    "sorted": ["sorted-invariant", "sorted-operations"],
 }
 MAINS = {
     "guidance": "check_patterns",
     "api": "check_vectors",
     "replace": "check_updates",
     "copy": "check_copies",
+    "reverse": "check_reversals",
+    "sorted": "check_sorted",
 }
 
 
@@ -119,20 +148,39 @@ def stem(unit):
     return unit.lower().replace(".", "-")
 
 
-def inspect_unit(unit, data, guided, whole=False):
+def inspect_unit(unit, data, guided, variant=None):
+    whole = variant == "copy-whole"
     expected = {n for n in ENTITIES if n.startswith(unit + ".")}
     if unit in API:
         expected = {f"{unit}.{n}" for n in API[unit]}
     if whole and unit == "Copies":
         expected.add("Copies.Model")
     names, checks = gnat.checked_unit(data, expected | {unit})
-    for name in expected - {"Vectors.Vector", "Copies.Buffer"}:
+    if unit == "Sorted_Vectors":
+        invariant = variant == "sorted-invariant"
+        default = "VC_INVARIANT_CHECK_ON_DEFAULT_VALUE"
+        if sum(c["rule"] == default for c in checks) != int(invariant):
+            raise ValueError("unexpected default invariant checks")
+        for operation in ("Vector", "Insert", "Delete"):
+            entity = f"{unit}.{operation}"
+            rules = [c["rule"] for c in checks if names[c["entity"]] == entity]
+            if ("VC_INVARIANT_CHECK" in rules) != invariant:
+                raise ValueError(f"unexpected invariant checks on {entity}")
+            if operation == "Vector" and "VC_DEFAULT_INITIAL_CONDITION" not in rules:
+                raise ValueError("missing default initial condition")
+    for name in expected - {"Vectors.Vector", "Copies.Buffer", "Sorted_Vectors.Vector"}:
         rules = [c["rule"] for c in checks if names[c["entity"]] == name]
         required = {"SUBPROGRAM_TERMINATION"}
         observer = name in ("Copies.Length", "Copies.Element")
-        if name not in ("Prefixes.Peak", "Vectors.Append", "Vectors.Is_Append") and (
-            whole or not observer
-        ):
+        if name not in (
+            "Prefixes.Peak",
+            "Vectors.Append",
+            "Vectors.Is_Append",
+            "Sorted_Vectors.Sorted",
+            "Sorted_Vectors.Fits",
+            "Sorted_Vectors.Inserted",
+            "Sorted_Vectors.Deleted",
+        ) and (whole or not observer):
             required.add(POST)
         if observer and not whole and POST in rules:
             raise ValueError(f"unexpected observer postcondition on {name}")
@@ -144,7 +192,12 @@ def inspect_unit(unit, data, guided, whole=False):
             rule, count = "VC_ASSERT", 1
         elif unit == "Fields":
             rule, count = "VC_ASSERT", 2 if guided else 0
-        elif name in ("Update_Clients.Fill", "Copies.Copy"):
+        elif name in (
+            "Update_Clients.Fill",
+            "Copies.Copy",
+            "Reversals.In_Place",
+            "Reversals.Rebuilt",
+        ):
             rule, count = PRESERVE, 2
         elif unit == "Witnesses":
             rule, count = PRESERVE, 3 if guided else 2
@@ -227,7 +280,7 @@ def trial(folder, tool, source, steps, profile, variant, rep, api_z3):
                 unit,
                 json.loads(report.read_text()),
                 variant == "guided",
-                variant == "copy-whole",
+                variant,
             )
             result["unit_checks"][unit] = count
             result["checks"] += count
@@ -244,7 +297,7 @@ def variants(profiles):
     return [(v, profile) for profile, names in profiles.items() for v in names]
 
 
-def prepare(out, profiles, use_model):
+def prepare(out, profiles, use_model, omit_client_order):
     """Freeze the inputs once and exercise them with assertions enabled."""
     guided = out / "guided"
     for path in (
@@ -269,12 +322,17 @@ def prepare(out, profiles, use_model):
     for profile, filename, edit in [
         ("api", "vectors.ads", push_contract),
         ("replace", "vectors-updates.ads", replace_contract),
+        ("reverse", "reverse_clients.ads", reverse_goal),
+        ("sorted", "sorted_vectors.ads", sorted_contract),
     ]:
         for variant in profiles.get(profile, []):
             base = out / variant
             shutil.copytree(guided, base)
             spec = base / HERE.relative_to(ROOT) / "api" / filename
             spec.write_text(edit(spec.read_text(), variant))
+            if profile == "sorted" and omit_client_order:
+                client = spec.with_name("sorted_clients.ads")
+                client.write_text(omit_order(client.read_text()))
             if profile == "replace" and use_model:
                 body = spec.with_name("update_clients.adb")
                 body.write_text(model_invariant(body.read_text()))
@@ -349,6 +407,8 @@ def summary(result):
         ("api", "Push"),
         ("replace", "Replace"),
         ("copy", "Copy"),
+        ("reverse", "Reverse"),
+        ("sorted", "Sorted vector"),
     ]:
         if profile in result["profile_variants"]:
             rows += contract_rows(result, profile, operation)
@@ -357,6 +417,8 @@ def summary(result):
 
 def contract_rows(result, profile, operation):
     solvers = "Z3 only" if result["options"]["api_z3"] else "Z3 and cvc5"
+    if profile == "sorted" and result["options"]["omit_order"]:
+        solvers += ", client input order omitted"
     if profile == "replace":
         accessor = "Model" if result["options"]["model_invariant"] else "Element"
         solvers += f", {accessor} in Fill"
@@ -409,6 +471,25 @@ def main():
         const="copy",
         help="only compare range copy invariants and APIs",
     )
+    selection.add_argument(
+        "--reverse-only",
+        dest="only",
+        action="store_const",
+        const="reverse",
+        help="only compare equality goals for the two reversals",
+    )
+    selection.add_argument(
+        "--sorted-only",
+        dest="only",
+        action="store_const",
+        const="sorted",
+        help="only compare sortedness on the type and on update operations",
+    )
+    parser.add_argument(
+        "--omit-order",
+        action="store_true",
+        help="omit sortedness from both client preconditions in the sorted study",
+    )
     parser.add_argument(
         "--api-z3", action="store_true", help="require Z3 alone for the API studies"
     )
@@ -419,6 +500,8 @@ def main():
     )
     parser.add_argument("provers", nargs="+")
     args = parser.parse_args()
+    if args.omit_order and args.only != "sorted":
+        parser.error("--omit-order requires --sorted-only")
     if args.model_invariant and args.only != "replace":
         parser.error("--model-invariant requires --replace-only")
     if min(args.workers, args.reps, args.field_steps) < 1:
@@ -447,7 +530,7 @@ def main():
         builder=subprocess.check_output([BUILD, "--version"], text=True),
         options=vars(args),
         cache=history.policy(),
-        inputs=prepare(out, profiles, args.model_invariant),
+        inputs=prepare(out, profiles, args.model_invariant, args.omit_order),
         profile_variants=profiles,
         runs=[],
     )

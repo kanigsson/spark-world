@@ -1,6 +1,6 @@
 # Proof patterns
 
-Three studies compare equivalent contracts across a vector package boundary.
+Five studies compare contracts across vector package boundaries.
 
 - [Push](API.md) compares `Append`, `Is_Append` and their conjunction
   across seven clients.
@@ -10,6 +10,11 @@ Three studies compare equivalent contracts across a vector package boundary.
 - [Copy](COPY.md) compares the same two invariant forms on a shifted
   source slice, then tests what callers can prove with just length
   and element observations.
+- [Reverse](REVERSE.md) compares whole-model and pointwise equality
+  for the results of two reversal algorithms.
+- [Sorted vectors](SORTED.md) compares a private type invariant with
+  sortedness in the contracts of insertion and deletion. The clients
+  check arbitrary neighbors after an update.
 
 The [plan](PLAN.md) tracks further examples.
 
@@ -201,10 +206,12 @@ make replay
 make replay FIELD_STEPS=10000
 ```
 
-`make prove` checks the guided sources, functional Push, delta Replace and
-observer-only Copy with the repository pin. `make replay-api` runs just
-the Push comparison.
-`make replay-replace` and `make replay-copy` select the other studies.
+`make prove` checks the guided sources, functional Push, delta Replace,
+observer-only Copy, whole-model equality for Reverse and the sorted
+vector type invariant with the repository pin.
+`make replay-api` runs just the Push comparison.
+`make replay-replace`, `make replay-copy`, `make replay-reverse` and
+`make replay-sorted` select the other studies.
 `make replay` defaults to `gnatprove` on PATH. To compare installations,
 set `PROVERS` in an ignored `local.mk` to a space-separated list of
 absolute GNATprove executable paths. Set `REPS` for repetitions and
@@ -213,9 +220,11 @@ absolute GNATprove executable paths. Set `REPS` for repetitions and
 1. Freeze the current sources and generate the alternatives in a copy.
    Run [1,591 checks](tests/check_patterns.adb) on each set of small examples,
    [40,234 checks](tests/check_vectors.adb) per Push variant,
-   [27,544,715 checks](tests/check_updates.adb) per Replace variant and
-   [2,782 checks](tests/check_copies.adb) per Copy variant, all with
-   assertions enabled.
+   [27,544,715 checks](tests/check_updates.adb) per Replace variant,
+   [2,782 checks](tests/check_copies.adb) per Copy variant,
+   [20,604 checks](tests/check_reversals.adb) per Reverse variant and
+   [1,129,498 checks](tests/check_sorted.adb) per sorted vector variant,
+   all with assertions enabled.
 2. Run each proof in a fresh directory with `GNATPROVE_CACHE` unset,
    four jobs, a ten-second timeout and counterexamples disabled. The
    guided proof checks each installation end to end.

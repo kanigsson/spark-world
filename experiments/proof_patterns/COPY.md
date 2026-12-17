@@ -110,7 +110,7 @@ equivalence proof still proved in those runs.
 | Pro 27.1rc (20261210) | 123/124 | 124/124 | 126/126 |
 | Pro 28.0w (20261215) | 123/124 | 124/124 | 126/126 |
 
-## Timing under load
+## Timing and machine load
 
 Three additional FSF 16.1.0 rounds ran serially on an AMD Ryzen 9 3950X.
 Concurrent Lean jobs were active. We sampled Linux CPU counters about
@@ -119,6 +119,22 @@ invocation. Estimated other activity averaged between 11.2 and 19.6
 logical CPUs out of 32 per sample. We excluded these samples from speed
 comparisons. The proof table above uses step limits and check outcomes.
 No proof timed out.
+
+After the parallel jobs stopped, we repeated the three rounds on the same
+host with one worker, four proof jobs and fresh directories. The five
+one-second samples before the session all showed less than one logical
+CPU busy. Estimated other activity during proofs averaged 1.68 to 2.22
+logical CPUs per invocation. The first two variants had overlapping
+ranges. The whole-model API took longer in all three rounds.
+
+| FSF 16.1.0 | Wall seconds, median (range) | CPU seconds, median (range) |
+| --- | ---: | ---: |
+| `copy-element` | 5.842 (5.804–6.063) | 10.754 (10.692–10.947) |
+| `copy-model` | 5.844 (5.837–5.954) | 10.773 (10.744–10.989) |
+| `copy-whole` | 6.473 (6.469–6.483) | 11.567 (11.542–11.602) |
+
+These samples cover the full proof invocation, including the shared
+units. They do not isolate the cost of the two extra checks.
 
 ## Replay
 

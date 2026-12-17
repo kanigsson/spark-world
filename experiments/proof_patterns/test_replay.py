@@ -6,14 +6,19 @@ from alternatives import (
     CONTRACTS,
     DELTA,
     FUNCTIONAL,
+    MODEL_EQUALITY,
     POINTWISE,
+    POINTWISE_EQUALITY,
     PREDICATE,
     alternative,
     copy_element,
     copy_whole,
     model_invariant,
+    omit_order,
     push_contract,
     replace_contract,
+    reverse_goal,
+    sorted_contract,
 )
 from replay import HERE, POST, PRESERVE, TARGETS, classify, inspect_unit
 
@@ -96,6 +101,59 @@ class PatternTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             copy_whole(whole)
 
+    def test_only_reverse_client_goal_changes(self):
+        spec = (HERE / "api/reverse_clients.ads").read_text()
+        before, after = spec.split(f"Post => {MODEL_EQUALITY};")
+        self.assertTrue(before.rsplit("procedure ", 1)[-1].startswith("Compare "))
+        self.assertEqual(reverse_goal(spec, "reverse-model"), spec)
+        changed = reverse_goal(spec, "reverse-pointwise")
+        self.assertEqual(changed, before + f"Post => {POINTWISE_EQUALITY};" + after)
+        for bad in (spec + spec, changed):
+            with self.assertRaises(ValueError):
+                reverse_goal(bad, "reverse-pointwise")
+
+    def test_sortedness_moves_to_both_updates(self):
+        spec = (HERE / "api/sorted_vectors.ads").read_text()
+        self.assertEqual(sorted_contract(spec, "sorted-invariant"), spec)
+        changed = sorted_contract(spec, "sorted-operations")
+        self.assertNotIn("Type_Invariant", changed)
+        prefix = "Sorted (Contents (V)) and then "
+        suffix = " and then Sorted (Contents (V))"
+        for name in ("Insert", "Delete"):
+            operation = changed.split(f"procedure {name} (")[1].split("private")[0]
+            operation = operation.split("procedure ")[0]
+            self.assertEqual(operation.count("Pre  => " + prefix), 1)
+            self.assertEqual(operation.count(suffix + ";"), 1)
+        restored = changed.replace(prefix, "").replace(suffix, "")
+        self.assertEqual(
+            restored,
+            spec.replace(
+                "\n   with Type_Invariant => Sorted (Vector.Data (1 .. Vector.N))", ""
+            ),
+        )
+        for bad in (changed, spec + spec):
+            with self.assertRaises(ValueError):
+                sorted_contract(bad, "sorted-operations")
+
+    def test_only_client_order_premises_are_removed(self):
+        spec = (HERE / "api/sorted_clients.ads").read_text()
+        changed = omit_order(spec)
+        self.assertNotIn("Sorted (Contents (V))", changed)
+        self.assertEqual(
+            changed.split("procedure Insert_Order")[1],
+            spec.split("procedure Insert_Order")[1],
+        )
+        self.assertEqual(
+            changed.replace(
+                "Pre  =>\n       ",
+                "Pre  =>\n       Sorted (Contents (V))\n       and then ",
+                2,
+            ),
+            spec,
+        )
+        with self.assertRaises(ValueError):
+            omit_order(changed)
+
     def test_alternatives_may_start_proving(self):
         self.assertEqual(classify([], False, 0), "pass")
         for entity, rule in TARGETS.items():
@@ -118,6 +176,13 @@ class PatternTests(unittest.TestCase):
             ("Vectors.Updates.Replace", POST),
             ("Update_Clients.Swap", POST),
             ("Update_Clients.Fill", PRESERVE),
+            ("Reversals.In_Place", PRESERVE),
+            ("Reversals.Rebuilt", PRESERVE),
+            ("Reverse_Clients.Compare", POST),
+            ("Sorted_Vectors.Insert", "VC_INVARIANT_CHECK"),
+            ("Sorted_Vectors.Delete", POST),
+            ("Sorted_Clients.After_Insert", "VC_PRECONDITION"),
+            ("Sorted_Clients.After_Delete", "VC_PRECONDITION"),
         ]:
             failure = dict(entity=entity, rule=rule, reason="steps")
             self.assertEqual(classify([failure], False, 1), "unexpected")

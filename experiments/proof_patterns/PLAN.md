@@ -65,18 +65,53 @@ the link between the two views independently.
   the observer-to-model proof separate so that the observer-only study
   cannot silently use the whole model.
 
-## 5. Next comparison
+## 5. Reversal and equality
 
-- [ ] Compare two implementations of reverse on the same vector. One
+[Reverse results and replay](REVERSE.md) cover symmetric swaps and
+reverse traversal with Push. Both final goals prove directly. The
+position of the conditional in the swap invariant mattered more.
+
+- [x] Compare two implementations of reverse on the same vector. One
   swaps symmetric positions in place. The other builds a fresh vector
   by pushing elements in reverse order. Include empty, singleton, odd,
   even and full vectors with repeated values.
-- [ ] Compare model equality and pointwise equality as the final client
+- [x] Compare model equality and pointwise equality as the final client
   goal. Keep both implementations and their contracts fixed. Prove that
   the two goals are equivalent under the shared one-based model. Record
   whether the client needs an explicit extensionality lemma.
 
-## 6. Further questions
+## 6. Sorted vectors
+
+[Sorted vector results and replay](SORTED.md) compare a type invariant
+with preconditions and postconditions on both updates. The additional
+client experiment drops the input order premise from both callers.
+
+- [x] Insert into and delete from a sorted bounded vector. Specify the
+  resulting sequence independently of the sortedness guarantee. Test
+  duplicate values, both ends, an empty input and a full result.
+- [x] Compare a private type invariant with sortedness at operation
+  boundaries. Keep the updates and client fixed. Check what a client
+  can establish about neighboring elements after inserting and deleting,
+  and where each version must reestablish sortedness.
+
+## Timing on an idle host
+
+- [x] Repeat the [Copy](COPY.md#timing-and-machine-load) timings and
+  measure [Reverse](REVERSE.md#proof-time) and
+  [Sorted vectors](SORTED.md#proof-time). Check for competing jobs
+  before starting and monitor load throughout. Use one installation
+  and one worker at a time.
+
+## 7. Next comparison
+
+- [ ] Compare a capacity precondition with an explicit success flag on
+  a bounded append. Prove equal results when there is room and unchanged
+  contents on failure. Keep the successful update identical.
+- [ ] Have both clients fill the last slot and try once more. Guard the
+  call in the precondition version. In the other version prove that the
+  retry reports failure. Check the empty and initially full cases.
+
+## 8. Further questions
 
 Use one change at a time. Prove equal meanings on a stated domain before
 comparing proof costs. Run the same clients and check both the provider and
@@ -84,8 +119,6 @@ the clients, even when the change looks purely local.
 
 | Comparison | Client or proof to try |
 | --- | --- |
-| Type invariant vs operation contracts | Maintain sorted order through insertion and deletion |
-| Precondition vs explicit failure | Fill to capacity and retry, relating successful calls and checking the failure frame separately |
 | Recursive expression vs step lemma | Resume a traversal from a saved state |
 | Direct equality vs a uniqueness lemma | Show two sorted permutations coincide |
 | Goal-shaped vs generalized invariant | Prove a suffix scan from an arbitrary start |
