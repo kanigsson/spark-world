@@ -73,3 +73,30 @@ def push_contract(spec, variant):
     if spec.count(original) != 1:
         raise ValueError("unexpected Push contract")
     return spec.replace(original, f"Post => {CONTRACTS[variant]};")
+
+
+DELTA = "Model (V) = (Model (V'Old) with delta I => X)"
+POINTWISE = """Model (V)'Length = Model (V'Old)'Length
+       and then (for all K in Model (V'Old)'Range =>
+                   Model (V) (K) = (if K = I then X else Model (V'Old) (K)))"""
+UPDATES = {"delta": DELTA, "pointwise": POINTWISE}
+
+
+def replace_contract(spec, variant):
+    original = f"Post => {DELTA};"
+    if spec.count(original) != 1:
+        raise ValueError("unexpected Replace contract")
+    return spec.replace(original, f"Post => {UPDATES[variant]};")
+
+
+def model_invariant(body):
+    """Use model indexing in Fill's invariant, retaining the Element post."""
+    prefix, start, loop = body.partition("for I in First .. Last loop")
+    if not start:
+        raise ValueError("missing Fill loop")
+    for vector in ("V", "V'Loop_Entry"):
+        call = f"Element ({vector}, K)"
+        if loop.count(call) != 1:
+            raise ValueError(f"unexpected Fill invariant: {call}")
+        loop = loop.replace(call, f"Model ({vector}) (K)")
+    return prefix + start + loop

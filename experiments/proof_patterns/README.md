@@ -1,8 +1,14 @@
 # Proof patterns
 
-[Which contract should a vector expose?](API.md) compares `Append`,
-`Is_Append` and their conjunction across seven clients. The contract is
-the only change in that study. The [plan](PLAN.md) tracks further examples.
+Two studies compare equivalent contracts across a vector package boundary.
+
+- [Push](API.md) compares `Append`, `Is_Append` and their conjunction
+  across seven clients.
+- [Replace](REPLACE.md) compares a delta aggregate with a pointwise update
+  across five clients. A second experiment changes how a loop observes
+  the vector.
+
+The [plan](PLAN.md) tracks further examples.
 
 ## Which proof annotations help?
 
@@ -192,17 +198,19 @@ make replay
 make replay FIELD_STEPS=10000
 ```
 
-`make prove` checks the guided sources and the functional API with the
-repository pin. `make replay-api` runs just the contract comparison.
+`make prove` checks the guided sources, functional Push and delta Replace
+with the repository pin. `make replay-api` runs just the Push comparison.
+`make replay-replace` runs just the Replace comparison.
 `make replay` defaults to `gnatprove` on PATH. To compare installations,
 set `PROVERS` in an ignored `local.mk` to a space-separated list of
 absolute GNATprove executable paths. Set `REPS` for repetitions and
 `WORKERS` for concurrent trials. Both default to two.
 
 1. Freeze the current sources and generate the alternatives in a copy.
-   Run [1,591 checks](tests/check_patterns.adb) on each set of small examples
-   and [40,234 checks](tests/check_vectors.adb) on each API variant, all with
-   assertions enabled.
+   Run [1,591 checks](tests/check_patterns.adb) on each set of small examples,
+   [40,234 checks](tests/check_vectors.adb) per Push variant and
+   [27,544,715 checks](tests/check_updates.adb) per Replace variant,
+   all with assertions enabled.
 2. Run each proof in a fresh directory with `GNATPROVE_CACHE` unset,
    four jobs, a ten-second timeout and counterexamples disabled. The
    guided proof checks each installation end to end.

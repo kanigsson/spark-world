@@ -26,25 +26,41 @@ See [witnesses](README.md#keep-a-witness) and
 - [x] Check each controlled removal in the release comparison and describe
   exactly what remains open.
 
-## 3. Next experiment on the vector
+## 3. Delta aggregates and pointwise updates
 
-- [ ] Add `Replace (V, I, X)` to [Vectors](api/vectors.ads) for a valid
+[Replace results and replay](REPLACE.md) cover the five clients, including
+the additional range-fill loop. The implementation is in a child of
+`Vectors` so the original Push proof keeps its original inputs.
+
+- [x] Add `Replace (V, I, X)` to [Vectors.Updates](api/vectors-updates.ads) for a valid
   position. Compare a delta aggregate on the model with unchanged length
   and a pointwise expression over all old indices. Prove their equivalence
   for one-based strings, including singleton and full models.
-- [ ] Add clients to [Clients](api/clients.ads) that read the new value,
+- [x] Add clients to [Update_Clients](api/update_clients.ads) that read the new value,
   preserve a different position, overwrite the same index twice and swap
   two positions. Check the case of equal swap indices explicitly.
-- [ ] Fix the functional Push contract for this comparison. Add the two
+- [x] Fix the functional Push contract for this comparison. Add the two
   Replace variants to [alternatives.py](alternatives.py), coverage checks
   to [replay.py](replay.py) and native cases to
-  [check_vectors.adb](tests/check_vectors.adb). Keep the original Push
+  [check_updates.adb](tests/check_updates.adb). Keep the original Push
   study reproducible.
-- [ ] Run `make test flow prove` and `make replay`. Separate producer and
+- [x] Run `make test flow prove` and `make replay`. Separate producer and
   client failures, count extra assertions or lemmas needed to close them,
   and use one worker for timing. Publish results even if the variants tie.
 
-## 4. Further questions
+## 4. Next comparison
+
+- [ ] Use `Fill` as a starting point for a range-copy client. Keep the
+  public `Replace` contract fixed and compare model indexing with calls to
+  `Element` in the same loop invariant. Read back a copied position and
+  preserve an arbitrary outside position. Include a source slice whose
+  lower bound differs from the destination.
+- [ ] Then vary what the provider exposes. Compare clients given model
+  equality with clients given only length and element observations. Keep
+  the observer-to-model proof separate so that the observer-only study
+  cannot silently use the whole model.
+
+## 5. Further questions
 
 Use one change at a time. Prove equal meanings on a stated domain before
 comparing proof costs. Run the same clients and check both the provider and
@@ -52,7 +68,6 @@ the clients, even when the change looks purely local.
 
 | Comparison | Client or proof to try |
 | --- | --- |
-| Whole model vs length and element observers | Copy a range, then read inside and outside it |
 | Model equality vs pointwise equality | Compare two independent implementations of reverse |
 | Type invariant vs operation contracts | Maintain sorted order through insertion and deletion |
 | Precondition vs explicit failure | Fill to capacity and retry, relating successful calls and checking the failure frame separately |

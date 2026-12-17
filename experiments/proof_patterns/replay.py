@@ -11,7 +11,14 @@ import shutil
 import subprocess
 import sys
 
-from alternatives import CONTRACTS, alternative, push_contract
+from alternatives import (
+    CONTRACTS,
+    UPDATES,
+    alternative,
+    model_invariant,
+    push_contract,
+    replace_contract,
+)
 
 BUILD = os.environ.get("GPRBUILD", "gprbuild")
 HERE = Path(__file__).resolve().parent
@@ -73,8 +80,35 @@ API = {
         "Without",
         "Filter",
     },
+    "Vectors.Updates": {"Replace"},
+    "Update_Clients": {
+        "Equivalent",
+        "Read_Back",
+        "Preserve",
+        "Overwrite",
+        "Swap",
+        "Fill",
+    },
 }
-PROFILES = {"guidance": ["guided", "alternative"], "api": list(CONTRACTS)}
+# Prove the shared parent with just one study's clients and implementation.
+API_UNITS = {
+    "api": ("Vectors", "Clients"),
+    "replace": ("Vectors", "Vectors.Updates", "Update_Clients"),
+}
+PROFILES = {
+    "guidance": ["guided", "alternative"],
+    "api": list(CONTRACTS),
+    "replace": list(UPDATES),
+}
+MAINS = {
+    "guidance": "check_patterns",
+    "api": "check_vectors",
+    "replace": "check_updates",
+}
+
+
+def stem(unit):
+    return unit.lower().replace(".", "-")
 
 
 def inspect_unit(unit, data, guided):
@@ -93,6 +127,8 @@ def inspect_unit(unit, data, guided):
             raise ValueError(f"{name} missing {required.difference(rules)}")
         if unit == "Fields":
             rule, count = "VC_ASSERT", 2 if guided else 0
+        elif name == "Update_Clients.Fill":
+            rule, count = PRESERVE, 2
         elif unit == "Witnesses":
             rule, count = PRESERVE, 3 if guided else 2
         elif name in ("Accounting.Reserve", "Accounting.Move"):
@@ -129,13 +165,19 @@ def classify(failures, guided, code):
     return "open"
 
 
-def trial(folder, tool, source, steps, variant, rep, api_z3):
-    api = variant in CONTRACTS
+def trial(folder, tool, source, steps, profile, variant, rep, api_z3):
+    api = profile in API_UNITS
     project = "api.gpr" if api else "patterns.gpr"
     src = "api" if api else "src"
     reports = folder / "obj" / ("api" if api else "core") / "gnatprove"
     folder.mkdir()
-    shutil.copytree(source / src, folder / src)
+    if api:
+        (folder / src).mkdir()
+        for unit in API_UNITS[profile]:
+            for suffix in (".ads", ".adb"):
+                shutil.copy(source / src / (stem(unit) + suffix), folder / src)
+    else:
+        shutil.copytree(source / src, folder / src)
     shutil.copy(source / project, folder)
     sources = history.inputs(folder)
     flags = [
@@ -156,11 +198,13 @@ def trial(folder, tool, source, steps, variant, rep, api_z3):
 
     def validate(result):
         result.update(checks=0, failures=[])
-        for unit in sorted(API if api else UNITS):
-            report = reports / (unit.lower() + ".spark")
+        result["unit_checks"] = {}
+        for unit in sorted(API_UNITS.get(profile, UNITS)):
+            report = reports / (stem(unit) + ".spark")
             count, errors = inspect_unit(
                 unit, json.loads(report.read_text()), variant == "guided"
             )
+            result["unit_checks"][unit] = count
             result["checks"] += count
             result["failures"].extend(errors)
         result["status"] = classify(
@@ -168,10 +212,14 @@ def trial(folder, tool, source, steps, variant, rep, api_z3):
         )
 
     run = history.measure(folder, tool, flags, rep, validate)
-    return dict(run, sources=sources, profile="api" if api else "guidance")
+    return dict(run, sources=sources, profile=profile)
 
 
-def prepare(out, profiles):
+def variants(profiles):
+    return [(v, profile) for profile, names in profiles.items() for v in names]
+
+
+def prepare(out, profiles, use_model):
     """Freeze the inputs once and exercise them with assertions enabled."""
     guided = out / "guided"
     for path in (
@@ -193,16 +241,23 @@ def prepare(out, profiles):
         for body in (control / HERE.relative_to(ROOT) / "src").glob("*.adb"):
             body.write_text(alternative(body.stem, body.read_text()))
 
-    for variant in CONTRACTS:
-        base = out / variant
-        shutil.copytree(guided, base)
-        spec = base / HERE.relative_to(ROOT) / "api/vectors.ads"
-        spec.write_text(push_contract(spec.read_text(), variant))
+    for profile, filename, edit in [
+        ("api", "vectors.ads", push_contract),
+        ("replace", "vectors-updates.ads", replace_contract),
+    ]:
+        for variant in profiles.get(profile, []):
+            base = out / variant
+            shutil.copytree(guided, base)
+            spec = base / HERE.relative_to(ROOT) / "api" / filename
+            spec.write_text(edit(spec.read_text(), variant))
+            if profile == "replace" and use_model:
+                body = spec.with_name("update_clients.adb")
+                body.write_text(model_invariant(body.read_text()))
 
     inputs = {}
-    for variant in (name for group in profiles.values() for name in group):
+    for variant, profile in variants(profiles):
         base = out / variant
-        main = "check_vectors" if variant in CONTRACTS else "check_patterns"
+        main = MAINS[profile]
         project = base / HERE.relative_to(ROOT)
         inputs[variant] = {
             str(p.relative_to(base)): gnat.digest(p)
@@ -254,16 +309,26 @@ def summary(result):
     rows = ["# Proof patterns"]
     if "guidance" in result["profile_variants"]:
         rows += guidance_rows(result)
+    for profile, operation in [("api", "Push"), ("replace", "Replace")]:
+        if profile in result["profile_variants"]:
+            rows += contract_rows(result, profile, operation)
+    return "\n".join(rows) + "\n"
+
+
+def contract_rows(result, profile, operation):
     solvers = "Z3 only" if result["options"]["api_z3"] else "Z3 and cvc5"
-    rows += [
+    if profile == "replace":
+        accessor = "Model" if result["options"]["model_invariant"] else "Element"
+        solvers += f", {accessor} in Fill"
+    rows = [
         "",
-        f"## Push contracts ({solvers})",
+        f"## {operation} contracts ({solvers})",
         "",
         "| GNATprove | Run | Contract | Status | Checks | Open obligations |",
         "| --- | --- | --- | --- | ---: | --- |",
     ]
     for run in result["runs"]:
-        if run["variant"] not in CONTRACTS:
+        if run["profile"] != profile:
             continue
         version = result["tools"][run["tool"]]["version"].splitlines()[0]
         issues = ", ".join(
@@ -274,7 +339,7 @@ def summary(result):
             f"| {version} | {run['rep']} | {run['variant']} | {run['status']} "
             f"| {run.get('checks', '—')} | {issues or run.get('detail', '—')} |"
         )
-    return "\n".join(rows) + "\n"
+    return rows
 
 
 def main():
@@ -282,20 +347,39 @@ def main():
     parser.add_argument("--workers", type=int, default=2)
     parser.add_argument("--reps", type=int, default=2)
     parser.add_argument("--field-steps", type=int, default=2500)
-    parser.add_argument(
-        "--api-only", action="store_true", help="only compare Push contracts"
+    selection = parser.add_mutually_exclusive_group()
+    selection.add_argument(
+        "--api-only",
+        dest="only",
+        action="store_const",
+        const="api",
+        help="only compare Push contracts",
+    )
+    selection.add_argument(
+        "--replace-only",
+        dest="only",
+        action="store_const",
+        const="replace",
+        help="only compare Replace contracts",
     )
     parser.add_argument(
-        "--api-z3", action="store_true", help="require Z3 alone for Push"
+        "--api-z3", action="store_true", help="require Z3 alone for the API studies"
+    )
+    parser.add_argument(
+        "--model-invariant",
+        action="store_true",
+        help="use model indexing in Fill for both Replace contracts",
     )
     parser.add_argument("provers", nargs="+")
     args = parser.parse_args()
+    if args.model_invariant and args.only != "replace":
+        parser.error("--model-invariant requires --replace-only")
     if min(args.workers, args.reps, args.field_steps) < 1:
         parser.error("positive workers, repetitions and field steps required")
     out = history.output("patterns-")
     print("Results in", out, flush=True)
     tools = history.tools(args.provers)
-    profiles = {"api": list(CONTRACTS)} if args.api_only else PROFILES
+    profiles = {args.only: PROFILES[args.only]} if args.only else PROFILES
     result = dict(
         start=datetime.now(timezone.utc).isoformat(),
         revision=subprocess.check_output(
@@ -316,7 +400,7 @@ def main():
         builder=subprocess.check_output([BUILD, "--version"], text=True),
         options=vars(args),
         cache=history.policy(),
-        inputs=prepare(out, profiles),
+        inputs=prepare(out, profiles, args.model_invariant),
         profile_variants=profiles,
         runs=[],
     )
@@ -328,7 +412,7 @@ def main():
             for key, tool in list(tools.items())[::order]:
                 if "unsupported" in tool:
                     continue
-                for variant in list(result["inputs"])[::order]:
+                for variant, profile in variants(profiles)[::order]:
                     folder = out / f"{key}-{variant}-{rep}"
                     source = out / variant / HERE.relative_to(ROOT)
                     job = pool.submit(
@@ -337,6 +421,7 @@ def main():
                         tool,
                         source,
                         args.field_steps,
+                        profile,
                         variant,
                         rep,
                         args.api_z3,

@@ -2,7 +2,17 @@
 
 import unittest
 
-from alternatives import CONTRACTS, FUNCTIONAL, PREDICATE, alternative, push_contract
+from alternatives import (
+    CONTRACTS,
+    DELTA,
+    FUNCTIONAL,
+    POINTWISE,
+    PREDICATE,
+    alternative,
+    model_invariant,
+    push_contract,
+    replace_contract,
+)
 from replay import HERE, POST, PRESERVE, TARGETS, classify, inspect_unit
 
 
@@ -30,6 +40,30 @@ class PatternTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 push_contract(bad, "predicate")
 
+    def test_only_replace_postcondition_changes(self):
+        spec = (HERE / "api/vectors-updates.ads").read_text()
+        before, after = spec.split(f"Post => {DELTA};")
+        self.assertTrue(before.rsplit("procedure ", 1)[-1].startswith("Replace "))
+        self.assertEqual(replace_contract(spec, "delta"), spec)
+        changed = replace_contract(spec, "pointwise")
+        self.assertEqual(changed, before + f"Post => {POINTWISE};" + after)
+        for bad in (spec + spec, changed):
+            with self.assertRaises(ValueError):
+                replace_contract(bad, "pointwise")
+
+    def test_fill_changes_only_two_observations(self):
+        body = (HERE / "api/update_clients.adb").read_text()
+        changed = model_invariant(body)
+        self.assertEqual(changed.count("Model ("), 2)
+        self.assertEqual(
+            changed.replace("Model (V) (K)", "Element (V, K)").replace(
+                "Model (V'Loop_Entry) (K)", "Element (V'Loop_Entry, K)"
+            ),
+            body,
+        )
+        with self.assertRaises(ValueError):
+            model_invariant(changed)
+
     def test_alternatives_may_start_proving(self):
         self.assertEqual(classify([], False, 0), "pass")
         for entity, rule in TARGETS.items():
@@ -49,6 +83,9 @@ class PatternTests(unittest.TestCase):
             ("Frames.Fill", PRESERVE),
             ("Clients.Filter", POST),
             ("Vectors.Push", POST),
+            ("Vectors.Updates.Replace", POST),
+            ("Update_Clients.Swap", POST),
+            ("Update_Clients.Fill", PRESERVE),
         ]:
             failure = dict(entity=entity, rule=rule, reason="steps")
             self.assertEqual(classify([failure], False, 1), "unexpected")
