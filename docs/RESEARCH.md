@@ -108,15 +108,19 @@ workload and identify which changes affect code generation, proof or both.
 
 ### 3. Build a collection of executable proof patterns
 
-The [first five patterns](../experiments/proof_patterns/README.md) each
-have two applications. Run `make -C experiments/proof_patterns replay`
-to compare the guided and alternative proofs. The first comparison found
+The [proof guide](PROOF_GUIDE.md) draws on [eleven patterns](../experiments/proof_patterns/README.md)
+with two applications each and six vector API studies. The
+[investigation tracker](../experiments/proof_patterns/PLAN.md#investigation-tracker)
+records which observations need more evidence.
+Run `make -C experiments/proof_patterns replay` to compare the guided
+and alternative proofs. The first comparison found
 that the benefit of splitting a bit operation depended on the operation,
 the GNATprove distribution and the step budget.
 
-For each pattern, keep a small proved example, a controlled alternative
-that leaves a specific obligation open under a stated budget, an explanation
-and a link to a real use. Try the technique on a second problem before
+For each pattern, keep a small proved example, a controlled alternative,
+the outcome at a stated budget, an explanation and a link to a real use.
+Record which obligation remained open or that both versions proved.
+Try the technique on a second problem before
 recommending it generally. If a new release proves the difficult example,
 investigate whether the advice can be retired.
 

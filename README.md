@@ -18,6 +18,10 @@ search in [Fast_Strings](libs/fast_strings/README.md). It describes how to
 compare implementations, measure proof costs and turn findings into executable
 examples. Each project documents its own verification scope and limitations.
 
+Read the [practical guide to SPARK proofs](https://kanigsson.github.io/spark-world/)
+or [browse the Markdown](docs/PROOF_GUIDE.md). The guide connects common
+proof problems to worked examples, controlled comparisons and counterexamples.
+
 Explore the [Fast_Strings results](experiments/proof_frontiers/GUIDANCE.md)
 and [interactive plot](experiments/proof_frontiers/guidance.html) for Count,
 byte and substring Find and Reverse_Find, May_Match, ASCII_Prefix and Is_UTF8.

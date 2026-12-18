@@ -1,5 +1,9 @@
 # Proof patterns
 
+Use the [proof guide](../../docs/PROOF_GUIDE.md) to start from a failing
+check or the [investigation tracker](PLAN.md#investigation-tracker) to
+pick up an open question.
+
 Six studies compare contracts across vector package boundaries.
 
 - [Push](API.md) compares `Append`, `Is_Append` and their conjunction

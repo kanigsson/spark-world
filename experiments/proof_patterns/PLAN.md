@@ -1,5 +1,9 @@
 # Proof patterns plan
 
+The [investigation tracker](#investigation-tracker) lists open questions.
+The [proof guide](../../docs/PROOF_GUIDE.md) collects advice supported by
+the completed studies below.
+
 ## 1. Compare contracts across a package boundary
 
 [Results and replay](API.md) cover seven clients across five installations.
@@ -162,11 +166,131 @@ sort and the induction that strips matching maximum elements.
   with one installation and `make replay-guidance WORKERS=1 REPS=4`.
   Monitor CPU activity throughout. Record open checks separately and
   time the four new pairs in isolation.
-- [ ] Compare adjacent and pairwise sortedness in the uniqueness proof.
-  Prove the implication by induction and test whether the sorting
-  clients need to invoke it explicitly.
 
 Use one change at a time. Prove equal meanings on a stated domain before
 comparing proof costs. For each small pattern choose two uses, identify
 the obligation before running the alternative and keep the checked-in
 version fully proved.
+
+## Investigation tracker
+
+Start with the observer and conditional experiments together. The
+reversal pilot varied the invariant but always kept the same Swap contract.
+The sorting refinement can proceed independently.
+
+| Question | What we have | Next result to obtain |
+| --- | --- | --- |
+| [Does matching the callee's observer help?](#observer-choice) | Repeated Fill and Copy results | Change the callee alone and see whether the preference reverses |
+| [Where should a conditional go?](#conditional-indices) | One exploratory reversal run per cell and installation | Repeat it and isolate the failing verification condition |
+| [Which indices should a helper expose?](#sliding-slices) | Two caller failures with local indices | Test explicit transport of the property |
+| [When is a recursive step needed?](#recursive-counts) | Direct prefix proofs and one paired recurrence control | Identify which equations the induction needs |
+| [What happens to Old in aggregates?](#aggregate-translation) | Two minimized translation failures | Establish the affected forms and test a fix |
+| [What makes a sorted result unique?](#stable-sorting) | Character proof and a record counterexample | Prove separate guarantees for ordinary and stable sorting |
+
+For each completed item, link the result here and update the guide,
+including ties and counterexamples. Keep tool failures separate from
+unproved checks. Follow the [replay protocol](README.md#replay) and record
+the source revision, installations, solver budgets and exact obligations.
+
+### Observer choice
+
+- [x] [Fill](REPLACE.md#where-the-difference-appeared) and
+  [Copy](COPY.md#proof-results-on-2026-12-17) both benefited from indexing
+  the model after a delta update with Z3 alone. Both call the same Replace.
+- [ ] Start with the [Replace commands](REPLACE.md#replay) on FSF 16.2.0,
+  where the difference appeared. Keep the delta version as a baseline.
+  In scratch, give Replace two **pointwise** contracts with identical
+  length guarantees and quantifier bounds. Change only the reads between
+  `Element (V, K)` and `Model (V) (K)`, including old values. Prove the
+  contracts equivalent for valid positions.
+- [ ] Cross those two contracts with the two Fill invariants. Fix the
+  loop, client postcondition and budget. Record initialization, preservation,
+  postcondition and index or precondition checks separately. Repeat on Copy.
+  If one read wins under both contracts, matching alone cannot explain it.
+- [ ] Test the same prediction with [Swap](api/update_clients.ads) and
+  In_Place below. Try a proved equality between the two reads at a valid
+  index as a separate control. Check a second codebase before recommending
+  this as a general rule.
+
+### Conditional indices
+
+- [x] [In_Place pilot](REVERSE.md#what-mattered-inside-the-swap-loop)
+  crossed two observers with two positions for the conditional.
+- [ ] Make the four variants reproducible in scratch. First hold Swap fixed.
+  For each observer compare choosing the index with choosing the value.
+  Prove equivalence under the loop bounds, including validity of each
+  read. Repeat with the other Swap observer for eight combinations.
+- [ ] Run `-u reversals.adb` twice cold per combination and installation,
+  first at the API budget, then with Z3 and cvc5 separately. Retain a
+  full replay too. Report the unrelated Fill failure separately.
+- [ ] For the smallest repeatable difference, save the generated Why3
+  task and solver input for the **same** obligation on both sides.
+  Compare range hypotheses, observer definitions, conditional splitting
+  and quantifier triggers. Test one proposed explanation at a time by
+  replaying a single rewrite with the same solver. Repeat at a larger
+  budget. If the cause remains unclear, publish the source pair and
+  limit the advice to the observed behavior.
+
+### Sliding slices
+
+- [x] With helper-local coordinates the [two helpers](src/sliding.adb)
+  proved but their callers lost an existential and a universal result.
+- [ ] Keep the local contracts. Prove a separate mapping in each
+  direction between `I` and `From + (I - 1)`. Try it first for one
+  arbitrary index, then transport the witness or universal property.
+  Compare against the [caller-indexed proof](README.md#describe-slid-slices-in-the-callers-indices).
+- [ ] Test first and last positions, zero and nonzero gap, and slices
+  ending at `Positive'Last`. Check the finding in
+  [Fast_Strings.May_Match](../../libs/fast_strings/src/fast_strings.adb).
+
+### Recursive counts
+
+- [x] [Unique](PERMUTATIONS.md#results-on-2026-12-17) lost preservation
+  without the paired count equations. The [prefix scans](PREFIX.md)
+  proved directly.
+- [ ] Leave the equality of the last elements in place. Try neither
+  recurrence, either one alone, both separately and both under one
+  quantifier. Compare with a proved step lemma. Record preservation
+  separately from the cost of proving the additional facts.
+- [ ] Reduce the step to two prefixes with equal counts and equal last
+  elements. Check if the same difference survives without sorting.
+  Inspect the recursive equations in the generated task before attributing
+  a failure to missing instantiations.
+
+### Aggregate translation
+
+- [x] Native checks passed and all five installations failed translation
+  with an unbound `temp___old` symbol. The two local reproducers are
+  `2026-12-17-aggregate-old-length.md` and
+  `2026-12-17-iterated-aggregate-old-range.md` in `~/spark-observations/`.
+  The first postcondition is `S = String'[1 .. S'Old'Length => X]`
+  after filling a one-based string with X. The second is
+  `X = String'[for K in X'Old'Range => X (K)]` on a nested null procedure.
+- [ ] In a scratch project vary ordinary and iterated aggregates, old
+  length and old range, and nested and top-level subprograms independently.
+  Compare with an ordinary parameter holding the old model. Use current
+  bounds as a control only where the bounds cannot change.
+- [ ] Locate the missing binding in the generated Why3 code. Retain both
+  minimal cases as regression tests and rerun on a candidate fix. Check
+  native execution, translation and proof separately. Include a changing
+  model length to catch accidental use of the post-state.
+
+### Stable sorting
+
+- [x] [Unique](PERMUTATIONS.md#what-if-different-elements-compare-equal)
+  establishes equality for characters. A two-record example shows where
+  the argument stops for key comparisons.
+- [ ] Independently compare adjacent and pairwise sortedness for characters.
+  Prove the implication by induction and test whether the sorting clients
+  need to invoke it explicitly.
+- [ ] Sort records with a key and distinct payloads. Prove key order and
+  preservation of whole-record multiplicities. Show agreement on keys.
+  Run the two-record counterexample against selection and bubble sort.
+- [ ] For a fixed input, specify stability by preserving each key's
+  subsequence. Prove it for bubble sort and insertion sort, then prove
+  exact agreement and idempotence from a shared uniqueness lemma. Test
+  all-equal keys, separated ties, repeated identical records and empty
+  input. Use input positions as ghost identities when tracking occurrences.
+- [ ] Compare the proof effort with ordering by key and original position.
+  Prove that erasing the positions gives the same stable result. Keep
+  the shared lemma cost separate from each additional algorithm and client.

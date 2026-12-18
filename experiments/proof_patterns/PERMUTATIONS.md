@@ -27,6 +27,36 @@ The [alternative](alternatives.py) deletes only the two calls and
 the ghost snapshot in `Idempotent`. It still proves the lemma and
 the two sorting algorithms. The public contracts do not change.
 
+## What if different elements compare equal?
+
+For `Character`, if neither `X < Y` nor `Y < X` holds, then `X = Y`.
+That is the step from excluding the two strict inequalities to asserting
+`A (I) = B (I)` in [Unique](src/permutations.adb). The proof uses it to
+remove the same character from both prefixes.
+
+Suppose we sort records by key alone. Let `A = (2, 'a')` and
+`B = (2, 'b')`. On input `[A, B]`, consider applying the same algorithms
+with comparisons on the key.
+
+| Algorithm | What happens on the tie | Result |
+| --- | --- | --- |
+| Selection | Maximum keeps the first maximum, then Selection swaps it with the last record | `[B, A]` |
+| Bubble | The adjacent pair is already in order, so Bubble skips the swap | `[A, B]` |
+
+Both results are sorted permutations, even counting **whole records**.
+Only the second is stable. This is a worked example for a proposed
+record version. The current programs sort characters.
+
+For an ordinary sort, prove order by key and preservation of all records.
+The two results must agree on the sequence of keys. Counting keys alone
+would let `[A, A]` pass even though it loses `B`.
+
+For a stable sort, also preserve the input subsequence of records for
+each key, in order. Given the same input, the next output key determines
+which subsequence to read and the number of earlier occurrences determines
+which record to take. This suggests a [second uniqueness proof](PLAN.md#stable-sorting)
+that would recover exact agreement and idempotence for stable algorithms.
+
 ## Strip matching maxima from the right
 
 At index `I`, the prefixes through `I` have equal counts and the

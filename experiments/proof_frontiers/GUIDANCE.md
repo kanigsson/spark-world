@@ -1,6 +1,6 @@
 # Fast_Strings performance and proof effort
 
-[Open the interactive plot](guidance.html) locally. Choose an operation,
+[Open the interactive plot](guidance.html) and choose an operation,
 workload and release. The table below the plot applies the same proof
 budget to every release. Try Count on 1 MiB, then 16 bytes. Check the
 5,000-step box to see when the choice changes across releases.
