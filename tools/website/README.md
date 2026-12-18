@@ -1,9 +1,11 @@
 # Publishing the SPARK Proof Guide
 
-Edit the [guide](../../docs/PROOF_GUIDE.md), the
-[sorting chapter](../../docs/PROOF_SORTING.md) or the original experiment
-reports. The site needs Python 3.13 and Git. It publishes the recorded
-results without running the proof tools.
+The [handbook plan](../../docs/PROOF_PLAN.md) lists the chapters and
+editorial conventions. Edit the [contents](../../docs/PROOF_GUIDE.md),
+[Chapter 1](../../docs/PROOF_SPECIFICATIONS.md), the
+[worked example](../../docs/PROOF_SORTING.md), [notes](../../docs/PROOF_NOTES.md)
+or the original experiment reports. The site needs Python 3.13 and Git.
+It publishes the recorded results without running the proof tools.
 
 ## Local preview
 
@@ -36,3 +38,12 @@ For initial setup, select **GitHub Actions** as the publishing source
 under **Settings → Pages → Build and deployment**. To publish again,
 open **Actions → Publish proof guide → Run workflow**, select **main**
 and run the workflow. The deploy job links to the published site.
+
+## Typefaces
+
+The site serves Latin WOFF2 files from `fonts/` alongside the SIL Open
+Font License for each family. The files come from the Fontsource packages
+`@fontsource-variable/source-serif-4` 5.3.2 (normal and italic),
+`@fontsource-variable/ibm-plex-sans` 5.3.1 (normal) and
+`@fontsource/ibm-plex-mono` 5.3.2 (regular). The Source Serif license
+comes from the [Google Fonts distribution](https://github.com/google/fonts/blob/main/ofl/sourceserif4/OFL.txt).

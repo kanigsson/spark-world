@@ -15,6 +15,8 @@ PATTERNS = ROOT / "experiments/proof_patterns"
 FRONTIERS = ROOT / "experiments/proof_frontiers"
 PAGES = {
     ROOT / "docs/PROOF_GUIDE.md": Path("index.md"),
+    ROOT / "docs/PROOF_SPECIFICATIONS.md": Path("specifications.md"),
+    ROOT / "docs/PROOF_NOTES.md": Path("notes.md"),
     ROOT / "docs/PROOF_SORTING.md": Path("sorting.md"),
     PATTERNS / "README.md": Path("evidence/index.md"),
     **{
@@ -72,6 +74,7 @@ def main():
     for source, destination in PAGES.items():
         stage(source, destination, revision)
     shutil.copyfile(HERE / "guide.css", DOCS / "guide.css")
+    shutil.copytree(HERE / "fonts", DOCS / "fonts")
     subprocess.run([sys.executable, "-m", "mkdocs", "build"], cwd=HERE, check=True)
 
 

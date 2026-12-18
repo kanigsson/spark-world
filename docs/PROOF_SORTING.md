@@ -85,10 +85,11 @@ The same argument proves **idempotence**. If the input is already
 ordered, the input itself is a valid sorted permutation. Save a ghost
 copy, call Selection and apply Unique to the old and new strings.
 
-In the [controlled comparison](../experiments/proof_patterns/PERMUTATIONS.md#results-on-2026-12-17)
-both sorts and the lemma still proved after we removed the calls to
-Unique and the ghost copy. Both clients then reached the Z3 step limit
-on all five installations. Calling the lemma closed both equalities.
+> **Experimental evidence**
+> In the [controlled comparison](../experiments/proof_patterns/PERMUTATIONS.md#results-on-2026-12-17)
+> both sorts and the lemma still proved after we removed the calls to
+> Unique and the ghost copy. Both clients then reached the Z3 step limit
+> on all five installations. Calling the lemma closed both equalities.
 
 ## Check what a tie means
 

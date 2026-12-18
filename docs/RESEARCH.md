@@ -110,6 +110,7 @@ workload and identify which changes affect code generation, proof or both.
 
 The [proof guide](PROOF_GUIDE.md) draws on [eleven patterns](../experiments/proof_patterns/README.md)
 with two applications each and six vector API studies. The
+[handbook outline](PROOF_PLAN.md) maps the studies to chapters. The
 [investigation tracker](../experiments/proof_patterns/PLAN.md#investigation-tracker)
 records which observations need more evidence.
 Run `make -C experiments/proof_patterns replay` to compare the guided

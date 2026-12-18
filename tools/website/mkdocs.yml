@@ -33,8 +33,10 @@ theme:
 
 nav:
   - Guide:
-      - Practical advice: index.md
+      - Contents: index.md
+      - 1. Specifying functional correctness: specifications.md
       - Why two sorts agree: sorting.md
+      - Proof notes: notes.md
   - Experimental evidence:
       - Proof patterns: evidence/index.md
       - Sorting and uniqueness: evidence/permutations.md
