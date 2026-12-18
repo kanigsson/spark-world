@@ -1,0 +1,6 @@
+{% extends "base.html" %}
+
+{% block content %}
+  <div class="section-label">{{ "Practical guide" if page and page.file.src_uri in ["index.md", "sorting.md"] else "Experimental evidence" }}</div>
+  {{ super() }}
+{% endblock %}

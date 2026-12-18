@@ -1,0 +1,58 @@
+name: Publish proof guide
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'docs/PROOF_*.md'
+      - 'experiments/proof_patterns/*.md'
+      - 'experiments/proof_frontiers/GUIDANCE.md'
+      - 'experiments/proof_frontiers/guidance.html'
+      - 'tools/website/**'
+      - '.github/workflows/pages.yml'
+  pull_request:
+    paths:
+      - 'docs/PROOF_*.md'
+      - 'experiments/proof_patterns/*.md'
+      - 'experiments/proof_frontiers/GUIDANCE.md'
+      - 'experiments/proof_frontiers/guidance.html'
+      - 'tools/website/**'
+      - '.github/workflows/pages.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.13'
+          cache: pip
+          cache-dependency-path: tools/website/requirements.txt
+      - run: python -m pip install -r tools/website/requirements.txt
+      - run: python tools/website/build.py
+      - uses: actions/upload-pages-artifact@v4
+        if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+        with:
+          path: tools/website/.build/site
+
+  deploy:
+    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    concurrency:
+      group: github-pages
+      cancel-in-progress: false
+    steps:
+      - uses: actions/deploy-pages@v4
+        id: deployment

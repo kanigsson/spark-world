@@ -1,0 +1,61 @@
+site_name: SPARK Proof Guide
+site_description: Practical guidance on SPARK contracts, loop invariants and lemmas, with worked examples and controlled experiments.
+site_url: https://kanigsson.github.io/spark-world/
+repo_name: kanigsson/spark-world
+repo_url: https://github.com/kanigsson/spark-world
+edit_uri: ""
+docs_dir: .build/docs
+site_dir: .build/site
+strict: true
+validation:
+  links:
+    anchors: warn
+    unrecognized_links: warn
+  nav:
+    omitted_files: warn
+
+theme:
+  name: material
+  custom_dir: theme
+  font: false
+  palette:
+    primary: custom
+    accent: custom
+  icon:
+    logo: material/book-open-page-variant-outline
+  features:
+    - navigation.tabs
+    - navigation.footer
+    - navigation.top
+    - toc.follow
+    - search.highlight
+    - content.code.copy
+
+nav:
+  - Guide:
+      - Practical advice: index.md
+      - Why two sorts agree: sorting.md
+  - Experimental evidence:
+      - Proof patterns: evidence/index.md
+      - Sorting and uniqueness: evidence/permutations.md
+      - Recursive prefixes: evidence/prefix.md
+      - Vector contracts:
+          - Append: evidence/api.md
+          - Replace: evidence/replace.md
+          - Range copy: evidence/copy.md
+          - Reversal: evidence/reverse.md
+          - Sorted vectors: evidence/sorted.md
+          - Bounded append: evidence/capacity.md
+      - Fast_Strings measurements: evidence/guidance.md
+
+markdown_extensions:
+  - tables
+  - toc:
+      permalink: true
+  - pymdownx.highlight
+  - pymdownx.superfences
+  - pymdownx.inlinehilite
+  - sane_lists
+
+extra_css:
+  - guide.css
