@@ -1,0 +1,103 @@
+# spark_auth
+
+One Linux service per HTTPS site. Caddy keeps the application private until
+the service validates a browser session. Each site owns its own username and
+password list. The same username on two sites has no shared privileges.
+
+**Start with [the deployment runbook](DEPLOY.md)** for a separate server.
+It includes prerequisites, credential management, Caddy, systemd, isolation
+checks, upgrade, emergency shutdown and rollback. The example is for a
+low-impact personal site. It needs an independent review and acceptance on
+your machine before public use.
+
+## Application contract
+
+Use a dedicated hostname and a private Unix socket. Provide a link to
+`/_auth/logout` for the confirmation page. Login returns to `/`. There is
+no redirect target parameter. A relative link back to `/_auth/login` lets
+a client recover from an expired session. An API call gets 401, so prompt
+for a new login and let the user decide whether to retry a write.
+
+* Every account has access to the whole app. A multi-user backend must
+  require exactly one `X-App-User` and enforce data ownership itself.
+  Never default to administrator or reuse an identifier that owns data.
+* The app receives no Cookie, Authorization, Remote-* or client X-* headers.
+  Caddy supplies its own proxy metadata and the verified username. HTTP
+  Set-Cookie and permissive cross-origin response headers are removed.
+  Apps requiring their own cookies, custom X-* headers or API tokens need
+  a different, reviewed integration.
+* GET and HEAD must be safe. Disable method override in the framework,
+  including query and form overrides. Writes require an exact HTTPS Origin.
+  Browser Fetch Metadata is required. No public exceptions, CORS clients,
+  webhooks, service workers, upgrades or long-lived streams in this profile.
+* A gate cannot secure code executing **inside** an authenticated origin.
+  An app can act as its user, draw a fake login form or leak its own data.
+  Each site needs distinct, generated credentials. Check for stored XSS,
+  existing service workers and cached private data before migration. Use
+  separate trusted login infrastructure with phishing-resistant MFA for
+  sensitive data, administration or home control. This service has no MFA.
+
+See [the protocol](PROTOCOL.md) for the socket and status contract.
+
+## Build and verify from the spark-world checkout
+
+Use Linux, the repository's matching Ada 2022 GNAT, GPRbuild, GNATprove and
+GNATformat tools, GNU make, binutils, GCC, libmicrohttpd 1.x and libsodium with
+development headers. The local build used GNAT FSF 16, libmicrohttpd 1.0.0,
+libsodium 1.0.18 and Caddy 2.11.9 on Ubuntu 24.04 x86-64. Use patched
+packages and repeat the checks on changes. The HTTP adapter requires
+MHD_OPTION_SOCK_ADDR_LEN. The tests need Python 3.10+, curl, OpenSSL, Caddy and
+for browser coverage Python Playwright with Chromium. Install Chromium's
+system dependencies following the Playwright instructions for your OS.
+
+```sh
+cd apps/spark_auth
+python3 -m venv /tmp/spark-auth-venv
+. /tmp/spark-auth-venv/bin/activate
+python3 -m pip install playwright
+python3 -m playwright install chromium
+make build test flow prove format-check
+make browser-test bench
+make bundle
+```
+
+Run these as a regular user. Set CHROMIUM to a specific executable if
+needed. The tests create disposable accounts, loopback TLS sites on an
+ephemeral port and private Unix sockets. No DNS or host configuration
+changes are needed. The clock test links a separate binary with a test
+clock. Only the real daemon and account utility go into the archive.
+The bundle target repeats the checks and produces `bin/spark-auth.tar.gz`
+and its SHA-256 file. Build on the target architecture and a compatible
+Linux userspace. The bundle does not include shared libraries or Caddy.
+
+## Assurance and review
+
+| Code | Property checked with GNATprove |
+| --- | --- |
+| Auth_Inputs | Identifier lookup, delimiter bounds and cookie parsing against a recursive model, including duplicate rejection |
+| Auth_Forms | Bounded form grammar and exact field decoding against a reference computation |
+| Auth_Decisions | Allow iff the supplied browser context and credential select a live, enabled session. Exact owner and 204 mapping. Denial leaves state unchanged |
+| Auth_Sessions | Uniqueness, expiry, four dedicated slots per account, insertion, refresh and revocation with frame conditions |
+| Auth_Login | Form consumption, password attempt admission, matching single-use completion, rotation and rejection of stale results |
+| Auth_Limits | Exact quota updates or no change on denial, without counter overflow |
+
+The proof project includes all of `core/`. Equality of two fixed-length
+digests is the one trusted body there, implemented by sodium_memcmp. The
+proof assumes the supplied digest represents the parsed credential, fresh
+random tokens, correct crypto results, a faithful clock, a valid immutable
+account table and serialized access. The ghost models share primitives
+with the implementation. Review the specifications against the intended
+policy as well as checking the proof result.
+
+The Ada shell in `src/` reads configuration, serializes state transitions
+in a protected object, performs password work outside the lock, and
+renders replies. The C adapter handles HTTP via libmicrohttpd, library
+calls and the OS. The CLI, Caddy, service manager, browser, compiler and
+app are outside the proof. No whole-process availability, constant-time
+execution or immunity to phishing is claimed. The controller and runtime
+can transiently hold plaintext in memory. Protect process access and
+backups, and keep crash dumps and debug logging off.
+
+For review, trace the field order in `src/auth_os.ads` and `src/http.c`,
+the mapping from `Dispatch` to `Gate`, and every Caddy route that can reach
+the app. Re-run the TLS and browser fixtures after changing any of these.

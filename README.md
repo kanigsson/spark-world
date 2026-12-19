@@ -35,6 +35,7 @@ Use `make -C tools/research time OPTIONS="--only forms"` to measure
 
 ## Tools
 
+- [spark_auth](apps/spark_auth/README.md) protects one HTTPS site per instance with Caddy and a proved SPARK session and login policy.
 - [spark-bmc](apps/spark_bmc/README.md) checks Boolean circuits for shortest counterexamples and replays crash-consistency failures.
 - [spark-smt](apps/smt_cli/README.md) checks SMT-LIB scripts over integer differences or uninterpreted functions and prints models.
 - [spark-sat](apps/sat_cli/README.md) solves DIMACS CNF formulas and prints a model or UNSAT.

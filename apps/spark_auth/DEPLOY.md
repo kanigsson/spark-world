@@ -1,0 +1,323 @@
+# Deployment runbook for a public home server
+
+This example protects `notes.example.net` with instance ID `notes`. Replace
+both throughout. Use one short, distinct ID per hostname, beginning with
+a lowercase letter and using at most 20 lowercase letters, digits or
+hyphens. Repeat the site-specific steps for each app. Caddy must terminate
+TLS directly on this machine. There is no upstream CDN or trusted proxy in
+this profile.
+
+**Keep the old protection or a static 503 in place until the new site
+passes acceptance.** Start with a disposable low-impact app. Keep a working
+SSH session independent of web login and a second way to reach the machine.
+The checks below can require downtime for other sites sharing Caddy.
+
+## 1. Decide if the app is suitable
+
+Read the [application contract and trust boundary](README.md). All routes
+are private. Public internet reachability is via Caddy only. Do not deploy
+this profile if the app requires a public exception, OAuth callback,
+WebSocket, its own cookies, worker scripts or cross-origin API. Review
+the app for unsafe GET handlers, method override support, persistent
+scripts and untrusted HTML. An existing service worker can intercept even
+a login navigation. Start on a clean origin or remove registrations and
+site data on each client first.
+
+Make a protected backup of the current Caddyfile, imports, service units,
+app configuration and credentials. Record the release checksum and current
+user grants. Plan downtime and test restoration. Have a second reviewer
+check the routes, service permissions, proof assumptions and actual app
+before public use. The test fixture does not review the app for you.
+
+## 2. Transfer and test a release
+
+Build with `make bundle` as described in [README.md](README.md). Transfer
+the archive and digest over authenticated SSH. Verify the digest against
+the build machine independently. A digest alongside an archive alone
+does not authenticate it. Never copy a working configuration, test clock,
+runtime directory, development checkout or toolchain into a public web root.
+
+The example uses an updated Ubuntu 24.04 system with systemd 255, Python 3,
+OpenSSL, curl and a maintained Caddy 2 build. Install Caddy from a trusted
+source using its [service instructions](https://caddyserver.com/docs/install).
+The tested Caddy release is listed in README.md. Check your installed build
+with the actual fixtures. Earlier packaged versions may have different
+directives and proxy behavior. The build host additionally needs
+`libmicrohttpd-dev` and `libsodium-dev`.
+
+```sh
+sudo apt-get update
+sudo apt-get install libmicrohttpd12t64 libsodium23 python3 openssl curl file
+sha256sum -c spark-auth.tar.gz.sha256
+tar -xzf spark-auth.tar.gz
+cd spark-auth
+uname -m
+file bin/spark_auth
+ldd bin/spark_auth
+caddy version
+caddy validate --config deploy/Caddyfile
+python3 tests/proxy.py
+python3 tests/service.py
+python3 tests/load.py
+```
+
+Run the checks as an ordinary user, with Python assertions enabled. The
+tests use loopback, temporary directories and throwaway secrets. Ensure
+the machine architecture and ABI match and no dependency is missing.
+Rebuild from source if needed. Record login latency, verification latency
+and peak RSS on this host. Check memory and CPU headroom with all instances
+hashing simultaneously. The example caps each service at 192 MiB. One
+Argon2id operation uses 64 MiB plus overhead. The operating system, Caddy
+and applications need their own headroom.
+
+## 3. Install the program and isolate processes
+
+Use a root-controlled install directory. These commands are for a new
+installation. For upgrades see section 8. Inspect scripts and units
+before installing. Keep the original service unit template name.
+
+```sh
+sudo install -d -m 0755 /usr/local/lib/spark-auth
+sudo install -m 0755 bin/spark_auth bin/spark-authctl /usr/local/lib/spark-auth/
+sudo install -d -m 0700 /etc/spark-auth
+sudo install -m 0644 deploy/spark-auth@.service /etc/systemd/system/
+sudo systemd-analyze verify /etc/systemd/system/spark-auth@.service
+sudo systemctl daemon-reload
+
+sudo useradd --system --user-group --no-create-home --shell /usr/sbin/nologin spark-auth-notes
+sudo usermod --append --groups spark-auth-notes caddy
+```
+
+Use a dedicated backend identity as well. In this example its Linux user
+and group are both `notes`. Do **not** add it to any auth, Caddy, container
+administration or other app group. Configure the backend to create only
+`/run/notes/app.sock` in a private directory. For a systemd-managed app,
+the following are relevant service settings. Keep the application's own
+start command and explicitly set its bind address to that socket.
+
+```ini
+[Service]
+User=notes
+Group=notes
+RuntimeDirectory=notes
+RuntimeDirectoryMode=0750
+UMask=0007
+NoNewPrivileges=yes
+```
+
+```sh
+sudo usermod --append --groups notes caddy
+```
+
+Only Caddy needs membership in both groups. Confirm the backend socket
+is writable by group notes and inaccessible to other users. Ensure that
+neither app can change Caddy's config, executable, service units or TLS
+storage. Review writable paths, container port mappings, forwarded ports,
+old reverse proxy routes and all IPv4 and IPv6 listeners. The host and
+router should expose only the intended public services, normally TCP 80
+and 443 for Caddy, optionally UDP 443 for HTTP/3, plus independently
+secured administration. A loopback backend alone still permits other
+local apps to bypass the gate.
+
+## 4. Provision credentials
+
+```sh
+ctl=/usr/local/lib/spark-auth/spark-authctl
+sudo "$ctl" notes init notes.example.net
+sudo "$ctl" notes add-user alice
+sudo "$ctl" notes list
+sudo systemctl enable --now spark-auth@notes
+sudo systemctl status spark-auth@notes
+sudo journalctl -u spark-auth@notes -n 20
+sudo stat /run/spark-auth-notes/{ui,verify}.sock /run/notes/app.sock
+```
+
+Run interactively from a trusted terminal. Use a password manager and
+a unique, random password per app. The CLI accepts 16 to 256 UTF-8 bytes,
+without NUL, newline or carriage return. Never put passwords in command
+arguments, shell history or logs. For unattended provisioning supply a
+protected file on standard input. A single trailing newline is removed.
+
+The CLI locks the private directory, validates a temporary file with the
+daemon, atomically replaces the account file and requests a restart after
+each account change. The first add starts the service. Verify the result
+each time. The file is `/etc/spark-auth/notes.conf`, mode 0600, owned by
+root. The header binds the instance ID to a lowercase HTTPS host without
+a scheme, path or trailing slash. Include a port only for nonstandard
+HTTPS. Other rows contain unique usernames and encoded Argon2id hashes.
+Use the CLI. The daemon rejects mismatched instances, duplicate accounts,
+more than 16 users and hash profiles other than its fixed profile.
+[Systemd credentials](https://man7.org/linux/man-pages/man5/systemd.exec.5.html)
+give only the relevant instance a snapshot of that file.
+
+The runtime directory should be owned by spark-auth-notes, mode 0750.
+The sockets must be group writable, with no access for others. Verify
+these tests and repeat the negative checks for each other app identity.
+
+```sh
+sudo -u caddy test -w /run/spark-auth-notes/verify.sock
+sudo -u caddy test -w /run/spark-auth-notes/ui.sock
+sudo -u caddy test -w /run/notes/app.sock
+sudo -u notes test ! -x /run/spark-auth-notes
+sudo -u notes test ! -r /etc/spark-auth/notes.conf
+sudo -u caddy test ! -r /etc/spark-auth/notes.conf
+sudo ss -lntup
+sudo ss -lxnp
+```
+
+## 5. Put Caddy in front
+
+Install the snippets and adapt the example site. **Do not overwrite a
+shared Caddyfile.** On an existing server merge the global settings into
+its single options block. Inspect the impact on other sites first. The
+sample limits headers to 24 KB and limits read and write times globally.
+Keep strict host checking and redact request data in the default error
+logger. Access logging is off in this example. If you enable it, apply
+equivalent filtering and test actual logs including on failure.
+
+```sh
+sudo install -m 0644 deploy/protected.caddy deploy/global.caddy /etc/caddy/
+```
+
+The following is the full shape for a fresh `/etc/caddy/Caddyfile`. Import
+the global file only if there is no separate global options block. Use
+one protected import per exact hostname. The arguments are the literal
+app ID, its auth directory, and the backend socket. Use absolute paths.
+
+```caddyfile
+import global.caddy
+import protected.caddy
+
+notes.example.net {
+    import spark_protected notes /run/spark-auth-notes /run/notes/app.sock
+}
+```
+
+Keep the order inside the snippet. There must be no earlier static handler,
+file server, catch-all, alias, alternate domain or error handler that can
+reach private content. The UI and verifier use separate sockets. The
+expanded proxy permits only an explicit 204 decision with a valid user.
+Do not replace it with a bare forward_auth shortcut. Preserve the
+same-origin referrer policy. A no-referrer policy can produce a null
+Origin on login POST, which is deliberately denied.
+
+The sample disables the [Caddy administration API](https://caddyserver.com/docs/api).
+Do not leave a loopback admin listener accessible to the apps. With
+admin off use a restart, including after group changes. A normal Caddy
+reload relies on the admin API. Arrange public DNS and automatic HTTPS
+for each hostname, checking both A and AAAA records. Avoid placing a
+second caching proxy in front.
+
+```sh
+sudo -u caddy caddy validate --config /etc/caddy/Caddyfile
+sudo systemctl restart caddy
+sudo systemctl status caddy
+sudo journalctl -u caddy -n 30
+```
+
+Validate with the actual systemd environment if your configuration uses
+environment variables. Check that the running Caddy service uses the
+file you validated. See [automatic HTTPS](https://caddyserver.com/docs/automatic-https)
+for certificate issuance and renewal requirements.
+
+## 6. Accept one site before expanding
+
+1. From a machine outside the home network, run `deploy/check-edge notes.example.net`.
+   The probe uses normal certificate validation and checks a forged username,
+   a browser redirect and the reserved route. Optionally pass the intended
+   IP as the second argument to check a specific listener. Test both address
+   families when present. Inspect the backend log for zero calls during
+   these checks. Confirm that old ports and DNS aliases expose no content.
+2. In a clean browser visit a deep link, sign in, check the correct identity,
+   submit a write, then sign out at `/_auth/logout`. Check back navigation
+   and reload. Confirm the application never receives a password or auth
+   cookie. Check the response has no-store and no cross-origin access.
+   Do not log private headers to diagnose failures.
+3. On a disposable site stop `spark-auth@notes` while signed in. The edge
+   must return a 5xx with **no** additional backend calls. Restart it. The
+   old session must no longer work. Check account removal and repeat after
+   a reboot. Test two different credentials on sibling sites and make sure
+   a cross-site write is denied. Test data separation in the app itself.
+4. Inspect Caddy, application and auth logs under both success and failure.
+   Use only synthetic secrets for this check. Check disk rotation, peak
+   RSS, worker saturation and CPU while signed-in requests continue. Review
+   the cold-start and rollback procedure. Stop here if any check fails.
+5. Run one low-impact site first. Monitor certificate renewal, 5xx,
+   rejections, throttling, service restarts and memory pressure. Add sites
+   one at a time. Keep the application and OS updated along with Caddy,
+   libsodium and libmicrohttpd. Re-test after each relevant update.
+
+## 7. Accounts and troubleshooting
+
+```sh
+ctl=/usr/local/lib/spark-auth/spark-authctl
+sudo "$ctl" notes add-user bob
+sudo "$ctl" notes change-password alice
+sudo "$ctl" notes disable-user bob
+sudo systemctl status spark-auth@notes
+sudo systemctl show spark-auth@notes -p MemoryCurrent -p MemoryPeak -p NRestarts
+sudo journalctl -u spark-auth@notes --since today
+```
+
+Disable removes the row. All edits revoke the entire app's sessions by
+restart. They do not change other sites. If a restart fails, assume the
+previous process might still be serving until you have checked. Close
+the route and stop the unit immediately. Only use `--offline DIR` on an
+isolated private copy. It does not activate changes.
+
+| Symptom | Checks |
+| --- | --- |
+| No login redirect | Use a modern HTTPS browser. Only top-level GET navigations redirect. A plain curl request can get 403. |
+| 400 or 403 | Inspect the canonical hostname, ID, Origin, Fetch Metadata, duplicate cookies, form age and referrer policy. Reload the form if another tab replaced the form cookie. Do not relax origin checks. |
+| 401 | Check account membership, password and session lifetime. Expired writes must be retried deliberately after login. |
+| 429 | One in-flight hash per app. Fixed 60-second windows admit 6 checks per account, 12 per peer bucket, 30 per app. Unknown names share a bucket. Keyed peer hashing into 256 buckets can cause shared throttling. Wait for the window, check session capacity and inspect the service. |
+| 502 or 503 | Check both services, socket ownership, Caddy's effective groups, service logs and resource limits. Never temporarily proxy around the gate. |
+
+There are four session slots per user. At capacity sign out on another
+device, wait for expiry, or restart the instance. Session inactivity expires
+at 30 minutes and absolute lifetime at 8 hours, including suspended time.
+Any permitted request, including background polling, refreshes idle time.
+A request already admitted can still complete after logout. Each form is
+single-use and expires at five minutes. Only the newest 256 forms are
+retained. An attacker can consume login capacity or displace pending forms.
+Rate limiting cannot ensure availability or stop a saturated network.
+The eight-second completion deadline rejects late results. It cannot
+interrupt a stuck native hash. Restart on sustained worker failure.
+
+The service records readiness, coarse HTTP error codes and cookie-changing
+redirects in the unit journal. Count events per unit and time range. It
+does not record usernames or raw requests. The CLI has no email recovery,
+password reset links or online administration.
+
+## 8. Shutdown, backup and upgrade
+
+**Emergency closure.** Stop the auth instance and verify the backend no
+longer sees traffic. If routing itself is suspect, stop the backend first.
+For a stable maintenance response replace the entire affected site block
+with the following, retaining global protection for other sites.
+
+```caddyfile
+notes.example.net {
+    respond 503
+}
+```
+
+Validate the live file and restart Caddy. Verify the public response.
+Never remove just the auth handler. Investigate suspected compromise from
+a trusted host. Revoke sessions by restarting the instance, replace affected
+passwords, check the app and browser for persistent code, and review access
+to neighboring services before reopening.
+
+Keep encrypted, access-controlled backups of the account files, Caddy
+configuration and unit files, plus the last known-good bundle. Do not
+back up runtime sockets or sessions. An old account file can re-enable
+removed users and old passwords. Compare grants with the current record
+and reconcile before restoring. Check each file with
+`sudo /usr/local/lib/spark-auth/spark_auth notes /etc/spark-auth/notes.conf --check`.
+
+For upgrades stage and test the new bundle first. Close all affected
+sites, stop their auth units, replace the executable and controller as
+a pair, review changes to snippets and units, run daemon-reload and
+validate all configs. Start the units, restore the protected routes,
+restart Caddy and repeat acceptance. On failure restore the last
+compatible protected release with current grants, or remain closed.
