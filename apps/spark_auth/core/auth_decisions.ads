@@ -5,6 +5,13 @@ package Auth_Decisions
   with SPARK_Mode
 is
    type Status is (Forbidden, Unauthenticated, Redirect, Allow);
+   function Code (Result : Status) return Positive
+   is (case Result is
+         when Allow           => 204,
+         when Forbidden       => 403,
+         when Unauthenticated => 401,
+         when Redirect        => 303)
+   with Post => (Code'Result = 204) = (Result = Allow);
    type Decision is record
       Result : Status;
       User   : Account;

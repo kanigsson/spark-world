@@ -61,15 +61,15 @@ class Edge:
             self.apps[site] = listen(stack, self.dir / site / "app.sock")
         subprocess.run(["openssl", "req", "-x509", "-newkey", "rsa:2048", "-nodes",
                         "-keyout", "key", "-out", "cert", "-days", "1",
-                        "-subj", "/CN=notes.test", "-addext",
-                        "subjectAltName=DNS:notes.test,DNS:photos.test"],
+                        "-subj", "/CN=notes.home.test", "-addext",
+                        "subjectAltName=DNS:notes.home.test,DNS:photos.home.test"],
                        cwd=self.dir, check=True, stderr=subprocess.DEVNULL)
         self.ctx = ssl.create_default_context(cafile=str(self.dir / "cert"))
         self.log = self.dir / "caddy.log"
         self.start()
 
     def host(self, site):
-        return f"{site}.test:{self.port}"
+        return f"{site}.home.test:{self.port}"
 
     def start(self, closed=False):
         config = (ROOT / "deploy/global.caddy").read_text().replace(
@@ -98,11 +98,12 @@ class Edge:
         raise RuntimeError(self.log.read_text())
 
     def request(self, site, method="GET", path="/", body=None, headers=None):
-        conn = http.client.HTTPSConnection(site + ".test", self.port,
+        conn = http.client.HTTPSConnection(site + ".home.test", self.port,
                                            timeout=10, context=self.ctx)
         conn.sock = self.ctx.wrap_socket(socket.create_connection(
-            ("127.0.0.1", self.port), timeout=10), server_hostname=site + ".test")
+            ("127.0.0.1", self.port), timeout=10), server_hostname=site + ".home.test")
         try:
+            conn.sock.setsockopt(socket.IPPROTO_TCP, socket.TCP_NODELAY, 1)
             conn.request(method, path, body, headers or {})
             res = conn.getresponse()
             return res.status, res.headers, res.read()

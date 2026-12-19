@@ -1,0 +1,359 @@
+with Ada.Strings.Fixed;
+with Ada.Text_IO;
+with Ada.Streams.Stream_IO;
+with Auth_OS;
+with Auth_Inputs;    use Auth_Inputs;
+with Auth_Decisions; use Auth_Decisions;
+with Auth_Forms;
+with Auth_Limits;
+with Auth_Login;     use Auth_Login;
+with Auth_Sessions;  use Auth_Sessions;
+
+package body Auth_Service is
+   use Interfaces.C;
+   use Interfaces.C.Strings;
+   function Trim (S : String) return String
+   is (Ada.Strings.Fixed.Trim (S, Ada.Strings.Right));
+   App_Name  : Name := (others => ' ');
+   Host_Name : String (1 .. 255) := (others => ' ');
+   Users     : Directory := (others => (others => ' '));
+   Count     : Account := 0;
+   Passwords : array (User_Id) of String (1 .. 97);
+
+   procedure Load (App, Path : String) is
+      use Ada.Streams;
+      package IO renames Ada.Streams.Stream_IO;
+      File               : IO.File_Type;
+      Bytes              : Stream_Element_Array (1 .. 4097);
+      Last               : Stream_Element_Offset;
+      S                  : String (1 .. 4097);
+      First, Stop, Space : Positive;
+      Id                 : Name;
+   begin
+      if not Valid_Id (App) then
+         raise Constraint_Error;
+      end if;
+      App_Name (1 .. App'Length) := App;
+      IO.Open (File, IO.In_File, Path);
+      IO.Read (File, Bytes, Last);
+      IO.Close (File);
+      if Last not in 1 .. 4096 or else Bytes (Last) /= 10 then
+         raise Constraint_Error;
+      end if;
+      for I in 1 .. Last loop
+         S (Integer (I)) := Character'Val (Bytes (I));
+      end loop;
+      First := 1;
+      while First <= Integer (Last) loop
+         Stop := Boundary (S (First .. Integer (Last)), ASCII.LF);
+         if Stop = First then
+            raise Constraint_Error;
+         end if;
+         Space := Boundary (S (First .. Stop - 1), ' ');
+         if Space = Stop or else not Valid_Id (S (First .. Space - 1)) then
+            raise Constraint_Error;
+         end if;
+         Id := (others => ' ');
+         Id (1 .. Space - First) := S (First .. Space - 1);
+         declare
+            Field : constant String := S (Space + 1 .. Stop - 1);
+         begin
+            if First = 1 then
+               if Id /= App_Name
+                 or else Field'Length not in 1 .. 255
+                 or else (for some C of Field =>
+                            C not in 'a' .. 'z' | '0' .. '9' | '-' | '.' | ':')
+               then
+                  raise Constraint_Error;
+               end if;
+               Host_Name (1 .. Field'Length) := Field;
+            else
+               if Resolve (Users, Count, Id) /= 0
+                 or else Field'Length /= 97
+                 or else Auth_OS.Valid_Hash (To_C (Field)) /= 1
+               then
+                  raise Constraint_Error;
+               end if;
+               Count := Count + 1;
+               Users (Count) := Id;
+               Passwords (Count) := Field;
+            end if;
+         end;
+         First := Stop + 1;
+      end loop;
+   end Load;
+
+   --  Short serialized transitions. No I/O or password hashing under the lock.
+   protected Gate is
+      procedure Check
+        (B : Browser; State : Presence; Key : Digest; D : out Decision);
+      procedure Show (Action : Purpose; Key : Digest);
+      procedure Submit
+        (Action         : Purpose;
+         Form, Previous : Digest;
+         Replace        : Boolean;
+         User           : Account;
+         Peer           : Auth_Limits.Source;
+         Job            : out Attempt;
+         Status         : out Natural);
+      procedure Complete
+        (Job              : Attempt;
+         Success, Replace : Boolean;
+         Previous, Fresh  : Digest;
+         Result           : out Outcome);
+   private
+      Sessions     : Store;
+      Pending      : Forms;
+      Limits       : Auth_Limits.Counters;
+      Worker_State : Worker;
+   end Gate;
+
+   protected body Gate is
+      procedure Check
+        (B : Browser; State : Presence; Key : Digest; D : out Decision) is
+      begin
+         Verify (Sessions, B, State, Key, Count, Auth_OS.Now, D);
+      end Check;
+      procedure Show (Action : Purpose; Key : Digest) is
+      begin
+         Offer (Pending, Action, Key, Auth_OS.Now);
+      end Show;
+      procedure Submit
+        (Action         : Purpose;
+         Form, Previous : Digest;
+         Replace        : Boolean;
+         User           : Account;
+         Peer           : Auth_Limits.Source;
+         Job            : out Attempt;
+         Status         : out Natural)
+      is
+         Now : constant Tick := Auth_OS.Now;
+         OK  : Boolean;
+      begin
+         Job := (others => <>);
+         Consume (Pending, Action, Form, Now, OK);
+         if not OK then
+            Status := 403;
+         elsif Action = Logout then
+            if Replace then
+               Revoke (Sessions, Previous);
+            end if;
+            Status := 303;
+         else
+            Start (Worker_State, Limits, User, Peer, Form, Now, OK);
+            if OK then
+               Status := 0;
+               Job := Worker_State.Job;
+            else
+               Status := 429;
+            end if;
+         end if;
+      end Submit;
+      procedure Complete
+        (Job              : Attempt;
+         Success, Replace : Boolean;
+         Previous, Fresh  : Digest;
+         Result           : out Outcome) is
+      begin
+         Finish
+           (Worker_State,
+            Sessions,
+            Job,
+            Success,
+            Replace,
+            Previous,
+            Fresh,
+            Auth_OS.Now,
+            Result);
+      end Complete;
+   end Gate;
+
+   Login_Path     : constant String := "/_auth/login";
+   Logout_Path    : constant String := "/_auth/logout";
+   Attributes     : constant String :=
+     "; Secure; HttpOnly; SameSite=Lax; Path=/";
+   Session_Cookie : constant String := "__Host-spark=";
+   function Page (Action : Purpose; CSRF : Token) return String
+   is ("<!doctype html><html lang=en><meta charset=utf-8>"
+       & "<meta name=viewport content=""width=device-width,initial-scale=1"">"
+       & "<title>"
+       & Trim (App_Name)
+       & "</title><main><h1>"
+       & Trim (App_Name)
+       & "</h1>"
+       & "<form method=post><input type=hidden name=csrf value="""
+       & CSRF
+       & """>"
+       & (if Action = Login
+          then
+            "<p><label>Username <input name=user autocomplete=username required maxlength=32></label></p>"
+            & "<p><label>Password <input type=password name=password autocomplete=current-password required></label></p>"
+            & "<button>Sign in</button>"
+          else "<button>Sign out</button>")
+       & "</form></main></html>");
+
+   function Handle
+     (Context : System.Address; UI : int; Path, Method : chars_ptr) return int
+   is
+      function Field (F : Auth_OS.Field) return String
+      is (Value (Auth_OS.Get (Context, Auth_OS.Field'Pos (F))));
+      function Reply
+        (Status : Positive; User, Location, Cookie, HTML : String := "")
+         return int
+      is (Auth_OS.Send
+            (Context,
+             unsigned (Status),
+             To_C (User),
+             To_C (Location),
+             To_C (Cookie),
+             To_C (HTML)));
+
+      function Dispatch return int is
+         URI                       : constant String := Value (Path);
+         Verb                      : constant String := Value (Method);
+         B                         : constant Browser :=
+           Classify
+             (Field (Auth_OS.App),
+              Field (Auth_OS.Host),
+              Trim (App_Name),
+              Trim (Host_Name),
+              (if UI = 0 then Field (Auth_OS.Original_Method) else Verb),
+              Field (Auth_OS.Origin),
+              Field (Auth_OS.Site),
+              Field (Auth_OS.Mode),
+              Field (Auth_OS.Dest));
+         Jar                       : constant Cookies :=
+           Parse (Field (Auth_OS.Cookie));
+         Replace                   : constant Boolean :=
+           Jar.Session.State = Present;
+         Previous, Fresh, Form_Key : Digest;
+         D                         : Decision;
+         Action                    : Purpose;
+         New_Token                 : Token;
+         Data                      : Auth_Forms.Submission;
+         Job                       : Attempt;
+         Status                    : Natural;
+         OK                        : Boolean;
+         Result                    : Outcome;
+      begin
+         if not B.Context_OK or not B.Permitted or Jar.Session.State = Invalid
+         then
+            return Reply (403);
+         end if;
+         Auth_OS.Hash (Previous, Jar.Session.Value);
+         if UI = 0 then
+            if Verb /= "GET"
+              or URI /= "/verify"
+              or Field (Auth_OS.Payload) /= ""
+            then
+               return Reply (403);
+            end if;
+            Gate.Check (B, Jar.Session.State, Previous, D);
+            return
+              Reply
+                (Code (D.Result),
+                 User     =>
+                   (if D.Result = Allow then Trim (Users (D.User)) else ""),
+                 Location => (if D.Result = Redirect then Login_Path else ""));
+         end if;
+         if URI = Login_Path then
+            Action := Login;
+         elsif URI = Logout_Path then
+            Action := Logout;
+         else
+            return Reply (404);
+         end if;
+         if B.Navigation then
+            Auth_OS.Generate (New_Token);
+            Auth_OS.Hash (Form_Key, New_Token);
+            Gate.Show (Action, Form_Key);
+            return
+              Reply
+                (200,
+                 Cookie =>
+                   "__Host-spark-form="
+                   & New_Token
+                   & Attributes
+                   & "; Max-Age=300",
+                 HTML   => Page (Action, New_Token));
+         end if;
+         if Verb /= "POST"
+           or else Jar.Form.State /= Present
+           or else Field (Auth_OS.Content_Type)
+                   /= "application/x-www-form-urlencoded"
+           or else Field (Auth_OS.Peer) = ""
+         then
+            return Reply (403);
+         end if;
+         Auth_Forms.Decode (Field (Auth_OS.Payload), Action = Login, Data);
+         if not Data.Valid or else Jar.Form.Value /= Data.Challenge then
+            return Reply (403);
+         end if;
+         Auth_OS.Hash (Form_Key, Data.Challenge);
+         Gate.Submit
+           (Action,
+            Form_Key,
+            Previous,
+            Replace,
+            Resolve (Users, Count, Data.Username),
+            Auth_Limits.Source (Auth_OS.Bucket (To_C (Field (Auth_OS.Peer)))),
+            Job,
+            Status);
+         if Status = 303 then
+            return
+              Reply
+                (303,
+                 Location => Login_Path,
+                 Cookie   => Session_Cookie & Attributes & "; Max-Age=0");
+         elsif Status /= 0 then
+            return
+              Reply
+                (Status,
+                 HTML =>
+                   "Form expired or busy. <a href=/_auth/login>Try again</a>");
+         end if;
+
+         --  Use a real hash even for an unknown name. Account zero can
+         --  never receive a session, including when this comparison succeeds.
+         OK :=
+           Count > 0
+           and then Auth_OS.Check
+                      (To_C (Passwords (Account'Max (1, Job.User))),
+                       Data.Password'Address,
+                       unsigned (Data.Size))
+                    = 1;
+         Auth_OS.Generate (New_Token);
+         Auth_OS.Hash (Fresh, New_Token);
+         Gate.Complete (Job, OK, Replace, Previous, Fresh, Result);
+         case Result is
+            when Issued   =>
+               return
+                 Reply
+                   (303,
+                    Location => "/",
+                    Cookie   => Session_Cookie & New_Token & Attributes);
+
+            when Rejected =>
+               return
+                 Reply
+                   (401,
+                    HTML =>
+                      "Sign-in failed. <a href=/_auth/login>Try again</a>");
+
+            when Full     =>
+               return
+                 Reply
+                   (429,
+                    HTML =>
+                      "Session limit reached. Sign out on another device.");
+         end case;
+      end Dispatch;
+   begin
+      return Dispatch;
+   exception
+      when others =>
+         --  No exception may cross the HTTP library's callback boundary.
+         Ada.Text_IO.Put_Line (Ada.Text_IO.Standard_Error, "request failed");
+         return 0;
+   end Handle;
+end Auth_Service;

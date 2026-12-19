@@ -5,7 +5,7 @@
 			Cache-Control "private, no-store"
 			+Content-Security-Policy "frame-ancestors 'none'; worker-src 'none'"
 			X-Content-Type-Options nosniff
-			Referrer-Policy no-referrer
+			Referrer-Policy same-origin
 			-Access-Control-Allow-*
 			defer
 		}
@@ -55,7 +55,7 @@
 			handle_response @allow {
 				request_header X-App-User {http.reverse_proxy.header.X-Spark-User}
 			}
-			@reject status 401 403 429 303
+			@reject status 400 401 403 429 303
 			handle_response @reject {
 				copy_response
 			}

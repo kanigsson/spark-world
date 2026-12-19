@@ -1,0 +1,116 @@
+#!/usr/bin/python3 -I
+"""Manage local spark_auth accounts. No network or password arguments."""
+import argparse
+import ctypes as c
+import ctypes.util
+import fcntl
+import getpass
+import os
+from pathlib import Path
+import re
+import subprocess
+import sys
+import tempfile
+import warnings
+
+
+def identifier(value):
+    if not re.fullmatch("[a-z0-9][a-z0-9-]{0,31}", value):
+        raise argparse.ArgumentTypeError("expected 1–32 lowercase letters, digits or hyphens")
+    return value
+
+
+def password_hash():
+    if sys.stdin.isatty():
+        warnings.simplefilter("error", getpass.GetPassWarning)
+        password = getpass.getpass().encode()
+        if password != getpass.getpass("Repeat password: ").encode():
+            sys.exit("Passwords differ")
+    else:
+        password = sys.stdin.buffer.read(258).removesuffix(b"\n")
+    if not 16 <= len(password) <= 256 or any(b in password for b in (0, 10, 13)):
+        sys.exit("Use 16 to 256 UTF-8 bytes on a single line")
+    password.decode("utf-8")
+    lib = c.CDLL(ctypes.util.find_library("sodium") or "libsodium.so")
+    encoded = c.create_string_buffer(128)
+    if lib.sodium_init() < 0 or lib.crypto_pwhash_str_alg(
+        encoded, password, c.c_ulonglong(len(password)), c.c_ulonglong(2),
+        c.c_size_t(67108864), lib.crypto_pwhash_alg_argon2id13()
+    ) != 0:
+        sys.exit("Password hashing failed")
+    return encoded.value.decode("ascii")
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--offline", type=Path, metavar="DIR",
+                        help="operate on an isolated configuration without restarting a service")
+    parser.add_argument("app", type=identifier)
+    sub = parser.add_subparsers(dest="action", required=True)
+    sub.add_parser("init").add_argument("host")
+    for cmd in ("add-user", "change-password", "disable-user"):
+        sub.add_parser(cmd).add_argument("user", type=identifier)
+    sub.add_parser("list")
+    args = parser.parse_args()
+    directory = args.offline or Path("/etc/spark-auth")
+    config = directory / (args.app + ".conf")
+    binary = Path(__file__).resolve().with_name("spark_auth")
+
+    def check(path):
+        subprocess.run([binary, args.app, path, "--check"], check=True)
+
+    fd = os.open(directory, os.O_DIRECTORY | os.O_NOFOLLOW)
+    if os.fstat(fd).st_uid != os.geteuid() or os.fstat(fd).st_mode & 0o077:
+        sys.exit("Configuration directory must be private and owned by the caller")
+    fcntl.flock(fd, fcntl.LOCK_EX)
+    if args.action == "init":
+        if config.exists():
+            sys.exit("App already configured")
+        if not re.fullmatch(r"[a-z0-9][a-z0-9.-]*(?::[0-9]{1,5})?", args.host):
+            sys.exit("Expected lowercase hostname and optional port")
+        first = f"{args.app} {args.host}"
+        users = {}
+    else:
+        check(config)
+        first, *lines = config.read_text(encoding="ascii").splitlines()
+        users = dict(line.split(" ") for line in lines)
+        if args.action == "list":
+            print(first)
+            for user in users:
+                print(user)
+            return
+        if args.action == "add-user":
+            if args.user in users or len(users) >= 16:
+                sys.exit("Account exists or app is full")
+        elif args.user not in users:
+            sys.exit("Unknown account")
+        if args.action == "disable-user":
+            del users[args.user]
+        else:
+            users[args.user] = password_hash()
+
+    with tempfile.NamedTemporaryFile(dir=directory, delete=False) as out:
+        tmp = Path(out.name)
+        try:
+            out.write((first + "\n").encode("ascii"))
+            for user, encoded in users.items():
+                out.write(f"{user} {encoded}\n".encode("ascii"))
+            out.flush()
+            os.fsync(out.fileno())
+            check(tmp)
+            os.replace(tmp, config)
+            os.fsync(fd)
+        finally:
+            tmp.unlink(missing_ok=True)
+    if args.offline is None and args.action != "init":
+        unit = f"spark-auth@{args.app}.service"
+        if subprocess.run(["systemctl", "restart", unit]).returncode:
+            sys.exit("File changed. Close the site immediately and verify the old service stopped.")
+        print("Restart requested. Verify the service and site before relying on the change.")
+
+
+if __name__ == "__main__":
+    try:
+        main()
+    except (OSError, subprocess.CalledProcessError, UnicodeError, getpass.GetPassWarning):
+        sys.exit("Account operation failed. Check permissions, configuration and service status.")
