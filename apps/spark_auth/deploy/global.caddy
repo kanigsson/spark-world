@@ -5,8 +5,10 @@
 		max_header_size 24KB
 		timeouts {
 			read_header 5s
-			read_body 15s
-			write 30s
+			# Server-wide. Size these for the slowest upload and
+			# response on this listener before enabling either limit.
+			# read_body 15s
+			# write 30s
 			idle 60s
 		}
 	}

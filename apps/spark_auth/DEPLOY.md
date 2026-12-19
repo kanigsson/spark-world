@@ -40,7 +40,10 @@ runtime directory, development checkout or toolchain into a public web root.
 The example uses an updated Ubuntu 24.04 system with systemd 255, Python 3,
 OpenSSL, curl and a maintained Caddy 2 build. Install Caddy from a trusted
 source using its [service instructions](https://caddyserver.com/docs/install).
-The tested Caddy release is listed in README.md. Check your installed build
+On Debian 13 use a maintained upstream build or
+[trixie-backports](https://backports.debian.org/Instructions/). Stock
+Caddy 2.6.2 cannot expand the snippet arguments or use the logging
+configuration. The tested Caddy release is listed in README.md. Check your installed build
 with the actual fixtures. Earlier packaged versions may have different
 directives and proxy behavior. The build host additionally needs
 `libmicrohttpd-dev` and `libsodium-dev`.
@@ -170,7 +173,20 @@ sudo ss -lxnp
 Install the snippets and adapt the example site. **Do not overwrite a
 shared Caddyfile.** On an existing server merge the global settings into
 its single options block. Inspect the impact on other sites first. The
-sample limits headers to 24 KB and limits read and write times globally.
+sample caps headers at 24 KB, header reads at 5 s and idle connections at 60 s.
+
+**Tune the listener before deploying on a shared server.** The example
+leaves [Caddy's body and write deadlines](https://caddyserver.com/docs/caddyfile/options)
+at their defaults. Preserve existing limits if appropriate. These settings
+affect every site on the listener. A 15 s body deadline gives an 8 MB
+upload only 15 seconds even on mobile. A 30 s write deadline can cut off
+a three-minute handler. Budget for upload, processing and response transfer
+together. For example, test a 2 min upload and 6 min write limit if processing
+takes 3 min. Set finite limits appropriate to your traffic, cap upload sizes
+in the app and test slow clients. Keep the separate 2 s dial, 3 s verifier
+and 8 s login response-header deadlines in protected.caddy. Session expiry
+does not cancel work already admitted.
+
 Keep strict host checking and redact request data in the default error
 logger. Access logging is off in this example. If you enable it, apply
 equivalent filtering and test actual logs including on failure.
@@ -199,7 +215,11 @@ reach private content. The UI and verifier use separate sockets. The
 expanded proxy permits only an explicit 204 decision with a valid user.
 Do not replace it with a bare forward_auth shortcut. Preserve the
 same-origin referrer policy. A no-referrer policy can produce a null
-Origin on login POST, which is deliberately denied.
+Origin on login POST, which is deliberately denied. The same-origin policy
+already omits the referrer on external image requests. Use
+`<img src="…" referrerpolicy="no-referrer">` to suppress it for an individual
+image. Check HTML meta tags and element policies as well as HTTP headers.
+For installable apps see [the authenticated manifest example](README.md#installable-web-apps).
 
 The sample disables the [Caddy administration API](https://caddyserver.com/docs/api).
 Do not leave a loopback admin listener accessible to the apps. With

@@ -21,12 +21,16 @@ class Recorder(http.server.BaseHTTPRequestHandler):
         body = self.rfile.read(int(self.headers.get("Content-Length", 0)))
         self.server.calls.append((self.command, self.path, self.headers, body))
         status, fields = self.server.reply
+        content = b"<title>Protected</title>private content"
+        if self.path in self.server.assets:
+            mime, content = self.server.assets[self.path]
+            fields = {**fields, "Content-Type": mime}
         self.send_response(status)
         for name, value in fields.items():
             self.send_header(name, value)
         self.end_headers()
         if status == 200:
-            self.wfile.write(b"<title>Protected</title>private content")
+            self.wfile.write(content)
 
     do_POST = do_GET
 
@@ -37,6 +41,7 @@ class Recorder(http.server.BaseHTTPRequestHandler):
 def listen(stack, path):
     server = stack.enter_context(socketserver.UnixStreamServer(str(path), Recorder))
     server.calls = []
+    server.assets = {}
     server.reply = 200, {"Set-Cookie": "bad=1", "Access-Control-Allow-Origin": "*"}
     threading.Thread(target=server.serve_forever, args=(0.02,), daemon=True).start()
     stack.callback(server.shutdown)

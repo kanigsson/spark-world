@@ -39,6 +39,24 @@ for a new login and let the user decide whether to retry a write.
 
 See [the protocol](PROTOCOL.md) for the socket and status contract.
 
+## Installable web apps
+
+Use a same-origin manifest on an authenticated page. Include credentials
+even on the same origin, as described in [MDN's manifest guide](https://developer.mozilla.org/en-US/docs/Web/Progressive_web_apps/Manifest).
+
+```html
+<link rel="manifest" href="/manifest.webmanifest" crossorigin="use-credentials">
+```
+
+Serve it as `application/manifest+json` with a name, a same-origin start URL,
+standalone display mode and suitable icons (including 192 and 512 px PNGs).
+Keep the manifest, favicon and icons behind the gate. The browser presents
+the session to Caddy and the app receives only the verified identity.
+The browser test checks Chromium's installability diagnostics after login
+without a service worker. This does not provide offline use, push notifications
+or a guarantee that a particular mobile browser offers installation.
+Keep `worker-src 'none'` and `private, no-store` in place.
+
 ## Build and verify from the spark-world checkout
 
 Use Linux, the repository's matching Ada 2022 GNAT, GPRbuild, GNATprove and
@@ -47,7 +65,8 @@ development headers. The local build used GNAT FSF 16, libmicrohttpd 1.0.0,
 libsodium 1.0.18 and Caddy 2.11.9 on Ubuntu 24.04 x86-64. Use patched
 packages and repeat the checks on changes. The HTTP adapter requires
 MHD_OPTION_SOCK_ADDR_LEN. The tests need Python 3.10+, curl, OpenSSL, Caddy and
-for browser coverage Python Playwright with Chromium. Install Chromium's
+for browser coverage Python Playwright with Chromium and NSS certutil
+(package libnss3-tools on Debian and Ubuntu). Install Chromium's
 system dependencies following the Playwright instructions for your OS.
 
 ```sh
