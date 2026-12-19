@@ -1,0 +1,55 @@
+with Auth_Inputs;   use Auth_Inputs;
+with Auth_Sessions; use Auth_Sessions;
+
+package Auth_Decisions
+  with SPARK_Mode
+is
+   type Status is (Forbidden, Unauthenticated, Redirect, Allow);
+   type Decision is record
+      Result : Status;
+      User   : Account;
+   end record;
+
+   function Eligible
+     (T           : Store;
+      B           : Browser;
+      Token_State : Presence;
+      Key         : Digest;
+      Count       : Account;
+      Now         : Tick;
+      I           : Slot) return Boolean
+   is (B.Context_OK
+       and B.Permitted
+       and Token_State = Present
+       and Owner (I) <= Count
+       and Live (T (I), Now)
+       and T (I).Key = Key)
+   with Ghost;
+
+   procedure Verify
+     (T           : in out Store;
+      B           : Browser;
+      Token_State : Presence;
+      Key         : Digest;
+      Count       : Account;
+      Now         : Tick;
+      D           : out Decision)
+   with
+     Pre  => Unique (T),
+     Post =>
+       Unique (T)
+       and ((D.Result = Allow)
+            = (for some I in Slot =>
+                 Eligible (T'Old, B, Token_State, Key, Count, Now, I)))
+       and (if D.Result = Allow
+            then
+              (for all I in Slot =>
+                 (if Eligible (T'Old, B, Token_State, Key, Count, Now, I)
+                  then
+                    D.User = Owner (I)
+                    and T (I) = (T'Old (I) with delta Seen => Now)
+                  else T (I) = T'Old (I)))
+              and D.User in User_Id
+            else T = T'Old and D.User = 0)
+       and (if D.Result = Redirect then B.Navigation);
+end Auth_Decisions;

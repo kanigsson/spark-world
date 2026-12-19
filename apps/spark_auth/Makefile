@@ -9,6 +9,8 @@ build:
 proxy-test:
 	python3 tests/proxy.py
 test: build proxy-test
+	$(GPRBUILD) -p -P tests.gpr -j$(JOBS)
+	bin/core_tests
 prove:
 	$(PROOF) --level=2
 flow:
