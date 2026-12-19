@@ -1,3 +1,4 @@
+with Auth_Paths;    use Auth_Paths;
 with Auth_Inputs;   use Auth_Inputs;
 with Auth_Sessions; use Auth_Sessions;
 with Auth_Limits;   use Auth_Limits;
@@ -11,6 +12,7 @@ is
       Action  : Purpose := Login;
       Key     : Digest := (others => ' ');
       Created : Tick := 0;
+      Target  : Destination := Root;
    end record;
    subtype Position is Positive range 1 .. 256;
    type Challenges is array (Position) of Challenge;
@@ -19,11 +21,16 @@ is
       Cursor : Position := 1;
    end record;
    procedure Offer
-     (F : in out Forms; Action : Purpose; Key : Digest; Now : Tick)
+     (F      : in out Forms;
+      Action : Purpose;
+      Key    : Digest;
+      Now    : Tick;
+      Target : Destination := Root)
    with
      Post =>
        F.Items
-       = (F'Old.Items with delta F'Old.Cursor => (True, Action, Key, Now))
+       = (F'Old.Items
+          with delta F'Old.Cursor => (True, Action, Key, Now, Target))
        and F.Cursor
            = (if F'Old.Cursor = Position'Last then 1 else F'Old.Cursor + 1);
 
@@ -40,7 +47,8 @@ is
       Action : Purpose;
       Key    : Digest;
       Now    : Tick;
-      OK     : out Boolean)
+      OK     : out Boolean;
+      Target : out Destination)
    with
      Post =>
        OK
@@ -50,12 +58,46 @@ is
               (if Matches (F'Old.Items (I), Action, Key, Now)
                then not F.Items (I).Pending
                else F.Items (I) = F'Old.Items (I)))
-       and F.Cursor = F'Old.Cursor;
+       and F.Cursor = F'Old.Cursor
+       and (if OK
+            then
+              (for some I in Position =>
+                 Matches (F'Old.Items (I), Action, Key, Now)
+                 and Target = F'Old.Items (I).Target)
+            else Target = Root);
+
+   procedure Bind_Login
+     (Requests, Pending     : in out Forms;
+      Request_Key, Form_Key : Digest;
+      Now                   : Tick)
+   with
+     Post =>
+       (for all I in Position =>
+          not Matches (Requests.Items (I), Login, Request_Key, Now))
+       and (for all I in Position =>
+              (if not Matches (Requests'Old.Items (I), Login, Request_Key, Now)
+               then Requests.Items (I) = Requests'Old.Items (I)))
+       and Pending.Items (Pending'Old.Cursor).Pending
+       and Pending.Items (Pending'Old.Cursor).Action = Login
+       and Pending.Items (Pending'Old.Cursor).Key = Form_Key
+       and Pending.Items (Pending'Old.Cursor).Created = Now
+       and (if (for some I in Position =>
+                  Matches (Requests'Old.Items (I), Login, Request_Key, Now))
+            then
+              (for some I in Position =>
+                 Matches (Requests'Old.Items (I), Login, Request_Key, Now)
+                 and Pending.Items (Pending'Old.Cursor).Target
+                     = Requests'Old.Items (I).Target)
+            else Pending.Items (Pending'Old.Cursor).Target = Root)
+       and (for all I in Position =>
+              (if I /= Pending'Old.Cursor
+               then Pending.Items (I) = Pending'Old.Items (I)));
 
    type Attempt is record
       Id, Started : Tick := 0;
       User        : Account := 0;
       Form        : Digest := (others => ' ');
+      Target      : Destination := Root;
    end record;
    type Worker is record
       Busy : Boolean := False;
@@ -69,7 +111,8 @@ is
       Peer    : Source;
       Form    : Digest;
       Now     : Tick;
-      Started : out Boolean)
+      Started : out Boolean;
+      Target  : Destination := Root)
    with
      Post =>
        Started
@@ -77,7 +120,9 @@ is
           and W'Old.Job.Id < Tick'Last
           and Eligible (C'Old, User, Peer, Now))
        and then (if Started
-                 then W.Busy and W.Job = (W'Old.Job.Id + 1, Now, User, Form)
+                 then
+                   W.Busy
+                   and W.Job = (W'Old.Job.Id + 1, Now, User, Form, Target)
                  else W = W'Old and C = C'Old);
 
    type Admission is (Expired, Signed_Out, Throttled, Check_Password);
@@ -123,6 +168,9 @@ is
               and W.Job = Job
               and Job.User = User
               and Job.Form = Form
+              and (for some I in Position =>
+                     Matches (F'Old.Items (I), Login, Form, Now)
+                     and Job.Target = F'Old.Items (I).Target)
               and Job.Started = Now
               and Job.Id > W'Old.Job.Id
             else W = W'Old and C = C'Old);

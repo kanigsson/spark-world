@@ -1,30 +1,67 @@
+with Auth_Paths;    use Auth_Paths;
 with Auth_Inputs;   use Auth_Inputs;
 with Auth_Sessions; use Auth_Sessions;
 with Auth_Limits;   use Auth_Limits;
 with Auth_Login;    use Auth_Login;
 
 procedure Login_Tests is
-   W          : Worker;
-   C          : Counters;
-   F          : Forms;
-   T          : Store;
-   OK         : Boolean;
-   Result     : Outcome;
-   Job, Stale : Attempt;
-   First      : constant Digest := (others => '1');
-   Fresh      : constant Digest := (others => 'z');
-   I          : Index;
+   W           : Worker;
+   C           : Counters;
+   F, Requests : Forms;
+   Target      : Destination;
+   T           : Store;
+   OK          : Boolean;
+   Result      : Outcome;
+   Job, Stale  : Attempt;
+   First       : constant Digest := (others => '1');
+   Fresh       : constant Digest := (others => 'z');
+   I           : Index;
+   procedure Reject (S : String) is
+   begin
+      pragma Assert (Validated (S) = Root);
+   end Reject;
 begin
+   Reject ("");
+   Reject ("relative");
+   Reject ("https://elsewhere");
+   Reject ("//elsewhere");
+   Reject ("/a//b");
+   Reject ("/a/./b");
+   Reject ("/a/..");
+   Reject ("/../x");
+   Reject ("/_auth");
+   Reject ("/_AuTh/login");
+   Reject ("/a@b");
+   Reject ("/a\b");
+   Reject ("/%2F");
+   Reject ("/a?b");
+   Reject ("/a#b");
+   Reject ("/a" & ASCII.CR & ASCII.LF & "X");
+   Reject ("/" & String'(1 .. Max_Length => 'a'));
+   pragma
+     Assert (Text (Validated ("/page-1/a_b~.html/")) = "/page-1/a_b~.html/");
    Offer (F, Login, First, 100);
-   Consume (F, Logout, First, 100, OK);
+   Consume (F, Logout, First, 100, OK, Target);
    pragma Assert (not OK);
-   Consume (F, Login, First, 399, OK);
+   Consume (F, Login, First, 399, OK, Target);
    pragma Assert (OK);
-   Consume (F, Login, First, 399, OK);
+   Consume (F, Login, First, 399, OK, Target);
    pragma Assert (not OK);
    Offer (F, Login, First, 100);
-   Consume (F, Login, First, 400, OK);
+   Consume (F, Login, First, 400, OK, Target);
    pragma Assert (not OK);
+
+   Offer (Requests, Login, Fresh, 100, Validated ("/paper/17"));
+   Bind_Login (Requests, F, Fresh, First, 399);
+   Consume (F, Login, First, 400, OK, Target);
+   pragma Assert (OK and Text (Target) = "/paper/17");
+   Bind_Login (Requests, F, Fresh, First, 399);
+   Consume (F, Login, First, 400, OK, Target);
+   pragma Assert (OK and Target = Root);
+   Offer (Requests, Login, Fresh, 100, Validated ("/paper/17"));
+   Bind_Login (Requests, F, Fresh, First, 400);
+   Consume (F, Login, First, 400, OK, Target);
+   pragma Assert (OK and Target = Root);
 
    for N in 1 .. 7 loop
       Charge (C, 0, 1, 70, OK);

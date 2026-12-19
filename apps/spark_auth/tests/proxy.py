@@ -141,17 +141,22 @@ def test():
             status, h, _ = edge.request(site, "POST", "/save?x=1", "data", {
                 "X-App-User": "fake", "X_App-User": "fake", "Authorization": "secret",
                 "Remote-User": "fake", "Cookie": "test=1", "X-Spark-App": "other",
-                "X-Spark-Method": "GET", "Connection": "X-App-User"})
+                "X-Spark-Path": "/fake", "X-Spark-Method": "GET", "Connection": "X-App-User"})
             assert status == 200 and len(app.calls) == 1, (status, edge.log.read_text())
             assert "Set-Cookie" not in h and "Access-Control-Allow-Origin" not in h
             method, path, headers, data = app.calls.pop()
             assert (method, path, data) == ("POST", "/save?x=1", b"data")
             assert headers.get_all("X-App-User") == ["alice"], headers
-            for field in ["X_App-User", "Authorization", "Remote-User", "Cookie", "X-Spark-App"]:
+            for field in ["X_App-User", "Authorization", "Remote-User", "Cookie", "X-Spark-App", "X-Spark-Path"]:
                 assert field not in headers, field
             method, path, headers, data = auth.calls[-1]
             assert (method, path, data) == ("GET", "/verify", b"")
             assert headers["X-Spark-Method"] == "POST" and headers["X-Spark-App"] == site
+            assert headers.get_all("X-Spark-Path") == ["/save"], headers
+            auth.reply = 401, {}
+            assert edge.request(site, path="/a%2Fb?ignore")[0] == 401
+            assert auth.calls[-1][2]["X-Spark-Path"] == "/a%2Fb", auth.calls[-1]
+            auth.reply = 204, allow
             app.reply = 401, {"X-Spark-Login": "/_auth/login"}
             status, h, _ = edge.request(site)
             assert status == 401 and "X-Spark-Login" not in h

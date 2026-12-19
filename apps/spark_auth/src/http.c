@@ -16,12 +16,13 @@
 
 static const char *const names[] = {
     "Host", "X-Spark-App", "X-Spark-Method", "Origin", "Sec-Fetch-Site",
-    "Sec-Fetch-Mode", "Sec-Fetch-Dest", "X-Spark-Peer", "Content-Type"
+    "Sec-Fetch-Mode", "Sec-Fetch-Dest", "X-Spark-Peer", "Content-Type",
+    "X-Spark-Path"
 };
 #define COUNT (sizeof names / sizeof names[0])
 struct request {
     struct MHD_Connection *conn;
-    const char *fields[COUNT];
+    const char *fields[COUNT], *request_id;
     char cookies[8193], body[4097];
     size_t used, loaded;
     int invalid;
@@ -45,9 +46,11 @@ static enum MHD_Result field(void *ctx, enum MHD_ValueKind kind,
     }
     for (size_t i = 0; i < COUNT; i++) {
         if (!strcasecmp(key, names[i])) {
-            if (r->fields[i] || !len || len > 512)
+            int path = !strcmp(names[i], "X-Spark-Path");
+            if (r->fields[i] || !len || (!path && len > 512))
                 goto bad;
-            r->fields[i] = val;
+            // No truncation. An oversized path cannot be a destination.
+            r->fields[i] = path && len > 1024 ? "/" : val;
         }
     }
     return MHD_YES;
@@ -64,6 +67,8 @@ const char *auth_field(struct request *r, unsigned int i)
         return r->cookies;
     if (i == COUNT + 1)
         return r->body;
+    if (i == COUNT + 2)
+        return r->request_id ? r->request_id : "";
     abort();
 }
 
@@ -107,6 +112,22 @@ static void done(void *cls, struct MHD_Connection *c, void **ptr,
     }
 }
 
+// Only the login GET can carry one opaque request identifier. The Ada
+// adapter checks its alphabet before looking it up. Never accept a URL.
+static enum MHD_Result argument(void *ctx, enum MHD_ValueKind kind,
+                                const char *key, size_t n, const char *val, size_t len)
+{
+    (void)kind;
+    struct request *r = ctx;
+    if (r->request_id || !key || n != 7 || memcmp(key, "request", 7) ||
+        !val || len != 64 || strlen(val) != len) {
+        r->invalid = 1;
+        return MHD_NO;
+    }
+    r->request_id = val;
+    return MHD_YES;
+}
+
 static enum MHD_Result receive(void *cls, struct MHD_Connection *conn,
                                const char *path, const char *method,
                                const char *version, const char *data,
@@ -120,7 +141,9 @@ static enum MHD_Result receive(void *cls, struct MHD_Connection *conn,
             return MHD_NO;
         r->conn = conn;
         if (MHD_get_connection_values_n(conn, MHD_HEADER_KIND, field, r) < 0 ||
-            r->invalid || MHD_get_connection_values(conn, MHD_GET_ARGUMENT_KIND, NULL, NULL))
+            MHD_get_connection_values_n(conn, MHD_GET_ARGUMENT_KIND, argument, r) < 0 ||
+            r->invalid || (r->request_id && (!cls || strcmp(method, "GET") ||
+                                             strcmp(path, "/_auth/login"))))
             return auth_send(r, 400, "", "", "", "");
         return MHD_YES;
     }

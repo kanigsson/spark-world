@@ -13,9 +13,11 @@ your machine before public use.
 ## Application contract
 
 Use a dedicated hostname and a private Unix socket. Provide a link to
-`/_auth/logout` for the confirmation page. Login returns to `/`. There is
-no redirect target parameter. A relative link back to `/_auth/login` lets
-a client recover from an expired session. See [API recovery](#api-recovery).
+`/_auth/logout` for the confirmation page. When a signed-out visitor opens
+`/reader/19?view=compact`, successful login returns to `/reader/19`.
+Only simple paths from top-level GET navigations are saved. The gateway
+drops query strings and stores no fragments. A direct visit to
+`/_auth/login` returns to `/`. See [API recovery](#api-recovery).
 
 * Every account has access to the whole app. A multi-user backend must
   require exactly one `X-App-User` and enforce data ownership itself.
@@ -122,10 +124,11 @@ Linux userspace. The bundle does not include shared libraries or Caddy.
 | Code | Property checked with GNATprove |
 | --- | --- |
 | Auth_Inputs | Identifier lookup, delimiter bounds and cookie parsing against a recursive model, including duplicate rejection |
+| Auth_Paths | Valid paths round-trip exactly, all other inputs select root, and every stored destination satisfies the path grammar |
 | Auth_Forms | Bounded form grammar and exact field decoding against a reference computation |
 | Auth_Decisions | Allow iff the supplied browser context and credential select a live, enabled session. Exact owner and 204 mapping. Denial leaves state unchanged |
 | Auth_Sessions | Uniqueness, expiry, four dedicated slots per account, insertion, refresh and revocation with frame conditions |
-| Auth_Login | Form consumption, password attempt admission, matching single-use completion, rotation and rejection of stale results |
+| Auth_Login | Single-use request and form binding, password attempt admission, matching single-use completion, rotation and rejection of stale results |
 | Auth_Limits | Exact quota updates or no change on denial, without counter overflow |
 
 The proof project includes all of `core/`. Equality of two fixed-length

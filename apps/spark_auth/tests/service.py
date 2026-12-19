@@ -56,10 +56,11 @@ class Sites(Edge):
             time.sleep(.02)
         raise TimeoutError
 
-    def form(self, site, action="login", session=""):
+    def form(self, site, action="login", session="", location=None):
         path = "/_auth/" + action
-        status, headers, html = self.request(site, path=path, headers=NAV)
+        status, headers, html = self.request(site, path=location or path, headers=NAV)
         assert status == 200, (status, self.events.read_text())
+        assert f'action="{path}"'.encode() in html
         csrf = re.search(rb'name=csrf value="([0-9a-f]{64})"', html)[1].decode()
         cookie = headers["Set-Cookie"].split(";")[0]
         assert cookie == "__Host-spark-form=" + csrf
@@ -107,12 +108,47 @@ class Sites(Edge):
         return self.request(site, headers={**SAME, "Cookie": cookie})[0]
 
 
+def check_returns(s, a, b):
+    def destination(path):
+        status, fields, _ = s.request(a, path=path, headers={**NAV, "X-Spark-Path": "/fake"})
+        assert status == 303, (path, status)
+        return fields["Location"]
+
+    for path in ["/", "/a//b", "/a/../b", "/%2Fhost", "/a%0Db", "/name@host",
+                 "/x%20y", "/a%5Cb", "/" + "x" * 1024]:
+        assert destination(path) == "/_auth/login", path
+    first = destination("/reader/19?private=SECRET_QUERY")
+    longest = "/" + "x" * 1023
+    second = destination(longest)
+    assert first != second
+    for location in (first, second):
+        assert re.fullmatch(r"/_auth/login[?]request=[0-9a-f]{64}", location), location
+    for path in ["/_auth/login?next=https://elsewhere", first + "&" + second.split("?")[1],
+                 first.replace("login", "logout")]:
+        assert s.request(a, path=path, headers=NAV)[0] == 400
+
+    # A handle from a different instance carries no destination. Consume
+    # both local handles before either form is posted, then post in reverse.
+    forms = [(site, target, s.form(site, location=location)) for site, location, target in
+             [(b, first, "/"), (a, first, "/reader/19"), (a, second, longest), (a, first, "/")]]
+    for site, target, (path, hdr, csrf) in reversed(forms):
+        data = urlencode(dict(csrf=csrf, user="alice", password=PASSWORDS[site]))
+        assert s.request(site, "POST", first, data, hdr)[0] == 400
+        status, fields, _ = s.request(site, "POST", path, data, hdr)
+        assert status == 303 and fields["Location"] == target, (status, fields["Location"])
+        assert s.request(site, "POST", path, data, hdr)[0] == 403
+    assert not s.apps[a].calls and not s.apps[b].calls
+    s.restart(a)
+    s.restart(b)
+
+
 def test():
     with contextlib.ExitStack() as stack:
         s = Sites(stack)
         a, b = SITES
         subprocess.run([ROOT / "deploy/check-edge", s.host(a), "127.0.0.1"],
                        env=dict(os.environ, CURL_CA_BUNDLE=str(s.dir / "cert")), check=True)
+        check_returns(s, a, b)
         s.ctl(a, "add-user", "alice", succeeds=False)
         s.ctl(a, "add-user", "bob", password="short", succeeds=False)
         s.ctl(a, "list")

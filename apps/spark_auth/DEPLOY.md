@@ -249,8 +249,11 @@ for certificate issuance and renewal requirements.
    IP as the second argument to check a specific listener. Test both address
    families when present. Inspect the backend log for zero calls during
    these checks. Confirm that old ports and DNS aliases expose no content.
-2. In a clean browser visit a deep link, sign in, check the correct identity,
-   submit a write, then sign out at `/_auth/logout`. Check back navigation
+2. In a clean browser open an existing simple deep link with a disposable
+   query parameter. Confirm that the login URL contains only an opaque
+   request ID and that signing in restores the path without its query.
+   See [the path restrictions](PROTOCOL.md#login-destinations). Check the
+   correct identity, submit a write, then sign out at `/_auth/logout`. Check back navigation
    and reload. Confirm the application never receives a password or auth
    cookie. Check the response has no-store and no cross-origin access.
    Do not log private headers to diagnose failures.
@@ -339,8 +342,8 @@ device, wait for expiry, or restart the instance. Default inactivity expiry is
 30 minutes and absolute lifetime is 8 hours, including suspended time.
 Any permitted request, including background polling, refreshes idle time.
 A request already admitted can still complete after logout. Each form is
-single-use and expires at five minutes. Only the newest 256 forms are
-retained. An attacker can consume login capacity or displace pending forms.
+single-use and expires at five minutes. The newest 256 forms and 256 login
+destinations are retained separately. An attacker can consume login capacity or displace pending forms.
 Rate limiting cannot ensure availability or stop a saturated network.
 The eight-second completion deadline rejects late results. It cannot
 interrupt a stuck native hash. Restart on sustained worker failure.
@@ -378,7 +381,8 @@ and reconcile before restoring. Check each file with
 
 For upgrades stage and test the new bundle first. Close all affected
 sites, stop their auth units, replace the executable and controller as
-a pair, review changes to snippets and units, run daemon-reload and
+a pair, update the protected snippet with the daemon for the login hint
+and deep links, review global settings and units, run daemon-reload and
 validate all configs. Start the units, restore the protected routes,
 restart Caddy and repeat acceptance. On failure restore the last
 compatible protected release with current grants, or remain closed.

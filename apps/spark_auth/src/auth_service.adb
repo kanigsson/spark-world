@@ -1,3 +1,4 @@
+with Auth_Paths;     use Auth_Paths;
 with Ada.Strings.Fixed;
 with Ada.Text_IO;
 with Ada.Streams.Stream_IO;
@@ -154,7 +155,8 @@ package body Auth_Service is
    protected Gate is
       procedure Check
         (B : Browser; State : Presence; Key : Digest; D : out Decision);
-      procedure Show (Action : Purpose; Key : Digest);
+      procedure Remember (Key : Digest; Target : Destination);
+      procedure Show (Action : Purpose; Key : Digest; Request_Id : String);
       procedure Submit
         (Action         : Purpose;
          Form, Previous : Digest;
@@ -169,10 +171,10 @@ package body Auth_Service is
          Previous, Fresh  : Digest;
          Result           : out Outcome);
    private
-      Sessions     : Store;
-      Pending      : Forms;
-      Limits       : Auth_Limits.Counters;
-      Worker_State : Worker;
+      Sessions          : Store;
+      Pending, Requests : Forms;
+      Limits            : Auth_Limits.Counters;
+      Worker_State      : Worker;
    end Gate;
 
    protected body Gate is
@@ -181,9 +183,19 @@ package body Auth_Service is
       begin
          Verify (Sessions, B, State, Key, Count, Auth_OS.Now, D, Policy);
       end Check;
-      procedure Show (Action : Purpose; Key : Digest) is
+      procedure Remember (Key : Digest; Target : Destination) is
       begin
-         Offer (Pending, Action, Key, Auth_OS.Now);
+         Offer (Requests, Login, Key, Auth_OS.Now, Target);
+      end Remember;
+      procedure Show (Action : Purpose; Key : Digest; Request_Id : String) is
+         Request_Key : Digest;
+      begin
+         if Action = Login and then Is_Token (Request_Id) then
+            Auth_OS.Hash (Request_Key, Request_Id);
+            Bind_Login (Requests, Pending, Request_Key, Key, Auth_OS.Now);
+         else
+            Offer (Pending, Action, Key, Auth_OS.Now);
+         end if;
       end Show;
       procedure Submit
         (Action         : Purpose;
@@ -242,7 +254,9 @@ package body Auth_Service is
        & "</title><main><h1>"
        & Trim (App_Name)
        & "</h1>"
-       & "<form method=post><input type=hidden name=csrf value="""
+       & "<form method=post action="""
+       & (if Action = Login then Login_Path else Logout_Path)
+       & """><input type=hidden name=csrf value="""
        & CSRF
        & """>"
        & (if Action = Login
@@ -341,12 +355,27 @@ package body Auth_Service is
                return Reply (403);
             end if;
             Gate.Check (B, Jar.Session.State, Previous, D);
+            if D.Result = Redirect then
+               declare
+                  Target : constant Destination :=
+                    Validated (Field (Auth_OS.Original_Path));
+               begin
+                  if Target = Root then
+                     return Reply (303, Location => Login_Path);
+                  end if;
+                  Auth_OS.Generate (New_Token);
+                  Auth_OS.Hash (Form_Key, New_Token);
+                  Gate.Remember (Form_Key, Target);
+                  return
+                    Reply
+                      (303, Location => Login_Path & "?request=" & New_Token);
+               end;
+            end if;
             return
               Reply
                 (Code (D.Result),
-                 User     =>
-                   (if D.Result = Allow then Trim (Users (D.User)) else ""),
-                 Location => (if D.Result = Redirect then Login_Path else ""));
+                 User =>
+                   (if D.Result = Allow then Trim (Users (D.User)) else ""));
          end if;
          if URI = Login_Path then
             Action := Login;
@@ -358,7 +387,7 @@ package body Auth_Service is
          if B.Navigation then
             Auth_OS.Generate (New_Token);
             Auth_OS.Hash (Form_Key, New_Token);
-            Gate.Show (Action, Form_Key);
+            Gate.Show (Action, Form_Key, Field (Auth_OS.Request_Id));
             return
               Reply
                 (200,
@@ -434,7 +463,7 @@ package body Auth_Service is
                return
                  Reply
                    (303,
-                    Location => "/",
+                    Location => Text (Job.Target),
                     Cookie   =>
                       Session_Cookie
                       & New_Token

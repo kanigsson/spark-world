@@ -2,9 +2,13 @@ package body Auth_Login
   with SPARK_Mode
 is
    procedure Offer
-     (F : in out Forms; Action : Purpose; Key : Digest; Now : Tick) is
+     (F      : in out Forms;
+      Action : Purpose;
+      Key    : Digest;
+      Now    : Tick;
+      Target : Destination := Root) is
    begin
-      F.Items (F.Cursor) := (True, Action, Key, Now);
+      F.Items (F.Cursor) := (True, Action, Key, Now, Target);
       F.Cursor := (if F.Cursor = Position'Last then 1 else F.Cursor + 1);
    end Offer;
 
@@ -13,14 +17,25 @@ is
       Action : Purpose;
       Key    : Digest;
       Now    : Tick;
-      OK     : out Boolean) is
+      OK     : out Boolean;
+      Target : out Destination) is
    begin
       OK := False;
+      Target := Root;
       for I in Position loop
          if Matches (F.Items (I), Action, Key, Now) then
             OK := True;
+            Target := F.Items (I).Target;
             F.Items (I).Pending := False;
          end if;
+         pragma
+           Loop_Invariant
+             (if OK
+                then
+                  (for some J in 1 .. I =>
+                     Matches (F.Items'Loop_Entry (J), Action, Key, Now)
+                     and Target = F.Items'Loop_Entry (J).Target)
+                else Target = Root);
          pragma
            Loop_Invariant
              (OK
@@ -35,6 +50,18 @@ is
       end loop;
    end Consume;
 
+   procedure Bind_Login
+     (Requests, Pending     : in out Forms;
+      Request_Key, Form_Key : Digest;
+      Now                   : Tick)
+   is
+      Found  : Boolean;
+      Target : Destination;
+   begin
+      Consume (Requests, Login, Request_Key, Now, Found, Target);
+      Offer (Pending, Login, Form_Key, Now, (if Found then Target else Root));
+   end Bind_Login;
+
    procedure Start
      (W       : in out Worker;
       C       : in out Counters;
@@ -42,13 +69,14 @@ is
       Peer    : Source;
       Form    : Digest;
       Now     : Tick;
-      Started : out Boolean) is
+      Started : out Boolean;
+      Target  : Destination := Root) is
    begin
       Started := False;
       if not W.Busy and W.Job.Id < Tick'Last then
          Charge (C, User, Peer, Now, Started);
          if Started then
-            W := (True, (W.Job.Id + 1, Now, User, Form));
+            W := (True, (W.Job.Id + 1, Now, User, Form, Target));
          end if;
       end if;
    end Start;
@@ -67,10 +95,11 @@ is
       Job            : out Attempt;
       Status         : out Admission)
    is
-      OK : Boolean;
+      OK     : Boolean;
+      Target : Destination;
    begin
       Job := (others => <>);
-      Consume (F, Action, Form, Now, OK);
+      Consume (F, Action, Form, Now, OK, Target);
       if not OK then
          Status := Expired;
       elsif Action = Logout then
@@ -79,7 +108,7 @@ is
          end if;
          Status := Signed_Out;
       else
-         Start (W, C, User, Peer, Form, Now, OK);
+         Start (W, C, User, Peer, Form, Now, OK, Target);
          if OK then
             Status := Check_Password;
             Job := W.Job;

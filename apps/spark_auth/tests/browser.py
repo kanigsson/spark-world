@@ -2,12 +2,13 @@
 import contextlib
 import json
 import os
+import re
 import struct
 import subprocess
 import zlib
 
 from playwright.sync_api import sync_playwright, expect
-from service import PASSWORDS, Sites, SITES, ROOT
+from service import NAV, PASSWORDS, Sites, SITES, ROOT
 
 
 class BrowserSites(Sites):
@@ -88,19 +89,19 @@ def test():
             page = context.new_page()
             a, b = SITES
             first, second = ["https://" + sites.host(site) for site in SITES]
-            page.goto(first + "/private")
-            expect(page).to_have_url(first + "/_auth/login")
+            page.goto(first + "/private?ignore=secret")
+            expect(page).to_have_url(re.compile(re.escape(first) + r"/_auth/login\?request=[0-9a-f]{64}$"))
             assert not sites.apps[a].calls
 
-            def login(origin, password):
+            def login(origin, password, target="/"):
                 page.get_by_label("Username").fill("alice")
                 page.get_by_label("Password").fill(password)
                 page.get_by_role("button", name="Sign in").click()
-                expect(page).to_have_url(origin + "/")
+                expect(page).to_have_url(origin + target)
                 expect(page).to_have_title("Protected")
                 assert "spark" not in page.evaluate("document.cookie")
 
-            login(first, PASSWORDS[a])
+            login(first, PASSWORDS[a], "/private")
             assert sites.apps[a].calls[-1][2]["X-App-User"] == "alice"
             check_manifest(context, first, sites.apps[a])
             page.goto(second + "/")
@@ -151,6 +152,13 @@ def test():
             page.goto(first + "/")
             expect(page).to_have_url(first + "/_auth/login")
             assert page.evaluate("document.cookie") == ""
+            # Stale handles fall back to root even when a new form is valid.
+            stale = sites.request(a, path="/reader", headers=NAV)[1]["Location"]
+            assert "?request=" in stale
+            clock.write_text("2200")
+            page.goto(first + stale)
+            login(first, PASSWORDS[a])
+            clock.write_text("1900")
             sites.ctl(a, "policy", "--idle-ttl", "86400", "--abs-ttl", "604800", "--persistent")
             sites.restart(a, ROOT / "bin/clock_test", TEST_CLOCK=str(clock))
             page.goto(first + "/")
@@ -164,7 +172,7 @@ def test():
             clock.write_text(str(1900 + 86399 + 86400))
             page.goto(first + "/")
             expect(page).to_have_url(first + "/_auth/login")
-            print(f"Chromium {context.browser.version} manifest, sign-in, sibling isolation, logout, history, persistence and expiry passed")
+            print(f"Chromium {context.browser.version} manifest, deep links, sign-in, sibling isolation, logout, history, persistence and expiry passed")
         finally:
             context.close()
 

@@ -42,6 +42,9 @@
 			rewrite /verify?
 			header_up X-Spark-App {args[0]}
 			header_up X-Spark-Method {method}
+			# Keep escaping intact and discard the query before proxying.
+			header_up X-Spark-Path {orig_uri}
+			header_up X-Spark-Path "[?].*$" ""
 			transport http {
 				dial_timeout 2s
 				response_header_timeout 3s

@@ -34,8 +34,10 @@ package Auth_OS is
       Dest,
       Peer,
       Content_Type,
+      Original_Path,
       Cookie,
-      Payload);
+      Payload,
+      Request_Id);
    function Get
      (Context : System.Address; Id : unsigned)
       return Interfaces.C.Strings.chars_ptr
