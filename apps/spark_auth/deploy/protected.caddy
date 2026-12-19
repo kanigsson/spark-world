@@ -55,7 +55,12 @@
 			handle_response @allow {
 				request_header X-App-User {http.reverse_proxy.header.X-Spark-User}
 			}
-			@reject status 400 401 403 429 303
+			@unauthenticated status 401
+			handle_response @unauthenticated {
+				header X-Spark-Login /_auth/login
+				copy_response
+			}
+			@reject status 400 403 429 303
 			handle_response @reject {
 				copy_response
 			}
@@ -68,6 +73,7 @@
 			header_up -Cookie
 			header_up X-App-User {http.request.header.X-App-User}
 			header_down -Set-Cookie
+			header_down -X-Spark-Login
 		}
 		respond 502
 	}

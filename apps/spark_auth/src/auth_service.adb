@@ -229,9 +229,40 @@ package body Auth_Service is
          OK                        : Boolean;
          Result                    : Outcome;
       begin
-         if not B.Context_OK or not B.Permitted or Jar.Session.State = Invalid
-         then
-            return Reply (403);
+         case B.Context is
+            when Missing_Metadata                     =>
+               return
+                 Reply
+                   (403,
+                    HTML =>
+                      "Missing Fetch Metadata (Sec-Fetch-Site, Sec-Fetch-Mode or Sec-Fetch-Dest). Try a current browser or check proxy settings.");
+
+            when Invalid_Origin                       =>
+               return
+                 Reply
+                   (403,
+                    HTML =>
+                      "Missing or invalid Origin. Open this site directly over HTTPS.");
+
+            when Cross_Origin                         =>
+               return
+                 Reply
+                   (403,
+                    HTML =>
+                      "Cross-origin request denied. Open this site directly.");
+
+            when Invalid_Context | Unsupported_Method =>
+               return Reply (403, HTML => "Invalid site or request method.");
+
+            when Accepted                             =>
+               null;
+         end case;
+         if Jar.Session.State = Invalid then
+            return
+              Reply
+                (403,
+                 HTML =>
+                   "Invalid session cookie. Clear cookies for this site and sign in again.");
          end if;
          Auth_OS.Hash (Previous, Jar.Session.Value);
          if UI = 0 then
@@ -270,17 +301,29 @@ package body Auth_Service is
                    & "; Max-Age=300",
                  HTML   => Page (Action, New_Token));
          end if;
+         if Verb = "GET" then
+            return
+              Reply
+                (403,
+                 HTML =>
+                   "Open this form directly. Requires Sec-Fetch-Mode navigate and Sec-Fetch-Dest document.");
+         end if;
          if Verb /= "POST"
            or else Jar.Form.State /= Present
            or else Field (Auth_OS.Content_Type)
                    /= "application/x-www-form-urlencoded"
            or else Field (Auth_OS.Peer) = ""
          then
-            return Reply (403);
+            return
+              Reply
+                (403,
+                 HTML =>
+                   "Missing form cookie or invalid submission. Reload the form.");
          end if;
          Auth_Forms.Decode (Field (Auth_OS.Payload), Action = Login, Data);
          if not Data.Valid or else Jar.Form.Value /= Data.Challenge then
-            return Reply (403);
+            return
+              Reply (403, HTML => "Invalid form or cookie. Reload the form.");
          end if;
          Auth_OS.Hash (Form_Key, Data.Challenge);
          Gate.Submit

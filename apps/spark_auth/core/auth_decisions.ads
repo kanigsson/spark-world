@@ -25,8 +25,7 @@ is
       Count       : Account;
       Now         : Tick;
       I           : Slot) return Boolean
-   is (B.Context_OK
-       and B.Permitted
+   is (B.Context = Accepted
        and Token_State = Present
        and Owner (I) <= Count
        and Live (T (I), Now)
@@ -45,6 +44,8 @@ is
      Pre  => Unique (T),
      Post =>
        Unique (T)
+       and ((D.Result = Forbidden)
+            = (B.Context /= Accepted or Token_State = Invalid))
        and ((D.Result = Allow)
             = (for some I in Slot =>
                  Eligible (T'Old, B, Token_State, Key, Count, Now, I)))

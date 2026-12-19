@@ -15,7 +15,9 @@ X-Spark-Method. Forwarding headers and request paths never confer privileges.
 Require browser fetch metadata. Cross-origin requests may only navigate to
 a document with GET. Reject foreign or repeated Origin even on safe requests.
 Missing session redirects only a document navigation GET. Other missing
-sessions get 401. Invalid context gets 403. Throttling gets 429. Errors and
+sessions get 401. Caddy adds `X-Spark-Login: /_auth/login` to verifier
+401 responses only and strips that field from app replies. Invalid context
+gets 403 with static troubleshooting text where available. Throttling gets 429. Errors and
 unexpected replies must never reach the app. A 303 cannot replay a write.
 
 Allow at most 8192 bytes of Cookie fields and 4096 bytes of form data.

@@ -143,6 +143,11 @@ def test():
             assert sites.request(a, headers={"Sec-Fetch-Site": "same-origin"})[0] == 502
             assert len(sites.apps[a].calls) == count
             clock.write_text("1900")
+            assert page.evaluate("""async () => {
+                const r = await fetch('/api');
+                return [r.status, r.headers.get('X-Spark-Login')];
+            }""") == [401, "/_auth/login"]
+            assert len(sites.apps[a].calls) == count
             page.goto(first + "/")
             expect(page).to_have_url(first + "/_auth/login")
             assert page.evaluate("document.cookie") == ""

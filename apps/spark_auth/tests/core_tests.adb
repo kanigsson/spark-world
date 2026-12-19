@@ -7,7 +7,7 @@ with Auth_Sessions;  use Auth_Sessions;
 procedure Core_Tests is
    Key     : constant Digest := (others => 'a');
    Other   : constant Digest := (others => 'b');
-   Allowed : constant Browser := (True, False, True);
+   Allowed : constant Browser := (Accepted, False);
    Times   : constant array (1 .. 7) of Tick :=
      (0, 1, 1799, 1800, 28799, 28800, Tick'Last);
    C       : Credential;
@@ -34,7 +34,8 @@ procedure Core_Tests is
             when others    =>
                Verify
                  (Copy,
-                  (Action /= Bad_Host, True, True),
+                  ((if Action = Bad_Host then Invalid_Context else Accepted),
+                   True),
                   Present,
                   (if Action = Wrong_Key then Other else Key),
                   16,

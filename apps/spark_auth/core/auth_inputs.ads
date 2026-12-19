@@ -77,9 +77,20 @@ is
         then (for all I in 1 .. Count => Users (I) /= Id)
         else Resolve'Result <= Count and Users (Resolve'Result) = Id);
 
+   type Context_Result is
+     (Accepted,
+      Invalid_Context,
+      Missing_Metadata,
+      Cross_Origin,
+      Invalid_Origin,
+      Unsupported_Method);
+
    type Browser is record
-      Context_OK, Navigation, Permitted : Boolean;
+      Context    : Context_Result;
+      Navigation : Boolean;
    end record;
+
+   --  Keep the admission predicate independent of the diagnostic order.
    function Classify
      (App,
       Host,
@@ -90,21 +101,28 @@ is
       Site,
       Mode,
       Dest : String) return Browser
-   is (Context_OK => App = Expected_App and Host = Expected_Host,
-       Navigation =>
-         Method = "GET" and Mode = "navigate" and Dest = "document",
-       Permitted  =>
-         (Site = "same-origin"
-          or ((Site = "none" or Site = "same-site" or Site = "cross-site")
-              and Method = "GET"
-              and Mode = "navigate"
-              and Dest = "document"))
-         and ((Method = "GET" or Method = "HEAD")
-              or ((Method = "POST"
-                   or Method = "PUT"
-                   or Method = "PATCH"
-                   or Method = "DELETE")
-                  and Origin /= ""))
-         and (Origin = "" or Origin = "https://" & Expected_Host))
-   with Pre => Expected_Host'Length <= 255;
+   with
+     Pre  => Expected_Host'Length <= 255,
+     Post =>
+       Classify'Result.Navigation
+       = (Method = "GET" and Mode = "navigate" and Dest = "document")
+       and ((Classify'Result.Context = Accepted)
+            = (App = Expected_App
+               and Host = Expected_Host
+               and (Site = "same-origin"
+                    or ((Site = "none"
+                         or Site = "same-site"
+                         or Site = "cross-site")
+                        and Method = "GET"
+                        and Mode = "navigate"
+                        and Dest = "document"))
+               and ((Method = "GET" or Method = "HEAD")
+                    or ((Method = "POST"
+                         or Method = "PUT"
+                         or Method = "PATCH"
+                         or Method = "DELETE")
+                        and Origin /= ""))
+               and (Origin = "" or Origin = "https://" & Expected_Host))
+            and (if App = Expected_App and Host = Expected_Host and Site = ""
+                 then Classify'Result.Context = Missing_Metadata));
 end Auth_Inputs;

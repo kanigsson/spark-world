@@ -15,8 +15,7 @@ your machine before public use.
 Use a dedicated hostname and a private Unix socket. Provide a link to
 `/_auth/logout` for the confirmation page. Login returns to `/`. There is
 no redirect target parameter. A relative link back to `/_auth/login` lets
-a client recover from an expired session. An API call gets 401, so prompt
-for a new login and let the user decide whether to retry a write.
+a client recover from an expired session. See [API recovery](#api-recovery).
 
 * Every account has access to the whole app. A multi-user backend must
   require exactly one `X-App-User` and enforce data ownership itself.
@@ -38,6 +37,33 @@ for a new login and let the user decide whether to retry a write.
   sensitive data, administration or home control. This service has no MFA.
 
 See [the protocol](PROTOCOL.md) for the socket and status contract.
+
+## API recovery
+
+For same-origin app requests, distinguish a missing or expired session from
+an application-level 401. Caddy reserves this response header and removes
+it from backend replies. The login form's own 401 has no hint.
+
+```js
+async function appFetch(path, options = {}) {
+  const response = await fetch(path, {...options, mode: "same-origin"});
+  if (response.status === 401 &&
+      response.headers.get("X-Spark-Login") === "/_auth/login") {
+    document.getElementById("sign-in").hidden = false;
+    throw new Error("Sign in again to continue");
+  }
+  return response;
+}
+```
+
+```html
+<a id="sign-in" href="/_auth/login" target="_blank" rel="noopener" hidden>Sign in again</a>
+```
+
+Catch the error and keep unsaved edits in the original tab. Pause polling
+and further writes. After login, confirm the account is unchanged using a
+read-only app endpoint before offering a retry. Never replay writes
+automatically or show one user's draft to a different account.
 
 ## Installable web apps
 

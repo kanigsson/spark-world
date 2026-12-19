@@ -17,7 +17,7 @@ is
         Assert
           (for all J in Slot =>
              (if Eligible (T, B, Token_State, Key, Count, Now, J) then J = I));
-      if not B.Context_OK or not B.Permitted or Token_State = Invalid then
+      if B.Context /= Accepted or Token_State = Invalid then
          D := (Forbidden, 0);
       elsif Token_State = Present
         and then I /= 0

@@ -285,11 +285,22 @@ previous process might still be serving until you have checked. Close
 the route and stop the unit immediately. Only use `--offline DIR` on an
 isolated private copy. It does not activate changes.
 
+The browser fixture passed with Chromium 151 on desktop Linux. BOOX,
+Android WebView and installed mobile apps need a device check. In browser
+developer tools inspect the failing request and the 403 body. Expect
+`Sec-Fetch-Site` on every request. A document navigation requires GET,
+`Sec-Fetch-Mode: navigate` and `Sec-Fetch-Dest: document`. App fetches and
+writes require `Sec-Fetch-Site: same-origin`. Writes also require the exact
+HTTPS Origin with any nonstandard port. Check that proxies preserve these
+fields. Never synthesize missing browser headers. If the device omits them,
+use an updated browser. Some malformed requests fail earlier with a generic
+400 or 403. Avoid sharing traces containing cookies, passwords or form tokens.
+
 | Symptom | Checks |
 | --- | --- |
 | No login redirect | Use a modern HTTPS browser. Only top-level GET navigations redirect. A plain curl request can get 403. |
 | 400 or 403 | Inspect the canonical hostname, ID, Origin, Fetch Metadata, duplicate cookies, form age and referrer policy. Reload the form if another tab replaced the form cookie. Do not relax origin checks. |
-| 401 | Check account membership, password and session lifetime. Expired writes must be retried deliberately after login. |
+| 401 | With `X-Spark-Login`, [prompt for login](README.md#api-recovery). Otherwise check the app or the submitted login credentials. Expired writes must be retried deliberately after login. |
 | 429 | One in-flight hash per app. Fixed 60-second windows admit 6 checks per account, 12 per peer bucket, 30 per app. Unknown names share a bucket. Keyed peer hashing into 256 buckets can cause shared throttling. Wait for the window, check session capacity and inspect the service. |
 | 502 or 503 | Check both services, socket ownership, Caddy's effective groups, service logs and resource limits. Never temporarily proxy around the gate. |
 

@@ -146,4 +146,51 @@ is
       end loop;
       return Cursor.Result;
    end Parse;
+   function Classify
+     (App,
+      Host,
+      Expected_App,
+      Expected_Host,
+      Method,
+      Origin,
+      Site,
+      Mode,
+      Dest : String) return Browser
+   is
+      Navigation : constant Boolean :=
+        Method = "GET" and Mode = "navigate" and Dest = "document";
+      Context    : Context_Result;
+   begin
+      if App /= Expected_App or Host /= Expected_Host then
+         Context := Invalid_Context;
+      elsif Site = ""
+        or else (Site /= "same-origin"
+                 and Method = "GET"
+                 and (Mode = "" or Dest = ""))
+      then
+         Context := Missing_Metadata;
+      elsif Site /= "same-origin"
+        and not (Navigation
+                 and (Site = "none"
+                      or Site = "same-site"
+                      or Site = "cross-site"))
+      then
+         Context := Cross_Origin;
+      elsif Method /= "GET"
+        and Method /= "HEAD"
+        and Method /= "POST"
+        and Method /= "PUT"
+        and Method /= "PATCH"
+        and Method /= "DELETE"
+      then
+         Context := Unsupported_Method;
+      elsif (Origin = "" and Method /= "GET" and Method /= "HEAD")
+        or (Origin /= "" and Origin /= "https://" & Expected_Host)
+      then
+         Context := Invalid_Origin;
+      else
+         Context := Accepted;
+      end if;
+      return (Context, Navigation);
+   end Classify;
 end Auth_Inputs;

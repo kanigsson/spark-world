@@ -42,7 +42,7 @@ def listen(stack, path):
     server = stack.enter_context(socketserver.UnixStreamServer(str(path), Recorder))
     server.calls = []
     server.assets = {}
-    server.reply = 200, {"Set-Cookie": "bad=1", "Access-Control-Allow-Origin": "*"}
+    server.reply = 200, {"Content-Type": "text/html", "Set-Cookie": "bad=1", "Access-Control-Allow-Origin": "*"}
     threading.Thread(target=server.serve_forever, args=(0.02,), daemon=True).start()
     stack.callback(server.shutdown)
     return server
@@ -152,6 +152,11 @@ def test():
             method, path, headers, data = auth.calls[-1]
             assert (method, path, data) == ("GET", "/verify", b"")
             assert headers["X-Spark-Method"] == "POST" and headers["X-Spark-App"] == site
+            app.reply = 401, {"X-Spark-Login": "/_auth/login"}
+            status, h, _ = edge.request(site)
+            assert status == 401 and "X-Spark-Login" not in h
+            assert len(app.calls) == 1
+            app.calls.clear()
             auth.shutdown()
             auth.server_close()
             assert edge.request(site, path="/?SECRET_QUERY", headers={

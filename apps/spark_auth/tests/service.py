@@ -80,7 +80,7 @@ class Sites(Edge):
                 assert attr in cookie
             assert "Domain" not in cookie
             return cookie.split(";")[0]
-        assert "Set-Cookie" not in fields
+        assert "Set-Cookie" not in fields and "X-Spark-Login" not in fields
 
     def verify_socket(self, site, fields):
         conn = http.client.HTTPConnection("localhost", timeout=3)
@@ -125,7 +125,16 @@ def test():
             bad.write_bytes(content)
             assert subprocess.run([DAEMON, a, bad, "--check"], capture_output=True).returncode
         assert s.request(a, headers=NAV)[0] == 303
-        assert s.request(a, headers=SAME)[0] == 401
+        status, headers, _ = s.request(a, headers=SAME)
+        assert status == 401 and headers.get_all("X-Spark-Login") == ["/_auth/login"]
+        for path in ["/", "/_auth/login"]:
+            status, fields, body = s.request(a, path=path)
+            assert status == 403 and b"Sec-Fetch-Site" in body and "X-Spark-Login" not in fields
+        assert b"Sec-Fetch-Mode" in s.request(a, path="/_auth/login", headers=SAME)[2]
+        status, _, body = s.request(a, "POST", headers={**SAME, "Origin":"null"})
+        assert status == 403 and b"invalid Origin" in body
+        status, _, body = s.request(a, headers={**SAME, "Cookie":"__Host-spark=bad"})
+        assert status == 403 and b"Invalid session cookie" in body
         assert s.request(a, "POST", headers={**SAME, "Origin": "https://" + s.host(a)})[0] == 401
         for origin in ["null", "", "https://" + s.host(b)]:
             path, hdr, csrf = s.form(a)
