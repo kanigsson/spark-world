@@ -1,3 +1,4 @@
+with Login_Tests;
 with Ada.Text_IO;
 with Auth_Decisions; use Auth_Decisions;
 with Auth_Inputs;    use Auth_Inputs;
@@ -85,5 +86,6 @@ begin
           = Invalid);
    pragma
      Assert (Parse ("foo=1; __Host-spark=" & C.Value).Session.State = Present);
+   Login_Tests;
    Ada.Text_IO.Put_Line ("Core tests passed");
 end Core_Tests;

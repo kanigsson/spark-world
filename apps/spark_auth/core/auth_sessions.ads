@@ -52,4 +52,25 @@ is
      Post =>
        Unique (T)
        and T = (T'Old with delta I => (T'Old (I) with delta Seen => Now));
+
+   procedure Install
+     (T     : in out Store;
+      User  : User_Id;
+      Key   : Digest;
+      Now   : Tick;
+      Added : out Index)
+   with
+     Pre  => Unique (T),
+     Post =>
+       Unique (T)
+       and (if Added = 0
+            then
+              T = T'Old
+              and ((for some J in Slot => T (J).Used and T (J).Key = Key)
+                   or (for all I in Slot =>
+                         Owner (I) /= User or Live (T (I), Now)))
+            else
+              Owner (Added) = User
+              and not Live (T'Old (Added), Now)
+              and T = (T'Old with delta Added => (True, Key, Now, Now)));
 end Auth_Sessions;

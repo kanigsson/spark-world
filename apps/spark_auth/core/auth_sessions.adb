@@ -27,4 +27,28 @@ is
    begin
       T (I).Seen := Now;
    end Touch;
+
+   procedure Install
+     (T     : in out Store;
+      User  : User_Id;
+      Key   : Digest;
+      Now   : Tick;
+      Added : out Index) is
+   begin
+      Added := 0;
+      if Find (T, Key) /= 0 then
+         return;
+      end if;
+      for I in Slot loop
+         if Owner (I) = User and then not Live (T (I), Now) then
+            T (I) := (True, Key, Now, Now);
+            Added := I;
+            return;
+         end if;
+         pragma
+           Loop_Invariant
+             (for all J in Slot'First .. I =>
+                Owner (J) /= User or Live (T (J), Now));
+      end loop;
+   end Install;
 end Auth_Sessions;
