@@ -31,7 +31,7 @@ is
      Post =>
        (if Item'Old.State = Absent and Is_Token (Raw)
         then Item.State = Present and Item.Value = Raw
-        else Item.State = Invalid);
+        else Item = (Invalid, Item'Old.Value));
 
    --  Find the next delimiter or the sentinel one past the input.
    function Boundary (S : String; Separator : Character) return Positive
@@ -48,12 +48,22 @@ is
       Session, Form : Credential;
    end record;
 
+   function Reference
+     (S : String; First : Positive; Acc : Cookies) return Cookies
+   with
+     Ghost,
+     Pre                => S'First = 1 and S'Length <= 8192,
+     Subprogram_Variant => (Increases => First);
+   --  A left fold over complete cookie pairs. The executable parser must
+   --  equal this reference even for duplicate, malformed or unrelated fields.
+
    function Parse (S : String) return Cookies
    with
      Pre  => S'First = 1 and S'Length <= 8192,
      Post =>
-       (if Parse'Result.Session.State = Present
-        then Is_Token (Parse'Result.Session.Value))
+       Parse'Result = Reference (S, 1, (others => <>))
+       and (if Parse'Result.Session.State = Present
+            then Is_Token (Parse'Result.Session.Value))
        and (if Parse'Result.Form.State = Present
             then Is_Token (Parse'Result.Form.Value));
 

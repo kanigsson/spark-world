@@ -53,6 +53,42 @@ is
       end if;
    end Start;
 
+   procedure Submit
+     (W              : in out Worker;
+      C              : in out Counters;
+      F              : in out Forms;
+      T              : in out Store;
+      Action         : Purpose;
+      Form, Previous : Digest;
+      Replace        : Boolean;
+      User           : Account;
+      Peer           : Source;
+      Now            : Tick;
+      Job            : out Attempt;
+      Status         : out Admission)
+   is
+      OK : Boolean;
+   begin
+      Job := (others => <>);
+      Consume (F, Action, Form, Now, OK);
+      if not OK then
+         Status := Expired;
+      elsif Action = Logout then
+         if Replace then
+            Revoke (T, Previous);
+         end if;
+         Status := Signed_Out;
+      else
+         Start (W, C, User, Peer, Form, Now, OK);
+         if OK then
+            Status := Check_Password;
+            Job := W.Job;
+         else
+            Status := Throttled;
+         end if;
+      end if;
+   end Submit;
+
    procedure Finish
      (W                : in out Worker;
       T                : in out Store;

@@ -18,7 +18,15 @@ prove:
 flow:
 	$(PROOF) --mode=flow
 .PHONY: browser-test bench
-browser-test: build
+browser-test: test-clock
 	python3 tests/browser.py
 bench: build
 	python3 tests/load.py
+
+# A separate binary lets the browser test move past deadlines in seconds.
+.PHONY: test-clock
+# Use the same compiler as GPRbuild even if there is no system cc.
+CC = gcc
+test-clock: build
+	$(CC) -c tests/test_clock.c -o obj/test_clock.o
+	$(GPRBUILD) -p -P spark_auth.gpr -o clock_test -largs $(CURDIR)/obj/test_clock.o -Wl,--wrap=auth_now

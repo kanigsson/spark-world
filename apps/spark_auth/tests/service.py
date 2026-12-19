@@ -1,7 +1,8 @@
 """Exercise the release binaries and bundled routes with ephemeral accounts."""
 import contextlib
+import http.client
 import os
-from pathlib import Path
+import socket
 import re
 import stat
 import subprocess
@@ -34,13 +35,14 @@ class Sites(Edge):
         assert (res.returncode == 0) == succeeds, (args, res.stderr)
         assert "$argon2" not in res.stdout.decode()
 
-    def restart(self, site):
+    def restart(self, site, binary=DAEMON, **extra):
         if site in self.services:
             stop(self.services[site])
         directory = self.dir / site
         for name in ("ui.sock", "verify.sock"):
             (directory / name).unlink(missing_ok=True)
-        proc = subprocess.Popen([DAEMON, site, self.dir / (site + ".conf"), directory],
+        proc = subprocess.Popen([binary, site, self.dir / (site + ".conf"), directory],
+                                env=dict(os.environ, **extra),
                                 stderr=self.stack.enter_context(self.events.open("ab")))
         self.stack.callback(stop, proc)
         self.services[site] = proc
@@ -80,6 +82,25 @@ class Sites(Edge):
             return cookie.split(";")[0]
         assert "Set-Cookie" not in fields
 
+    def verify_socket(self, site, fields):
+        conn = http.client.HTTPConnection("localhost", timeout=3)
+        conn.sock = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+        conn.sock.settimeout(3)
+        conn.sock.connect(str(self.dir / site / "verify.sock"))
+        try:
+            conn.putrequest("GET", "/verify", skip_host=True)
+            conn.putheader("Host", self.host(site))
+            conn.putheader("Sec-Fetch-Site", "same-origin")
+            conn.putheader("X-Spark-Method", "GET")
+            for name, val in fields:
+                conn.putheader(name, val)
+            conn.endheaders()
+            response = conn.getresponse()
+            response.read()
+            return response.status
+        finally:
+            conn.close()
+
     def private(self, site, cookie):
         return self.request(site, headers={**SAME, "Cookie": cookie})[0]
 
@@ -88,6 +109,8 @@ def test():
     with contextlib.ExitStack() as stack:
         s = Sites(stack)
         a, b = SITES
+        subprocess.run([ROOT / "deploy/check-edge", s.host(a), "127.0.0.1"],
+                       env=dict(os.environ, CURL_CA_BUNDLE=str(s.dir / "cert")), check=True)
         s.ctl(a, "add-user", "alice", succeeds=False)
         s.ctl(a, "add-user", "bob", password="short", succeeds=False)
         s.ctl(a, "list")
@@ -117,9 +140,16 @@ def test():
         s.login(a, PASSWORDS[b], expected=401)
         s.login(a, user="unknown", expected=401)
         one = s.login(a)
+        fields = [("Cookie", one), ("X-Spark-App", a)]
+        assert s.verify_socket(a, fields) == 204
+        assert s.verify_socket(a, fields + [("Cookie", one)]) == 403
+        assert s.verify_socket(a, fields + [("Cookie", "unrelated=1")]) == 204
+        assert s.verify_socket(a, fields + [("X-Spark-App", a)]) == 400
+        assert s.verify_socket(a, [("Cookie", one), ("X-Spark-App", b)]) == 403
+        assert s.verify_socket(a, fields + [("Origin", "null"), ("Origin", "null")]) == 400
         assert s.private(b, one) == 401
         assert s.private(a, one + "; " + one) == 403
-        assert s.private(a, one.upper().replace("__HOST-SPARK", "__Host-spark")) == 403
+        assert s.private(a, "__Host-spark=" + "A" * 64) == 403
         assert not s.apps[a].calls and not s.apps[b].calls
         assert s.private(a, one) == 200
         assert s.apps[a].calls.pop()[2]["X-App-User"] == "alice"

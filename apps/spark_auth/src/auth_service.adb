@@ -95,7 +95,7 @@ package body Auth_Service is
          User           : Account;
          Peer           : Auth_Limits.Source;
          Job            : out Attempt;
-         Status         : out Natural);
+         Status         : out Admission);
       procedure Complete
         (Job              : Attempt;
          Success, Replace : Boolean;
@@ -125,29 +125,22 @@ package body Auth_Service is
          User           : Account;
          Peer           : Auth_Limits.Source;
          Job            : out Attempt;
-         Status         : out Natural)
-      is
-         Now : constant Tick := Auth_OS.Now;
-         OK  : Boolean;
+         Status         : out Admission) is
       begin
-         Job := (others => <>);
-         Consume (Pending, Action, Form, Now, OK);
-         if not OK then
-            Status := 403;
-         elsif Action = Logout then
-            if Replace then
-               Revoke (Sessions, Previous);
-            end if;
-            Status := 303;
-         else
-            Start (Worker_State, Limits, User, Peer, Form, Now, OK);
-            if OK then
-               Status := 0;
-               Job := Worker_State.Job;
-            else
-               Status := 429;
-            end if;
-         end if;
+         Auth_Login.Submit
+           (Worker_State,
+            Limits,
+            Pending,
+            Sessions,
+            Action,
+            Form,
+            Previous,
+            Replace,
+            User,
+            Peer,
+            Auth_OS.Now,
+            Job,
+            Status);
       end Submit;
       procedure Complete
         (Job              : Attempt;
@@ -232,7 +225,7 @@ package body Auth_Service is
          New_Token                 : Token;
          Data                      : Auth_Forms.Submission;
          Job                       : Attempt;
-         Status                    : Natural;
+         Status                    : Admission;
          OK                        : Boolean;
          Result                    : Outcome;
       begin
@@ -299,16 +292,16 @@ package body Auth_Service is
             Auth_Limits.Source (Auth_OS.Bucket (To_C (Field (Auth_OS.Peer)))),
             Job,
             Status);
-         if Status = 303 then
+         if Status = Signed_Out then
             return
               Reply
                 (303,
                  Location => Login_Path,
                  Cookie   => Session_Cookie & Attributes & "; Max-Age=0");
-         elsif Status /= 0 then
+         elsif Status /= Check_Password then
             return
               Reply
-                (Status,
+                ((if Status = Expired then 403 else 429),
                  HTML =>
                    "Form expired or busy. <a href=/_auth/login>Try again</a>");
          end if;

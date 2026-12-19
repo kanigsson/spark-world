@@ -1,0 +1,28 @@
+#!/bin/sh
+# Read-only unauthenticated smoke check. Never send credentials.
+set -eu
+host=${1:?usage: check-edge HOST [IP]}
+dns=${host%%:*}
+port=${host#*:}
+if [ "$port" = "$host" ]; then port=443; fi
+case "$port" in *[!0-9]*|'') echo "Expected a numeric port" >&2; exit 2 ;; esac
+case "$dns" in
+    *[!a-z0-9.-]*|'') echo 'Expected a lowercase DNS hostname' >&2; exit 2 ;;
+esac
+address=${2:-}
+probe() {
+    if [ -n "$address" ]; then
+        set -- --resolve "$dns:$port:$address" "$@"
+    fi
+    curl --disable --silent --show-error --noproxy '*' --max-time 10 \
+        --output /dev/null --write-out '%{http_code} %{redirect_url}' \
+        "$@"
+}
+api=$(probe -H 'Sec-Fetch-Site: same-origin' -H 'X-App-User: fake' "https://$host/")
+[ "$api" = '401 ' ] || { echo "Unexpected API status ${api%% *}" >&2; exit 1; }
+nav=$(probe -H 'Sec-Fetch-Site: none' -H 'Sec-Fetch-Mode: navigate' \
+    -H 'Sec-Fetch-Dest: document' "https://$host/")
+[ "$nav" = "303 https://$host/_auth/login" ] || { echo 'Unexpected login redirect' >&2; exit 1; }
+reserved=$(probe "https://$host/_auth/verify")
+[ "$reserved" = '404 ' ] || { echo 'Unexpected reserved route' >&2; exit 1; }
+echo "Expected unauthenticated responses from $host"

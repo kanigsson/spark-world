@@ -3,7 +3,7 @@ import contextlib
 import os
 
 from playwright.sync_api import sync_playwright, expect
-from service import PASSWORDS, Sites, SITES
+from service import PASSWORDS, Sites, SITES, ROOT
 
 
 def test():
@@ -63,7 +63,20 @@ def test():
             expect(page).to_have_url(first + "/_auth/login")
             page.goto(second + "/")
             expect(page).to_have_title("Protected")
-            print(f"Chromium {browser.version} sign-in, sibling isolation, logout and history passed")
+            clock = sites.dir / "clock"
+            clock.write_text("100")
+            sites.restart(a, ROOT / "bin/clock_test", TEST_CLOCK=str(clock))
+            page.goto(first + "/")
+            login(first, PASSWORDS[a])
+            count = len(sites.apps[a].calls)
+            clock.write_text("-1")
+            assert sites.request(a, headers={"Sec-Fetch-Site": "same-origin"})[0] == 502
+            assert len(sites.apps[a].calls) == count
+            clock.write_text("1900")
+            page.goto(first + "/")
+            expect(page).to_have_url(first + "/_auth/login")
+            assert page.evaluate("document.cookie") == ""
+            print(f"Chromium {browser.version} sign-in, sibling isolation, logout, history and expiry passed")
         finally:
             browser.close()
 

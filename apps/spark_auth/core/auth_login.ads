@@ -80,6 +80,53 @@ is
                  then W.Busy and W.Job = (W'Old.Job.Id + 1, Now, User, Form)
                  else W = W'Old and C = C'Old);
 
+   type Admission is (Expired, Signed_Out, Throttled, Check_Password);
+   procedure Submit
+     (W              : in out Worker;
+      C              : in out Counters;
+      F              : in out Forms;
+      T              : in out Store;
+      Action         : Purpose;
+      Form, Previous : Digest;
+      Replace        : Boolean;
+      User           : Account;
+      Peer           : Source;
+      Now            : Tick;
+      Job            : out Attempt;
+      Status         : out Admission)
+   with
+     Pre  => Unique (T),
+     Post =>
+       Unique (T)
+       and ((Status = Expired)
+            = (for all I in Position =>
+                 not Matches (F'Old.Items (I), Action, Form, Now)))
+       and (for all I in Position =>
+              not Matches (F.Items (I), Action, Form, Now))
+       and ((Status = Signed_Out) = (Action = Logout and Status /= Expired))
+       and (if Status = Signed_Out and Replace
+            then
+              (for all I in Slot =>
+                 (if T'Old (I).Key = Previous
+                  then not T (I).Used
+                  else T (I) = T'Old (I)))
+            else T = T'Old)
+       and ((Status = Check_Password)
+            = (Status /= Expired
+               and Action = Login
+               and not W'Old.Busy
+               and W'Old.Job.Id < Tick'Last
+               and Eligible (C'Old, User, Peer, Now)))
+       and (if Status = Check_Password
+            then
+              W.Busy
+              and W.Job = Job
+              and Job.User = User
+              and Job.Form = Form
+              and Job.Started = Now
+              and Job.Id > W'Old.Job.Id
+            else W = W'Old and C = C'Old);
+
    function Authenticated
      (W : Worker; Job : Attempt; Success : Boolean; Now : Tick) return Boolean
    is (W.Busy
