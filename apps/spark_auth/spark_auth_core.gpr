@@ -1,0 +1,7 @@
+project Spark_Auth_Core is
+   for Source_Dirs use ("core");
+   for Object_Dir use "obj/core";
+   package Compiler is
+      for Default_Switches ("Ada") use ("-gnat2022", "-O2", "-gnato");
+   end Compiler;
+end Spark_Auth_Core;

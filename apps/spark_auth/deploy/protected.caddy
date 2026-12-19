@@ -1,0 +1,74 @@
+# Arguments are the instance ID, private auth directory and app socket.
+(spark_protected) {
+	route {
+		header {
+			Cache-Control "private, no-store"
+			+Content-Security-Policy "frame-ancestors 'none'; worker-src 'none'"
+			X-Content-Type-Options nosniff
+			Referrer-Policy no-referrer
+			-Access-Control-Allow-*
+			defer
+		}
+		@upgrade header Upgrade *
+		respond @upgrade 403
+		@override header X-HTTP-Method-Override *
+		respond @override 403
+		@override2 header X-Method-Override *
+		respond @override2 403
+		@override3 header X-HTTP-Method *
+		respond @override3 403
+		request_header -Connection
+		request_header -Authorization
+		request_header -Remote-*
+		request_header -Remote_*
+		request_header -X-*
+		request_header -X_*
+
+		@ui path /_auth/login /_auth/logout
+		reverse_proxy @ui unix/{args[1]}/ui.sock {
+			header_up X-Spark-App {args[0]}
+			header_up X-Spark-Peer {remote_host}
+			transport http {
+				dial_timeout 2s
+				response_header_timeout 8s
+				keepalive off
+			}
+		}
+		@reserved path /_auth /_auth/*
+		respond @reserved 404
+
+		reverse_proxy unix/{args[1]}/verify.sock {
+			method GET
+			rewrite /verify?
+			header_up X-Spark-App {args[0]}
+			header_up X-Spark-Method {method}
+			transport http {
+				dial_timeout 2s
+				response_header_timeout 3s
+				keepalive off
+			}
+			@allow {
+				status 204
+				header X-Spark-Decision allow
+				header X-Spark-User *
+			}
+			handle_response @allow {
+				request_header X-App-User {http.reverse_proxy.header.X-Spark-User}
+			}
+			@reject status 401 403 429 303
+			handle_response @reject {
+				copy_response
+			}
+			handle_response {
+				respond 502
+			}
+		}
+		@valid header_regexp X-App-User "^[a-z0-9-]{1,32}$"
+		reverse_proxy @valid unix/{args[2]} {
+			header_up -Cookie
+			header_up X-App-User {http.request.header.X-App-User}
+			header_down -Set-Cookie
+		}
+		respond 502
+	}
+}

@@ -1,0 +1,22 @@
+{
+	admin off
+	servers {
+		strict_sni_host on
+		max_header_size 24KB
+		timeouts {
+			read_header 5s
+			read_body 15s
+			write 30s
+			idle 60s
+		}
+	}
+	log default {
+		format filter {
+			fields {
+				request>headers delete
+				request>uri delete
+				resp_headers delete
+			}
+		}
+	}
+}

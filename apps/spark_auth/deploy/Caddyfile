@@ -1,0 +1,6 @@
+import global.caddy
+import protected.caddy
+
+notes.example.net {
+	import spark_protected notes /run/spark-auth-notes /run/notes/app.sock
+}
