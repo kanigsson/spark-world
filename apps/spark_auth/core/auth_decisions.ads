@@ -24,11 +24,12 @@ is
       Key         : Digest;
       Count       : Account;
       Now         : Tick;
-      I           : Slot) return Boolean
+      I           : Slot;
+      Policy      : Session_Policy := Strict) return Boolean
    is (B.Context = Accepted
        and Token_State = Present
        and Owner (I) <= Count
-       and Live (T (I), Now)
+       and Live (T (I), Now, Policy)
        and T (I).Key = Key)
    with Ghost;
 
@@ -39,7 +40,8 @@ is
       Key         : Digest;
       Count       : Account;
       Now         : Tick;
-      D           : out Decision)
+      D           : out Decision;
+      Policy      : Session_Policy := Strict)
    with
      Pre  => Unique (T),
      Post =>
@@ -48,11 +50,12 @@ is
             = (B.Context /= Accepted or Token_State = Invalid))
        and ((D.Result = Allow)
             = (for some I in Slot =>
-                 Eligible (T'Old, B, Token_State, Key, Count, Now, I)))
+                 Eligible (T'Old, B, Token_State, Key, Count, Now, I, Policy)))
        and (if D.Result = Allow
             then
               (for all I in Slot =>
-                 (if Eligible (T'Old, B, Token_State, Key, Count, Now, I)
+                 (if Eligible
+                       (T'Old, B, Token_State, Key, Count, Now, I, Policy)
                   then
                     D.User = Owner (I)
                     and T (I) = (T'Old (I) with delta Seen => Now)

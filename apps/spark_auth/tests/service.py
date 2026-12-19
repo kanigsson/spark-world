@@ -68,7 +68,7 @@ class Sites(Edge):
                "Cookie": cookie + ("; " + session if session else "")}
         return path, hdr, csrf
 
-    def login(self, site, password=None, user="alice", expected=303, session=""):
+    def login(self, site, password=None, user="alice", expected=303, session="", max_age=None):
         path, hdr, csrf = self.form(site, session=session)
         data = urlencode(dict(csrf=csrf, user=user, password=password or PASSWORDS[site]))
         status, fields, _ = self.request(site, "POST", path, data, hdr)
@@ -79,6 +79,8 @@ class Sites(Edge):
             for attr in ["Secure", "HttpOnly", "SameSite=Lax", "Path=/"]:
                 assert attr in cookie
             assert "Domain" not in cookie
+            assert [v for v in cookie.split("; ") if v.startswith("Max-Age=")] == (
+                [] if max_age is None else [f"Max-Age={max_age}"])
             return cookie.split(";")[0]
         assert "Set-Cookie" not in fields and "X-Spark-Login" not in fields
 
@@ -117,6 +119,27 @@ def test():
         config = s.dir / "notes.conf"
         assert stat.S_IMODE(config.stat().st_mode) == 0o600
         good = config.read_bytes()
+        for invalid in ("idle_ttl=0", "idle_ttl=-1", "abs_ttl=100", "idle_ttl=2_000",
+                        "idle_ttl=604801 abs_ttl=2592000", "abs_ttl=2592001",
+                        "persistent=yes", "idle_ttl=1 idle_ttl=2", "abs_ttl", "other=1"):
+            bad = s.dir / "bad"
+            bad.write_bytes(good.replace(b"\n", b" " + invalid.encode() + b"\n", 1))
+            assert subprocess.run([DAEMON, a, bad, "--check"], capture_output=True).returncode, invalid
+        s.ctl(a, "policy", "--idle-ttl", "36000", succeeds=False)
+        s.ctl(a, "policy", "--abs-ttl", "600 persistent=true", succeeds=False)
+        assert config.read_bytes() == good
+        s.ctl(a, "policy", "--idle-ttl", "604800", "--abs-ttl", "2592000")
+        s.ctl(a, "policy", "--persistent")
+        s.ctl(a, "add-user", "temporary", password=PASSWORDS[b])
+        s.ctl(a, "disable-user", "temporary")
+        s.restart(a)
+        saved = s.login(a, max_age=2592000)
+        assert s.private(a, saved) == 200
+        s.ctl(a, "policy", "--reset")
+        assert config.read_bytes() == good
+        s.restart(a)
+        assert s.private(a, saved) == 401
+        s.apps[a].calls.clear()
         for content in [b"", good.replace(b"m=65536", b"m=99999"),
                         good + good.splitlines(keepends=True)[1],
                         good.replace(b"alice", b"ALICE"), good[:-2], b"x" * 4097,

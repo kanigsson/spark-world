@@ -87,6 +87,29 @@ begin
           = Invalid);
    pragma
      Assert (Parse ("foo=1; __Host-spark=" & C.Value).Session.State = Present);
+   declare
+      Long  : constant Session_Policy := (86_400, 604_800);
+      Added : Index;
+      Slots : Store;
+   begin
+      Install (Slots, 1, Key, 0, Added, Long);
+      pragma Assert (Added = 1);
+      Verify (Slots, Allowed, Present, Key, 1, 86_399, D, Long);
+      pragma Assert (D.Result = Allow and Slots (1).Seen = 86_399);
+      Install (Slots, 1, Other, 86_400, Added, Long);
+      pragma Assert (Added = 2);
+      Verify (Slots, Allowed, Present, Key, 1, 172_799, D, Long);
+      pragma Assert (D.Result = Unauthenticated);
+      Revoke (Slots, Other);
+      pragma Assert (Find (Slots, Other) = 0);
+      Install (Slots, 1, Other, 172_799, Added, Long);
+      pragma Assert (Added = 1);
+      Slots (1) := (True, Other, 0, 604_798);
+      Verify (Slots, Allowed, Present, Other, 1, 604_799, D, Long);
+      pragma Assert (D.Result = Allow);
+      Verify (Slots, Allowed, Present, Other, 1, 604_800, D, Long);
+      pragma Assert (D.Result = Unauthenticated);
+   end;
    Login_Tests;
    Ada.Text_IO.Put_Line ("Core tests passed");
 end Core_Tests;

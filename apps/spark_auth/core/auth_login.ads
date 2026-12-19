@@ -144,7 +144,8 @@ is
       Success, Replace : Boolean;
       Previous, Fresh  : Digest;
       Now              : Tick;
-      Result           : out Outcome)
+      Result           : out Outcome;
+      Policy           : Session_Policy := Strict)
    with
      Pre  => Unique (T),
      Post =>
@@ -156,9 +157,14 @@ is
        and (if Result = Issued
             then
               (for some I in Slot =>
-                 Owner (I) = Job.User and T (I) = (True, Fresh, Now, Now))
+                 Owner (I) = Job.User
+                 and T (I) = (True, Fresh, Now, Now)
+                 and Live (T (I), Now, Policy)
+                 and (not Live (T'Old (I), Now, Policy)
+                      or (Replace and T'Old (I).Key = Previous)))
               and (for all I in Slot =>
-                     (if Owner (I) /= Job.User
+                     (if (Owner (I) /= Job.User
+                          or Live (T'Old (I), Now, Policy))
                         and (not Replace or T'Old (I).Key /= Previous)
                       then T (I) = T'Old (I)))
               and (if Replace

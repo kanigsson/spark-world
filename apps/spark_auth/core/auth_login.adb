@@ -96,7 +96,8 @@ is
       Success, Replace : Boolean;
       Previous, Fresh  : Digest;
       Now              : Tick;
-      Result           : out Outcome)
+      Result           : out Outcome;
+      Policy           : Session_Policy := Strict)
    is
       Candidate : Store := T;
       Added     : Index;
@@ -112,7 +113,7 @@ is
       if Replace then
          Revoke (Candidate, Previous);
       end if;
-      Install (Candidate, Job.User, Fresh, Now, Added);
+      Install (Candidate, Job.User, Fresh, Now, Added, Policy);
       if Added = 0 then
          Result := Full;
       else

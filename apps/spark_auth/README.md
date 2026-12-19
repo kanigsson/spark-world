@@ -81,7 +81,9 @@ the session to Caddy and the app receives only the verified identity.
 The browser test checks Chromium's installability diagnostics after login
 without a service worker. This does not provide offline use, push notifications
 or a guarantee that a particular mobile browser offers installation.
-Keep `worker-src 'none'` and `private, no-store` in place.
+Keep `worker-src 'none'` and `private, no-store` in place. The default
+session lasts 30 minutes idle and at most eight hours. For a trusted device,
+see [per-site lifetimes and cookie persistence](DEPLOY.md#session-policy).
 
 ## Build and verify from the spark-world checkout
 

@@ -147,7 +147,8 @@ each account change. The first add starts the service. Verify the result
 each time. The file is `/etc/spark-auth/notes.conf`, mode 0600, owned by
 root. The header binds the instance ID to a lowercase HTTPS host without
 a scheme, path or trailing slash. Include a port only for nonstandard
-HTTPS. Other rows contain unique usernames and encoded Argon2id hashes.
+HTTPS. Optional session settings follow the host on the same line (section 7).
+Other rows contain unique usernames and encoded Argon2id hashes.
 Use the CLI. The daemon rejects mismatched instances, duplicate accounts,
 more than 16 users and hash profiles other than its fixed profile.
 [Systemd credentials](https://man7.org/linux/man-pages/man5/systemd.exec.5.html)
@@ -304,9 +305,38 @@ use an updated browser. Some malformed requests fail earlier with a generic
 | 429 | One in-flight hash per app. Fixed 60-second windows admit 6 checks per account, 12 per peer bucket, 30 per app. Unknown names share a bucket. Keyed peer hashing into 256 buckets can cause shared throttling. Wait for the window, check session capacity and inspect the service. |
 | 502 or 503 | Check both services, socket ownership, Caddy's effective groups, service logs and resource limits. Never temporarily proxy around the gate. |
 
+### Session policy
+
+Existing files keep the defaults. Use this optional profile only on a
+trusted personal device. It changes **every user and device of this site**.
+An unattended device or a copied cookie can retain access longer. Use
+screen locking and restart the instance immediately if a device is lost.
+
+```sh
+# 24 hours idle, seven days absolute, survive a browser restart
+sudo "$ctl" notes policy --idle-ttl 86400 --abs-ttl 604800 --persistent
+sudo "$ctl" notes list
+sudo systemctl status spark-auth@notes
+```
+
+To revert all three settings use `sudo "$ctl" notes policy --reset`. Each policy edit restarts
+the instance, discarding all sessions. Omitted flags preserve settings.
+`--no-persistent` restores a session cookie. The header suffix for this
+profile is `idle_ttl=86400 abs_ttl=604800 persistent=true`. TTLs are whole
+decimal seconds. Idle must be between 1 and 604800 (7 days), absolute
+between 1 and 2592000 (30 days), and idle cannot exceed absolute. The
+daemon rejects invalid settings. For rollback to an older binary, remove
+the suffix with the new controller before downgrading.
+
+By default the cookie has no explicit lifetime. Some browsers restore
+session cookies. With persistence its Max-Age is the absolute limit and
+does not extend on refresh. The server still checks both deadlines, even
+if a browser retains a stale cookie. Sessions never survive daemon restart.
+Verify login, browser restart, expiry and logout on the actual device.
+
 There are four session slots per user. At capacity sign out on another
-device, wait for expiry, or restart the instance. Session inactivity expires
-at 30 minutes and absolute lifetime at 8 hours, including suspended time.
+device, wait for expiry, or restart the instance. Default inactivity expiry is
+30 minutes and absolute lifetime is 8 hours, including suspended time.
 Any permitted request, including background polling, refreshes idle time.
 A request already admitted can still complete after logout. Each form is
 single-use and expires at five minutes. Only the newest 256 forms are

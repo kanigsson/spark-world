@@ -51,6 +51,11 @@ def main():
     for cmd in ("add-user", "change-password", "disable-user"):
         sub.add_parser(cmd).add_argument("user", type=identifier)
     sub.add_parser("list")
+    policy = sub.add_parser("policy", help="update session limits in seconds")
+    policy.add_argument("--idle-ttl")
+    policy.add_argument("--abs-ttl")
+    policy.add_argument("--persistent", action=argparse.BooleanOptionalAction)
+    policy.add_argument("--reset", action="store_true")
     args = parser.parse_args()
     directory = args.offline or Path("/etc/spark-auth")
     config = directory / (args.app + ".conf")
@@ -79,15 +84,35 @@ def main():
             for user in users:
                 print(user)
             return
-        if args.action == "add-user":
-            if args.user in users or len(users) >= 16:
-                sys.exit("Account exists or app is full")
-        elif args.user not in users:
-            sys.exit("Unknown account")
-        if args.action == "disable-user":
-            del users[args.user]
+        if args.action == "policy":
+            app, host, *options = first.split()
+            settings = dict(option.split("=") for option in options)
+            changed = False
+            for key in ("idle_ttl", "abs_ttl"):
+                value = getattr(args, key)
+                if value is not None:
+                    if not re.fullmatch("[0-9]{1,7}", value):
+                        parser.error("expected seconds as decimal digits")
+                    settings[key] = value
+                    changed = True
+            if args.persistent is not None:
+                settings["persistent"] = str(args.persistent).lower()
+                changed = True
+            if args.reset == changed:
+                parser.error("supply policy changes or --reset alone")
+            if args.reset:
+                settings.clear()
+            first = " ".join([app, host] + [f"{k}={v}" for k, v in settings.items()])
         else:
-            users[args.user] = password_hash()
+            if args.action == "add-user":
+                if args.user in users or len(users) >= 16:
+                    sys.exit("Account exists or app is full")
+            elif args.user not in users:
+                sys.exit("Unknown account")
+            if args.action == "disable-user":
+                del users[args.user]
+            else:
+                users[args.user] = password_hash()
 
     with tempfile.NamedTemporaryFile(dir=directory, delete=False) as out:
         tmp = Path(out.name)

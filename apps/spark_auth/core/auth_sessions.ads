@@ -15,12 +15,21 @@ is
    end record;
    type Store is array (Slot) of Session;
 
-   function Live (S : Session; Now : Tick) return Boolean
+   type Session_Policy is record
+      Idle_TTL : Tick range 1 .. 604_800 := 1_800;
+      Abs_TTL  : Tick range 1 .. 2_592_000 := 28_800;
+   end record
+   with Dynamic_Predicate => Session_Policy.Idle_TTL <= Session_Policy.Abs_TTL;
+   Strict : constant Session_Policy := (others => <>);
+
+   function Live
+     (S : Session; Now : Tick; Policy : Session_Policy := Strict)
+      return Boolean
    is (S.Used
        and then S.Issued <= S.Seen
        and then S.Seen <= Now
-       and then Now - S.Seen < 1_800
-       and then Now - S.Issued < 28_800);
+       and then Now - S.Seen < Policy.Idle_TTL
+       and then Now - S.Issued < Policy.Abs_TTL);
 
    function Unique (T : Store) return Boolean
    is (for all I in Slot =>
@@ -46,19 +55,24 @@ is
                then not T (I).Used
                else T (I) = T'Old (I)));
 
-   procedure Touch (T : in out Store; I : Slot; Now : Tick)
+   procedure Touch
+     (T      : in out Store;
+      I      : Slot;
+      Now    : Tick;
+      Policy : Session_Policy := Strict)
    with
-     Pre  => Unique (T) and Live (T (I), Now),
+     Pre  => Unique (T) and Live (T (I), Now, Policy),
      Post =>
        Unique (T)
        and T = (T'Old with delta I => (T'Old (I) with delta Seen => Now));
 
    procedure Install
-     (T     : in out Store;
-      User  : User_Id;
-      Key   : Digest;
-      Now   : Tick;
-      Added : out Index)
+     (T      : in out Store;
+      User   : User_Id;
+      Key    : Digest;
+      Now    : Tick;
+      Added  : out Index;
+      Policy : Session_Policy := Strict)
    with
      Pre  => Unique (T),
      Post =>
@@ -68,9 +82,10 @@ is
               T = T'Old
               and ((for some J in Slot => T (J).Used and T (J).Key = Key)
                    or (for all I in Slot =>
-                         Owner (I) /= User or Live (T (I), Now)))
+                         Owner (I) /= User or Live (T (I), Now, Policy)))
             else
               Owner (Added) = User
-              and not Live (T'Old (Added), Now)
+              and Live (T (Added), Now, Policy)
+              and not Live (T'Old (Added), Now, Policy)
               and T = (T'Old with delta Added => (True, Key, Now, Now)));
 end Auth_Sessions;

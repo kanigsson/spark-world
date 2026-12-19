@@ -151,7 +151,20 @@ def test():
             page.goto(first + "/")
             expect(page).to_have_url(first + "/_auth/login")
             assert page.evaluate("document.cookie") == ""
-            print(f"Chromium {context.browser.version} manifest, sign-in, sibling isolation, logout, history and expiry passed")
+            sites.ctl(a, "policy", "--idle-ttl", "86400", "--abs-ttl", "604800", "--persistent")
+            sites.restart(a, ROOT / "bin/clock_test", TEST_CLOCK=str(clock))
+            page.goto(first + "/")
+            login(first, PASSWORDS[a])
+            context.close()
+            context = launch(engine, sites.dir)
+            page = context.new_page()
+            clock.write_text(str(1900 + 86399))
+            page.goto(first + "/")
+            expect(page).to_have_title("Protected")
+            clock.write_text(str(1900 + 86399 + 86400))
+            page.goto(first + "/")
+            expect(page).to_have_url(first + "/_auth/login")
+            print(f"Chromium {context.browser.version} manifest, sign-in, sibling isolation, logout, history, persistence and expiry passed")
         finally:
             context.close()
 

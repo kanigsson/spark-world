@@ -20,6 +20,77 @@ package body Auth_Service is
    Count     : Account := 0;
    Passwords : array (User_Id) of String (1 .. 97);
 
+   Policy     : Session_Policy := Strict;
+   Persistent : Boolean := False;
+
+   procedure Load_Header (Line : String) is
+      Idle, Absolute                            : Tick := 0;
+      Seen_Idle, Seen_Absolute, Seen_Persistent : Boolean := False;
+      First                                     : Positive := Line'First;
+      Stop                                      : Positive;
+
+      function Seconds (Value : String) return Tick is
+      begin
+         if Value'Length not in 1 .. 7
+           or else (for some C of Value => C not in '0' .. '9')
+         then
+            raise Constraint_Error;
+         end if;
+         return Tick'Value (Value);
+      end Seconds;
+   begin
+      if Line'Length = 0 or else Line (Line'Last) = ' ' then
+         raise Constraint_Error;
+      end if;
+      Stop := Boundary (Line, ' ');
+      declare
+         Host : constant String := Line (First .. Stop - 1);
+      begin
+         if Host'Length not in 1 .. 255
+           or else (for some C of Host =>
+                      C not in 'a' .. 'z' | '0' .. '9' | '-' | '.' | ':')
+         then
+            raise Constraint_Error;
+         end if;
+         Host_Name (1 .. Host'Length) := Host;
+      end;
+      Idle := Strict.Idle_TTL;
+      Absolute := Strict.Abs_TTL;
+      while Stop <= Line'Last loop
+         First := Stop + 1;
+         Stop := Boundary (Line (First .. Line'Last), ' ');
+         if Stop = First then
+            raise Constraint_Error;
+         end if;
+         declare
+            Sep   : constant Positive :=
+              Boundary (Line (First .. Stop - 1), '=');
+            Key   : constant String := Line (First .. Sep - 1);
+            Value : constant String := Line (Sep + 1 .. Stop - 1);
+         begin
+            if Key = "idle_ttl" and not Seen_Idle then
+               Idle := Seconds (Value);
+               Seen_Idle := True;
+            elsif Key = "abs_ttl" and not Seen_Absolute then
+               Absolute := Seconds (Value);
+               Seen_Absolute := True;
+            elsif Key = "persistent"
+              and not Seen_Persistent
+              and (Value = "true" or Value = "false")
+            then
+               Persistent := Value = "true";
+               Seen_Persistent := True;
+            else
+               raise Constraint_Error;
+            end if;
+         end;
+      end loop;
+      if Idle > Absolute then
+         raise Constraint_Error;
+      end if;
+      Policy := (Idle, Absolute);
+   end Load_Header;
+
    procedure Load (App, Path : String) is
       use Ada.Streams;
       package IO renames Ada.Streams.Stream_IO;
@@ -59,14 +130,10 @@ package body Auth_Service is
             Field : constant String := S (Space + 1 .. Stop - 1);
          begin
             if First = 1 then
-               if Id /= App_Name
-                 or else Field'Length not in 1 .. 255
-                 or else (for some C of Field =>
-                            C not in 'a' .. 'z' | '0' .. '9' | '-' | '.' | ':')
-               then
+               if Id /= App_Name then
                   raise Constraint_Error;
                end if;
-               Host_Name (1 .. Field'Length) := Field;
+               Load_Header (Field);
             else
                if Resolve (Users, Count, Id) /= 0
                  or else Field'Length /= 97
@@ -112,7 +179,7 @@ package body Auth_Service is
       procedure Check
         (B : Browser; State : Presence; Key : Digest; D : out Decision) is
       begin
-         Verify (Sessions, B, State, Key, Count, Auth_OS.Now, D);
+         Verify (Sessions, B, State, Key, Count, Auth_OS.Now, D, Policy);
       end Check;
       procedure Show (Action : Purpose; Key : Digest) is
       begin
@@ -157,7 +224,8 @@ package body Auth_Service is
             Previous,
             Fresh,
             Auth_OS.Now,
-            Result);
+            Result,
+            Policy);
       end Complete;
    end Gate;
 
@@ -367,7 +435,16 @@ package body Auth_Service is
                  Reply
                    (303,
                     Location => "/",
-                    Cookie   => Session_Cookie & New_Token & Attributes);
+                    Cookie   =>
+                      Session_Cookie
+                      & New_Token
+                      & Attributes
+                      & (if Persistent
+                         then
+                           "; Max-Age="
+                           & Ada.Strings.Fixed.Trim
+                               (Policy.Abs_TTL'Image, Ada.Strings.Left)
+                         else ""));
 
             when Rejected =>
                return
