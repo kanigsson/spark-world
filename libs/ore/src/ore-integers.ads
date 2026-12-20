@@ -6,6 +6,7 @@ with Ore.Characters;
 package Ore.Integers
   with Pure, SPARK_Mode, Always_Terminates
 is
+   subtype Radix is Characters.Radix;
    subtype Number is Long_Long_Integer;
    type Read_Status is (Ok, Empty, Non_Digit, Too_Large);
    subtype Failure is Read_Status range Empty .. Too_Large;
@@ -28,10 +29,13 @@ is
    --  The model holds the negative magnitude until all digits are read.
    --  A failure at offset K is preserved by every longer prefix.
    function Append
-     (Prior : Read_Result; C : Character; Offset : Natural; Negative : Boolean)
-      return Read_Result
+     (Prior    : Read_Result;
+      C        : Character;
+      Offset   : Natural;
+      Negative : Boolean;
+      Base     : Radix) return Read_Result
    is (declare
-         D     : constant Number := Number (Characters.Value (C));
+         D     : constant Number := Number (Characters.Value (C, Base));
          Floor : constant Number :=
            (if Negative then Number'First else -Number'Last);
        begin
@@ -39,9 +43,9 @@ is
           then Prior
           elsif D < 0
           then (Non_Digit, Offset)
-          elsif Prior.Value < (Floor + D) / 10
+          elsif Prior.Value < (Floor + D) / Number (Base)
           then (Too_Large, Offset)
-          else (Ok, Prior.Value * 10 - D)))
+          else (Ok, Prior.Value * Number (Base) - D)))
    with
      Pre  => Prior.Status /= Ok or else Prior.Value <= 0,
      Post =>
@@ -50,15 +54,17 @@ is
           Append'Result.Value
           in (if Negative then Number'First else -Number'Last) .. 0);
 
-   function Prefix (Text : String; Negative : Boolean) return Read_Result
+   function Prefix
+     (Text : String; Negative : Boolean; Base : Radix) return Read_Result
    is (if Text'Length = 0
        then (Ok, 0)
        else
          Append
-           (Prefix (Text (Text'First .. Text'Last - 1), Negative),
+           (Prefix (Text (Text'First .. Text'Last - 1), Negative, Base),
             Text (Text'Last),
             Text'Length - 1,
-            Negative))
+            Negative,
+            Base))
    with
      Ghost,
      Subprogram_Variant => (Decreases => Text'Length),
@@ -69,7 +75,9 @@ is
           Prefix'Result.Value
           in (if Negative then Number'First else -Number'Last) .. 0);
 
-   function Read (Text : String) return Read_Result
+   --  Bases use ASCII 0..9 and A..Z or a..z. A sign alone is Empty.
+   --  The first offending byte has zero-based offset Error_Offset.
+   function Read (Text : String; Base : Radix := 10) return Read_Result
    with
      Post =>
        (Static =>
@@ -82,7 +90,7 @@ is
               else
                 (declare
                    R : constant Read_Result :=
-                     Prefix (Text (Text'First + Skip .. Text'Last), Neg);
+                     Prefix (Text (Text'First + Skip .. Text'Last), Neg, Base);
                  begin
                    Read'Result
                    = (if R.Status = Ok
@@ -92,8 +100,8 @@ is
                         Read_Result'
                           (Failure'(R.Status), R.Error_Offset + Skip))))));
 
-   Max_Length : constant := Number'Width;
-   function Image (N : Number) return String
+   Max_Length : constant := Number'Size + 1;
+   function Image (N : Number; Base : Radix := 10) return String
    with
      Post =>
        (Static =>
@@ -106,5 +114,8 @@ is
              and then Is_Negative (S) = (N < 0)
              and then S (S'First) /= '+'
              and then (if N /= 0 then S (S'First + Boolean'Pos (N < 0)) /= '0')
-             and then Read (S) = (Ok, N)));
+             and then (if N = 0 then S'Length = 1 and then S (S'First) = '0')
+             and then (for all I in S'First + Boolean'Pos (N < 0) .. S'Last =>
+                         S (I) in '0' .. '9' | 'a' .. 'z')
+             and then Read (S, Base) = (Ok, N)));
 end Ore.Integers;

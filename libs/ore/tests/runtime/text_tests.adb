@@ -31,6 +31,25 @@ procedure Text_Tests is
    procedure Test_Signed is
       package S renames Ore.Integers;
       use type S.Read_Result;
+      use type S.Read_Status;
+      procedure Verify (N : S.Number; Base : S.Radix) is
+         Text : constant String := S.Image (N, Base);
+         Skip : constant Natural := Boolean'Pos (N < 0);
+         Sign : constant String := (if N < 0 then "-" else "");
+         B    : constant String := Base'Image;
+      begin
+         Check (S.Read (Text, Base) = (S.Ok, N));
+         if Base <= 16 then
+            Check
+              (S.Number'Value
+                 (Sign
+                  & B (2 .. B'Last)
+                  & "#"
+                  & Text (Text'First + Skip .. Text'Last)
+                  & "#")
+               = N);
+         end if;
+      end Verify;
       Edge : constant String (Positive'Last - 2 .. Positive'Last) := "-42";
    begin
       Check (S.Read ("") = (S.Empty, 0));
@@ -55,6 +74,24 @@ procedure Text_Tests is
                = Expected ((if I < 0 then 1 else 2) .. Expected'Last));
             Check (S.Read (S.Image (I)) = (S.Ok, I));
          end;
+      end loop;
+      Check (S.Image (-35, 36) = "-z");
+      Check (S.Read ("+Zz", 36) = (S.Ok, 1295));
+      Check (S.Read ("-DeAd", 16) = (S.Ok, -16#dead#));
+      Check (S.Read ("102", 2) = (S.Non_Digit, 2));
+      Check (S.Read ("0xff", 16) = (S.Non_Digit, 1));
+      for Base in S.Radix loop
+         Verify (S.Number'First, Base);
+         Verify (S.Number'Last, Base);
+         for I in S.Number range -65 .. 65 loop
+            Verify (I, Base);
+         end loop;
+         Check
+           (S.Read (S.Image (S.Number'First, Base) & "0", Base).Status
+            = S.Too_Large);
+         Check
+           (S.Read (S.Image (S.Number'Last, Base) & "0", Base).Status
+            = S.Too_Large);
       end loop;
    end Test_Signed;
 
