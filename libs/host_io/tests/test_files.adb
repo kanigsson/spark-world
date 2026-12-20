@@ -3,6 +3,10 @@ with Host_IO.Files; use Host_IO.Files;
 with Test_Checks;   use Test_Checks;
 
 procedure Test_Files is
+   Pos      : Offset;
+   N        : Natural;
+   B        : String (Integer'Last - 5 .. Integer'Last) := [others => '#'];
+   Big      : String (5 .. 131_090) := [others => 'X'];
    F, Other : File;
    R        : Status;
 begin
@@ -17,10 +21,42 @@ begin
    Check (R = Ok and then Access_Mode (F) = Read_Write);
    Create (Other, "name", R);
    Check (R = Already_Exists and then Reclaimed (Other));
+   Write_All (F, "", N, R);
+   Check (R = Ok and then N = 0);
+   Write_Some (F, Big, N, R);
+   Check (R = Ok and then N = 65_536);
+   Write_All (F, Big, N, R);
+   Check (R = Ok and then N = Big'Length);
+   Position (F, Pos, R);
+   Check (R = Ok and then Pos = Big'Length + 65_536);
+   Size (F, Pos, R);
+   Check (R = Ok and then Pos = Big'Length + 65_536);
+   Seek (F, 0, R);
+   Check (R = Ok);
+   N := 0;
+   Big := [others => 'Y'];
+   Read_Exact (F, Big, N, Big'Length, R);
+   Check
+     (R = Ok and then N = Big'Length and then (for all C of Big => C = 'X'));
+   Seek (F, Pos - 2, R);
+   Check (R = Ok);
+   N := 1;
+   Read_Exact (F, B, N, 1, R);
+   Check (R = Ok and then N = 1);
+   Read_Exact (F, B, N, 5, R);
+   Check (R = End_Of_Input and then N = 3 and then B = "#XX###");
+   Read_Some (F, B, N, 6, R);
+   Check (R = End_Of_Input and then N = 3 and then B = "#XX###");
    Close (F, R);
    Check (R = Ok and then Reclaimed (F));
    Open (F, "name", Read_Only, R);
    Check (R = Ok and then Access_Mode (F) = Read_Only);
    Close (F, R);
    Check (R = Ok and then Reclaimed (F));
+   Open (F, "/dev/full", Write_Only, R);
+   Check (R = Ok and then Writable (F) and then not Readable (F));
+   Write_All (F, "x", N, R);
+   Check (R = IO_Error and then N = 0);
+   Close (F, R);
+   Check (Reclaimed (F));
 end Test_Files;

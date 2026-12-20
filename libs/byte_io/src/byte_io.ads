@@ -17,9 +17,10 @@ is
       Target : Positive;
       Status : out Read_Status)
    with
-     Global => (In_Out => Streams),
-     Pre    => Used < Target and then Target <= Buffer'Length,
-     Post   =>
+     Always_Terminates => False,
+     Global            => (In_Out => Streams),
+     Pre               => Used < Target and then Target <= Buffer'Length,
+     Post              =>
        (Static =>
           (if Status = Progress
            then Used in Used'Old + 1 .. Target
@@ -37,9 +38,10 @@ is
       Target : Natural;
       Status : out Read_Status)
    with
-     Global => (In_Out => Streams),
-     Pre    => Used <= Target and then Target <= Buffer'Length,
-     Post   =>
+     Always_Terminates => False,
+     Global            => (In_Out => Streams),
+     Pre               => Used <= Target and then Target <= Buffer'Length,
+     Post              =>
        (Static =>
           Used in Used'Old .. Target
           and then (Status = Progress) = (Used = Target)
@@ -55,9 +57,11 @@ is
       Sent   : out Natural;
       Status : out Write_Status)
    with
-     Global => (In_Out => Streams),
-     Pre    => Data'Length > 0,
-     Post   => Sent <= Data'Length and then (Status = Complete) = (Sent > 0);
+     Always_Terminates => False,
+     Global            => (In_Out => Streams),
+     Pre               => Data'Length > 0,
+     Post              =>
+       Sent <= Data'Length and then (Status = Complete) = (Sent > 0);
 
    procedure Write_All
      (FD     : Integer;
@@ -65,11 +69,12 @@ is
       Sent   : out Natural;
       Status : out Write_Status)
    with
-     Global => (In_Out => Streams),
-     Post   =>
+     Always_Terminates => False,
+     Global            => (In_Out => Streams),
+     Post              =>
        Sent <= Data'Length and then (Status = Complete) = (Sent = Data'Length);
 
    --  A failed write may already have transferred a prefix.
    procedure Write_All (FD : Integer; Data : String; Status : out Write_Status)
-   with Global => (In_Out => Streams);
+   with Always_Terminates => False, Global => (In_Out => Streams);
 end Byte_IO;

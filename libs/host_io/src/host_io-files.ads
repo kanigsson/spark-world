@@ -43,6 +43,83 @@ is
      Pre    => not Reclaimed (F),
      Post   => Reclaimed (F);
 
+   function Readable (F : File) return Boolean
+   is (not Reclaimed (F) and then Access_Mode (F) /= Write_Only);
+   function Writable (F : File) return Boolean
+   is (not Reclaimed (F) and then Access_Mode (F) /= Read_Only);
+
+   --  Append through Target, measured from the start of Buffer.
+   procedure Read_Some
+     (F      : File;
+      Buffer : in out String;
+      Used   : in out Natural;
+      Target : Positive;
+      Result : out Status)
+   with
+     Global => (In_Out => Byte_IO.Streams),
+     Pre    =>
+       Readable (F) and then Used < Target and then Target <= Buffer'Length,
+     Post   =>
+       (Static =>
+          Result in Ok | End_Of_Input | IO_Error
+          and then Used in Used'Old .. Target
+          and then (Result = Ok) = (Used > Used'Old)
+          and then (for all K in Buffer'Range =>
+                      (if K - Buffer'First < Used'Old
+                         or else K - Buffer'First >= Used
+                       then Buffer (K) = Buffer'Old (K))));
+   procedure Read_Exact
+     (F      : File;
+      Buffer : in out String;
+      Used   : in out Natural;
+      Target : Natural;
+      Result : out Status)
+   with
+     Global => (In_Out => Byte_IO.Streams),
+     Pre    =>
+       Readable (F) and then Used <= Target and then Target <= Buffer'Length,
+     Post   =>
+       (Static =>
+          Result in Ok | End_Of_Input | IO_Error
+          and then Used in Used'Old .. Target
+          and then (Result = Ok) = (Used = Target)
+          and then (for all K in Buffer'Range =>
+                      (if K - Buffer'First < Used'Old
+                         or else K - Buffer'First >= Used
+                       then Buffer (K) = Buffer'Old (K))));
+   procedure Write_Some
+     (F : File; Data : String; Sent : out Natural; Result : out Status)
+   with
+     Global => (In_Out => Byte_IO.Streams),
+     Pre    => Writable (F) and then Data'Length > 0,
+     Post   =>
+       Result in Ok | Broken_Pipe | IO_Error
+       and then Sent <= Data'Length
+       and then (Result = Ok) = (Sent > 0);
+   procedure Write_All
+     (F : File; Data : String; Sent : out Natural; Result : out Status)
+   with
+     Global => (In_Out => Byte_IO.Streams),
+     Pre    => Writable (F),
+     Post   =>
+       Result in Ok | Broken_Pipe | IO_Error
+       and then Sent <= Data'Length
+       and then (Result = Ok) = (Sent = Data'Length);
+   subtype Offset is Long_Long_Integer range 0 .. Long_Long_Integer'Last;
+   --  Absolute byte offsets from the start. Size is for regular files.
+   procedure Position (F : File; Value : out Offset; Result : out Status)
+   with
+     Global => (In_Out => Byte_IO.Streams),
+     Pre    => not Reclaimed (F),
+     Post   => (if Result /= Ok then Value = 0);
+   procedure Size (F : File; Value : out Offset; Result : out Status)
+   with
+     Global => (In_Out => Byte_IO.Streams),
+     Pre    => not Reclaimed (F),
+     Post   => (if Result /= Ok then Value = 0);
+   procedure Seek (F : File; Value : Offset; Result : out Status)
+   with Global => (In_Out => Byte_IO.Streams), Pre => not Reclaimed (F);
+
 private
    pragma Annotate (GNATprove, Hide_Info, "Private_Part");
    subtype Descriptor is Integer range -1 .. Integer'Last;

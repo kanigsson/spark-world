@@ -30,3 +30,10 @@ The library reserves descriptors 0 through 2 for borrowed standard streams.
 `make prove` also checks a client that closes correctly. Run
 `make test-ownership` to check that GNATprove diagnoses a leaked file,
 reopening a live file, double close and use after close.
+
+Transfers borrow a live file. Use `Readable` or `Writable` to check its
+mode. `Read_Some` and `Read_Exact` append to a buffer up to a target
+count. `Write_Some` and `Write_All` report the length sent. Keep the
+counts even after EOF or error. See [Byte_IO](../../libs/byte_io) for
+the underlying transfer guarantees. `Position`, `Seek` and `Size` use
+zero-based byte offsets. Data, positions and blocking depend on the OS.

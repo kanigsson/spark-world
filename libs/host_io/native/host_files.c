@@ -52,3 +52,22 @@ void host_close(int fd, int *error)
     /* Linux releases the descriptor even on a delayed write error. */
     *error = close(fd) == 0 ? 0 : errno;
 }
+
+#include <sys/stat.h>
+
+void host_offset(int fd, int op, long long value, long long *answer, int *error)
+{
+    *answer = 0;
+    *error = 0;
+    if (op == 2) {
+        struct stat st;
+        if (fstat(fd, &st) < 0) *error = errno;
+        else if (!S_ISREG(st.st_mode)) *error = EINVAL;
+        else if (st.st_size < 0) *error = EOVERFLOW;
+        else *answer = st.st_size;
+    } else {
+        off_t pos = lseek(fd, value, op == 0 ? SEEK_CUR : SEEK_SET);
+        if (pos < 0) *error = errno;
+        else *answer = pos;
+    }
+}
