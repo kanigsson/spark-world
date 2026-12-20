@@ -1,8 +1,9 @@
 # Fast_Strings
 
 `Fast_Strings` operates on ordinary Ada `String` values and slices. It treats
-each `Character` as one byte, including embedded NUL. The normal and native
-builds use constant extra space and require no padding or special alignment.
+each `Character` as one byte, including embedded NUL. The root package uses
+constant extra space in normal and native
+builds and requires no padding or special alignment.
 
 Add `with "../../libs/fast_strings/fast_strings.gpr";` to a spark-world
 client project. For example, given `with Fast_Strings; use Fast_Strings;`
@@ -176,3 +177,13 @@ nothing. Check `Fits` before combining very large strings. The
 [files CLI](../../apps/files) uses both joining and trailing slash removal.
 
 Run `make test-transform prove-transform` with the pinned FSF toolchain.
+
+`Normalize` collapses repeated separators, removes `.` and cancels a
+normal component followed by `..`. Unmatched parents remain in relative
+paths and stop at the root in absolute paths. Empty relative results
+become `.`. This is purely lexical. Symlinks can change the meaning of
+a path, so never use normalization to enforce filesystem confinement.
+
+The proof compares the forward scan against a recursive component fold.
+Normalization uses space proportional to the input length and may copy
+a growing prefix once per component.

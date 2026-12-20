@@ -22,5 +22,15 @@ begin
    Check (Join ("a//", "b") = "a//b");
    Check (Join (High, "x") = "/a/b.c/x");
    Check (Join (Dirname (High), Basename (High)) = High);
+   Check (Normalize ("") = ".");
+   Check (Normalize (".//./") = ".");
+   Check (Normalize ("a/..") = ".");
+   Check (Normalize ("..//a/../../b/.") = "../../b");
+   Check (Normalize ("/../../a//../b/") = "/b");
+   Check (Normalize ("///") = "/");
+   Check (Normalize ("//a/b/../c") = "/a/c");
+   Check (Normalize ("a/../..") = "..");
+   Check (Normalize ("a/.../.b") = "a/.../.b");
+   Check (Normalize (High) = High);
    Report;
 end Transform_Tests;

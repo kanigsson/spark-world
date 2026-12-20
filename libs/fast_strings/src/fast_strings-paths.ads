@@ -63,7 +63,11 @@ is
                   - Boolean'Pos (Needs_Slash (Parent, Child)));
 
    function One_Based (S : String) return String
-   with Post => One_Based'Result'First = 1 and then One_Based'Result = S;
+   with
+     Post =>
+       One_Based'Result'First = 1
+       and then One_Based'Result'Last = S'Length
+       and then One_Based'Result = S;
 
    --  An absolute child replaces its parent. Empty operands are identities.
    function Join (Parent, Child : String) return String
@@ -87,4 +91,80 @@ is
           = Parent'Length
             + Child'Length
             + Boolean'Pos (Needs_Slash (Parent, Child)));
+
+   --  The stack is empty, the root, or a path without trailing slashes.
+   function Fold (Stack, Name : String) return String
+   is (if Name = "" or else Name = "."
+       then Stack
+       elsif Stack = ""
+       then Name
+       elsif Stack = "/"
+       then (if Name = ".." then Stack else "/" & Name)
+       elsif Name /= ".."
+       then Stack & '/' & Name
+       else
+         (declare
+            K : constant Natural := Reverse_Find (Stack, '/');
+          begin
+            (if K = Stack'Last - 2
+               and then Stack (Stack'Last - 1 .. Stack'Last) = ".."
+             then Stack & "/.."
+             elsif K = 0
+             then ""
+             elsif K = 1
+             then "/"
+             else Stack (Stack'First .. K - 1))))
+   with
+     Pre  =>
+       Stack'First = 1
+       and then Stack'Last = Stack'Length
+       and then (if Stack = ""
+                 then True
+                 elsif Stack = "/"
+                 then Name'Length < Natural'Last
+                 else Stack'Length < Natural'Last - Name'Length),
+     Post =>
+       Fold'Result'Length
+       <= (if Stack = ""
+           then Name'Length
+           elsif Stack = "/"
+           then 1 + Name'Length
+           else Stack'Length + 1 + Name'Length);
+
+   function Component (S : String; Cut, Last : Natural) return String
+   is (if Cut = Last then "" else S (Cut + 1 .. Last))
+   with
+     Pre  => S'First = 1 and then Cut <= Last and then Last <= S'Length,
+     Post => Component'Result'Length = Last - Cut;
+
+   --  The model peels off the last component. The implementation walks
+   --  forwards with one buffer whose capacity is the input length.
+   function Reduced (S : String; Last : Natural) return String
+   is (declare
+         Cut   : constant Natural := Reverse_Find (S (S'First .. Last), '/');
+         Prior : constant String :=
+           (if Cut = 0
+            then ""
+            elsif Cut = 1
+            then "/"
+            else Reduced (S, Cut - 1));
+       begin
+         One_Based (Fold (Prior, Component (S, Cut, Last))))
+   with
+     Ghost              => Static,
+     Pre                => S'First = 1 and then Last <= S'Length,
+     Post               =>
+       Reduced'Result'First = 1
+       and then Reduced'Result'Last = Reduced'Result'Length
+       and then Reduced'Result'Length <= Last,
+     Subprogram_Variant => (Decreases => Last);
+
+   function Normalize (Path : String) return String
+   with
+     Post =>
+       (Static =>
+          (declare
+             R : constant String := Reduced (One_Based (Path), Path'Length);
+           begin
+             Normalize'Result = (if R = "" then "." else R)));
 end Fast_Strings.Paths;
