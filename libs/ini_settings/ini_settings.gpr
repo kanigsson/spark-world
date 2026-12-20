@@ -1,3 +1,4 @@
+with "../../libs/command_protocol/command_args.gpr";
 with "../../libs/fast_strings/fast_strings.gpr";
 with "../../libs/ore/ore_lib.gpr";
 

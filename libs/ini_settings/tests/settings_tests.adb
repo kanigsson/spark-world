@@ -1,3 +1,4 @@
+with Test_Typed;
 with Ini_Settings; use Ini_Settings;
 with Test_Checks;  use Test_Checks;
 
@@ -69,5 +70,6 @@ begin
    Reject ("=value");
    Reject (" =");
    Reject ("no separator");
+   Test_Typed;
    Report;
 end Settings_Tests;
