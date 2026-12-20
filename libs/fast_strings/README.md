@@ -2,8 +2,8 @@
 
 `Fast_Strings` operates on ordinary Ada `String` values and slices. It treats
 each `Character` as one byte, including embedded NUL. The root package uses
-constant extra space in normal and native
-builds and requires no padding or special alignment.
+constant extra space in normal and native builds and requires no padding
+or special alignment.
 
 Add `with "../../libs/fast_strings/fast_strings.gpr";` to a spark-world
 client project. For example, given `with Fast_Strings; use Fast_Strings;`
@@ -194,7 +194,7 @@ a growing prefix once per component.
 left to right, skipping overlapping matches. Replacement bytes are
 never scanned. An empty replacement deletes matches. Pass a writable
 String and inspect the returned `Cursor`. `Consumed` and `Written` are
-counts, independent of slice bounds. The next piece is left entirely
+counts on a shared `Fast_Strings.Buffers.Cursor`, independent of slice bounds. The next piece is left entirely
 unconsumed if it does not fit. Bytes beyond the written prefix are
 unchanged. To guarantee progress, provide space for at least one byte
 and one complete replacement.

@@ -1,21 +1,9 @@
+with Fast_Strings.Buffers; use Fast_Strings.Buffers;
 --  Literal, left-to-right, non-overlapping replacement on byte strings.
 
 package Fast_Strings.Rewriting
   with Pure, SPARK_Mode, Always_Terminates
 is
-   type Cursor is record
-      Consumed, Written : Natural;
-   end record;
-   Origin : constant Cursor := (0, 0);
-
-   function Slice (S : String; Offset, Size : Natural) return String
-   is (if Size = 0
-       then ""
-       else S (S'First + Offset .. S'First + (Offset + Size - 1)))
-   with
-     Pre  => Offset <= S'Length and then Size <= S'Length - Offset,
-     Post => Slice'Result'Length = Size;
-
    function Hit (Input, Needle : String; Offset : Natural) return Boolean
    is (Needle'Length <= Input'Length - Offset
        and then Slice (Input, Offset, Needle'Length) = Needle)
@@ -33,9 +21,6 @@ is
        then Replacement
        else Slice (Input, Offset, 1))
    with Pre => Offset < Input'Length and then Needle'Length > 0;
-
-   function Within (P : Cursor; Input, Output : String) return Boolean
-   is (P.Consumed <= Input'Length and then P.Written <= Output'Length);
 
    --  Each step consumes the whole needle on a hit and one byte on a miss.
    function Trace

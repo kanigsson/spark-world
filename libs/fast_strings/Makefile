@@ -54,7 +54,7 @@ prove-bytes:
 	$(FSF_PROVE) $(PROOF_FLAGS) --subdirs=fsf -u $(BYTE_UNITS) --level=2
 
 # Separate proof results from other selections of Fast_Strings units.
-TRANSFORM_UNITS := fast_strings-paths.adb fast_strings-rewriting.adb
+TRANSFORM_UNITS := fast_strings-buffers.adb fast_strings-paths.adb fast_strings-rewriting.adb
 .PHONY: prove-transform test-transform
 prove-transform:
 	$(FSF_PROVE) $(PROOF_FLAGS) --subdirs=transform -u $(TRANSFORM_UNITS) --level=2

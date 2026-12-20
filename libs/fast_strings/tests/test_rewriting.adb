@@ -1,3 +1,4 @@
+with Fast_Strings.Buffers;   use Fast_Strings.Buffers;
 with Test_Checks;            use Test_Checks;
 with Fast_Strings.Rewriting; use Fast_Strings.Rewriting;
 
