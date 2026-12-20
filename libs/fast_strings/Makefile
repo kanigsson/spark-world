@@ -1,5 +1,5 @@
 include ../../tools/project.mk
-GNATPROVE ?= $(SPARK_WORLD_PROVE)
+GNATPROVE ?= $(FSF_PROVE)
 # Slice equality across distinct bounds can exceed the level 2 timeout
 # when proving the paths and streaming units together.
 PROOF_FLAGS = -P fast_strings.gpr -j$(JOBS) --checks-as-errors=on --timeout=12
