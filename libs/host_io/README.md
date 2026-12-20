@@ -126,3 +126,9 @@ A nonblocking or interrupted operation can return `Would_Block`. Reading after t
 writer closes returns buffered bytes before `End_Of_Input`. Writing to a
 closed reader returns `Broken_Pipe`. Close both ends, including after
 transfer failures. Pipe operations borrow the owner and hide the descriptor.
+
+`Host_IO.Polling.Wait` watches one writer and two readers at once.
+Pass reclaimed ends for unused slots. A timeout of zero probes immediately.
+Readiness includes hangup, so finish with an actual transfer. Recompute
+the wait after interruption (`Would_Block`) using `Remaining` and a fixed
+monotonic `Deadline`. Both use milliseconds and saturate at their limits.
