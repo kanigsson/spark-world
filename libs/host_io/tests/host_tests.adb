@@ -1,3 +1,4 @@
+with Test_Processes;
 with Test_Polling;
 with Test_Pipes;
 with Test_Locks;
@@ -55,6 +56,7 @@ begin
    Test_Locks;
    Test_Pipes;
    Test_Polling;
+   Test_Processes;
    Report;
    if Failures = 0 then
       Set_Exit_Status (17);
