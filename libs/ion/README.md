@@ -17,6 +17,9 @@ infinities and NaNs), timestamps, strings, symbols, blobs, clobs, lists,
 S-expressions and structs. Repeated fields and ordered annotations are retained.
 Text input is deferred. The APIs use String as an array of bytes, not a locale
 encoding. UTF-8 validation comes from [unicode_text](../../libs/unicode_text).
+Timestamp validation uses the Gregorian month lengths from
+[civil_time](../../libs/civil_time). Ion retains its own timestamp
+precision and fractional digits.
 
 `Ion.Binary.Next` is the wire cursor: it emits container boundaries, scalars
 and version markers, with scalar payloads described by offsets into the caller's

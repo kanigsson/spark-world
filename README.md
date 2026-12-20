@@ -57,8 +57,13 @@ Use `make -C tools/research time OPTIONS="--only forms"` to measure
 
 - [fast_strings](libs/fast_strings/README.md) provides proved byte search,
   translation tables, ASCII case-insensitive ordering and hashing.
-- [array_search](libs/array_search/README.md) finds lower and upper bounds
-  in sorted arrays, including slices ending at the largest possible index.
+- [array_search](libs/array_search/README.md) sorts arrays in place and
+  finds lower and upper bounds. Sorting preserves element multiplicities.
+- [seeded_random](libs/seeded_random/README.md) provides reproducible
+  32-bit streams, snapshots and bounded sampling with a retry budget.
+- [civil_time](libs/civil_time/README.md) provides Gregorian dates,
+  checked millisecond arithmetic and a fixed ISO 8601 timestamp format
+  that preserves unknown offsets.
 - [spark_smt](libs/spark_smt/README.md) proves Boolean search with integer difference constraints and congruence closure for ground terms.
 - [spark_sat](libs/spark_sat/README.md) proves SAT and UNSAT results for Boolean CNF formulas.
 - [persistent_btree](libs/persistent_btree/README.md) stores ordered 32-bit
@@ -99,6 +104,8 @@ make -C libs/byte_io test prove
 make -C libs/command_protocol test-options prove-options
 make -C libs/fast_strings test-bytes prove-bytes
 make -C libs/array_search test prove
+make -C libs/seeded_random test prove
+make -C libs/civil_time test prove
 ```
 
 The command protocol's full Ion integration still needs the SPARK Pro
