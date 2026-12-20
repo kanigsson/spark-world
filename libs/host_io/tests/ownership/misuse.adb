@@ -1,0 +1,29 @@
+with Host_IO;       use Host_IO;
+with Host_IO.Files; use Host_IO.Files;
+
+--  Negative proof fixtures. Never run this code.
+
+procedure Misuse (Path : String; Scenario : Positive) with SPARK_Mode is
+   F : File; -- EXPECT leak
+   R : Status;
+   M : Mode;
+begin
+   Open (F, Path, Read_Only, R);
+   if R = Ok then
+      case Scenario is
+         when 1      =>
+            return;
+
+         when 2      =>
+            Open (F, Path, Write_Only, R); -- EXPECT precondition
+
+         when 3      =>
+            Close (F, R);
+            Close (F, R); -- EXPECT precondition
+
+         when others =>
+            Close (F, R);
+            M := Access_Mode (F); -- EXPECT precondition
+      end case;
+   end if;
+end Misuse;

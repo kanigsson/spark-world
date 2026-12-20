@@ -1,3 +1,4 @@
+with "../../libs/byte_io/byte_io.gpr";
 with "../../libs/civil_time/civil_time.gpr";
 with "../../libs/fast_strings/fast_strings.gpr";
 

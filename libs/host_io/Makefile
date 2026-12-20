@@ -11,5 +11,9 @@ test: check-fsf-compiler
 PROOF_FLAGS = -P host_io.gpr --no-subprojects --subdirs=host-io --checks-as-errors=on -j$(JOBS)
 prove:
 	$(FSF_PROVE) $(PROOF_FLAGS) --level=2
+	$(FSF_PROVE) -P tests/ownership.gpr --subdirs=host-good -u proper_use.adb --level=2 --checks-as-errors=on -j$(JOBS)
 flow:
 	$(FSF_PROVE) $(PROOF_FLAGS) --mode=flow
+.PHONY: test-ownership
+test-ownership:
+	python3 tests/check_ownership.py $(FSF_PROVE)
