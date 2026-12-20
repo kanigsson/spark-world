@@ -18,15 +18,29 @@ procedure Misuse (Path : String; Scenario : Positive) with SPARK_Mode is
    Args   : Processes.Vector (1);
    R      : Status;
    M      : Mode;
+   N      : Natural;
 begin
    Processes.Spawn (P, Path, Args, R);
    if R = Ok and then Scenario = 1 then
       Processes.Wait (P, Finish);
       Processes.Wait (P, Finish); -- EXPECT precondition
-
+   elsif R = Ok then
+      --  Even a successful kill leaves a wait obligation.
+      Processes.Kill (P, R);
    end if;
    Pipes.Open (A, B, R);
+   if R = Ok and then Scenario = 2 then
+      Pipes.Write (A, "x", N, R); -- EXPECT precondition
+   elsif R = Ok and then Scenario = 3 then
+      Pipes.Close (B, R);
+      Pipes.Close (B, R); -- EXPECT precondition
+   end if;
    Locks.Acquire (L, Path, Locks.Shared, R);
+   if R = Ok and then Scenario = 4 then
+      Locks.Release (L, R);
+      Locks.Release (L, R); -- EXPECT precondition
+
+   end if;
    Host_IO.Directories.Open (D, Path, R);
    Open (F, Path, Read_Only, R);
    if R = Ok then
