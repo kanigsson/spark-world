@@ -60,7 +60,7 @@ is
 
 private
 
-   type Byte_Store is array (Positive range 1 .. Max_Payload) of Tui.Text.Byte;
+   subtype Byte_Store is Tui.Text.Buffer (1 .. Max_Payload);
 
    type Payload is record
       Bytes : Byte_Store := (others => 0);

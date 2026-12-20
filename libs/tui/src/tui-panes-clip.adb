@@ -1,3 +1,4 @@
+with Ore.Base64;
 with Tui.UTF8;
 with Tui.Width;
 with Tui.Pager;
@@ -120,25 +121,11 @@ is
    -- Encode --
    ------------
 
-   Alphabet : constant String :=
-     "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
-
    function Encode (P : Payload; N : Positive) return Quartet is
-      I : constant Positive := (N - 1) * 3 + 1;
-      A : constant Natural := Natural (P.Bytes (I));
-      B : constant Natural :=
-        (if I + 1 <= P.Len then Natural (P.Bytes (I + 1)) else 0);
-      C : constant Natural :=
-        (if I + 2 <= P.Len then Natural (P.Bytes (I + 2)) else 0);
+      I    : constant Positive := (N - 1) * 3 + 1;
+      Last : constant Positive := Natural'Min (P.Len, I + 2);
    begin
-      return
-        (1 => Alphabet (A / 4 + 1),
-         2 => Alphabet ((A mod 4) * 16 + B / 16 + 1),
-         3 =>
-           (if I + 1 <= P.Len
-            then Alphabet ((B mod 16) * 4 + C / 64 + 1)
-            else '='),
-         4 => (if I + 2 <= P.Len then Alphabet (C mod 64 + 1) else '='));
+      return Ore.Base64.Encode (Tui.Text.To_String (P.Bytes (I .. Last)));
    end Encode;
 
 end Tui.Panes.Clip;

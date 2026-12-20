@@ -29,6 +29,9 @@ reasoning in full.
 The layer order — width, text, surface and input over the root, then the pager,
 then the app kit and panes — is a shallow DAG. Keep it one.
 
+The clipboard uses Ore.Base64 for a single quartet. Ore has its own proof
+targets, so the TUI proof checks this project with `--no-subprojects`.
+
 ## Build, test, prove
 
 ```sh
@@ -37,7 +40,7 @@ gprbuild  -P tui.gpr -XMODE=debug          # -O0, -gnata: contracts run
 gprbuild  -P tests/tests.gpr && (cd tests && for t in test_width test_text \
    test_surface test_input test_engine test_pager test_app_kit test_panes; \
    do ./$t; done)
-../../tools/gnatprove -P tui.gpr --level=2 -j8   # 1090 checks, all proved
+../../tools/gnatprove -P tui.gpr --no-subprojects --level=2 -j8   # 1090 checks, all proved
 ../../tools/gnatprove -P tui.gpr -u tui-width.adb  # one unit, seconds
 ```
 

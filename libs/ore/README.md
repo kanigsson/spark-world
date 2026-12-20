@@ -46,6 +46,10 @@ The bit operations keep their separate proof baseline.
   the natural value or the zero-based offset of the first bad digit or overflow.
   The default limit is Natural'Last. For incremental input, start at zero and
   use `Append_Digit` with the same limit. A negative result records failure.
+* `Ore.Base64.Encode` maps one to three bytes to a standard padded quartet.
+  Pass `Final => False` to `Decode` before the last quartet. It returns an
+  empty string on a bad alphabet character, misplaced padding or nonzero
+  unused bits. An empty stream needs no calls.
 
 ### Contracts
 

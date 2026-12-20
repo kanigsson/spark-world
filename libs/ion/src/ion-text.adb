@@ -1,3 +1,4 @@
+with Ore.Base64;
 with Ion.Buffers;
 with Ion.Numbers;
 with Ion.Scalars;
@@ -392,11 +393,8 @@ is
      Pre  => Used <= Buffer'Length and Symbols.Valid (T),
      Post => Used <= Buffer'Length
    is
-      P       : Natural := 0;
-      SID     : Natural;
-      Base64  : constant String :=
-        "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
-      B, C, D : Natural;
+      P   : Natural := 0;
+      SID : Natural;
       function Name (K : Kind) return String
       is (case K is
             when Null_Kind      => "null",
@@ -490,27 +488,19 @@ is
                pragma
                  Loop_Invariant (P <= Data'Length and Used <= Buffer'Length);
                pragma Loop_Variant (Decreases => Data'Length - P);
-               B := Byte (Data, P);
-               C := (if Data'Length - P >= 2 then Byte (Data, P + 1) else 0);
-               D := (if Data'Length - P >= 3 then Byte (Data, P + 2) else 0);
-               Buffers.Put (Buffer, Used, Base64 (1 + B / 4), Status);
-               Buffers.Put
-                 (Buffer, Used, Base64 (1 + (B mod 4) * 16 + C / 16), Status);
-               Buffers.Put
-                 (Buffer,
-                  Used,
-                  (if Data'Length - P >= 2
-                   then Base64 (1 + (C mod 16) * 4 + D / 64)
-                   else '='),
-                  Status);
-               Buffers.Put
-                 (Buffer,
-                  Used,
-                  (if Data'Length - P >= 3
-                   then Base64 (1 + D mod 64)
-                   else '='),
-                  Status);
-               P := P + Natural'Min (3, Data'Length - P);
+               declare
+                  Count : constant Positive :=
+                    Natural'Min (3, Data'Length - P);
+                  First : constant Positive := Data'First + P;
+                  Q     : constant Ore.Base64.Quartet :=
+                    Ore.Base64.Encode (Data (First .. First + (Count - 1)));
+               begin
+                  -- Preserve partial output when space runs out mid-group.
+                  for C of Q loop
+                     Buffers.Put (Buffer, Used, C, Status);
+                  end loop;
+                  P := P + Count;
+               end;
             end loop;
             Buffers.Append (Buffer, Used, "}}", Status);
 

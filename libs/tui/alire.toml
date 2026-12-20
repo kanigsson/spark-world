@@ -9,8 +9,11 @@ licenses = "Apache-2.0 WITH LLVM-exception"
 
 project-files = ["tui.gpr"]
 
-# No dependencies by design: nothing here touches the OS. The terminal driver
-# is the separate tui_term crate, and it depends on this one, not the reverse.
+[[depends-on]]
+ore = "^0.5.0"
+
+[[pins]]
+ore = { path = "../../libs/ore" }
 
 [build-switches]
 "*".contracts = "Yes"

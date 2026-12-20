@@ -24,10 +24,11 @@ flow:
 	$(GNATPROVE) -P ore.gpr --mode=flow -j$(JOBS)
 
 # Replay the text operations without taking on the separate bit proof.
-TEXT_UNITS := ore.ads ore-images.adb ore-decimals.adb decimal_round_trip.adb
+TEXT_UNITS := ore.ads ore-images.adb ore-decimals.adb decimal_round_trip.adb \
+              ore-base64.adb base64_round_trip.adb
 .PHONY: prove-text test-text
 prove-text:
-	$(FSF_PROVE) -P ore.gpr --subdirs=fsf -u $(TEXT_UNITS) --checks-as-errors=on --timeout=12 -j$(JOBS)
+	$(FSF_PROVE) -P ore.gpr --subdirs=ore-text -u $(TEXT_UNITS) --checks-as-errors=on --timeout=12 -j$(JOBS)
 
 test-text: check-fsf-compiler
 	$(GPRBUILD) -P tests/runtime/runtime_tests.gpr --subdirs=fsf -j$(JOBS) text_tests.adb

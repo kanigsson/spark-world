@@ -1,3 +1,5 @@
+with "../../libs/ore/ore_lib.gpr";
+
 --  The library crate: pure SPARK, no I/O, no OS. Everything the ecosystem can
 --  compute without touching a terminal lives here — the empty Tui root, UTF-8
 --  decoding, display widths, the line index, the cell surface and its diff,

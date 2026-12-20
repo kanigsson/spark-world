@@ -11,6 +11,12 @@ better than leaving it to be rediscovered.
 
 ---
 
+## Ion and TUI — 2026-12-21
+
+The clipboard streams OSC 52 quartets and the Ion writer emits blob text
+into a bounded buffer. Ore.Base64 shares the one-group operation. Each
+client still chooses when and how to write bytes.
+
 ## Git and patch readers — 2026-12-21
 
 Git validates whole decimal tokens up to Natural'Last. The patch reader

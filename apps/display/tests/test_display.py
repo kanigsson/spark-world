@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import argparse
+import base64
 import random
 import selectors
 import subprocess
@@ -38,6 +39,11 @@ def run(data=b"", *args):
 
 
 def basic():
+    for size in [0, 1, 2, 3, 4, 5, 255, 256, 257]:
+        data = bytes(i % 256 for i in range(size))
+        blob = run(BVM + wrap(10, data))
+        expected = b"{{" + base64.b64encode(data) + b"}}\n"
+        CHECKS.ok(blob.returncode == 0 and blob.stdout == expected, blob)
     for path in sorted((FIXTURES / "good").rglob("*.10n")):
         result = run(path.read_bytes())
         if path.name == "item1.10n":
