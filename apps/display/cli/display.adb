@@ -1,3 +1,4 @@
+with Byte_IO;
 with Stream_Types;
 with Ada.Command_Line;
 with Ada.Exceptions;
@@ -15,6 +16,7 @@ with Ion.Text;
 
 procedure Display is
    use Ion;
+   use type Byte_IO.Read_Status;
    use type GNAT.OS_Lib.File_Descriptor;
    Max_Value_Bytes         : constant := 16 * 1024 * 1024;
    Max_Text_Bytes          : constant := 1024 * 1024;
@@ -31,30 +33,22 @@ procedure Display is
    E                       : Binary.Event;
    Status                  : Status_Type := OK;
    Used, Required, Written : Natural;
-   N                       : Integer;
+   Result                  : Byte_IO.Read_Status;
 
    procedure Send (Data : String) is
-      Done  : Natural := 0;
-      Count : Integer;
+      Result : Byte_IO.Write_Status;
    begin
-      while Done < Data'Length loop
-         Count :=
-           GNAT.OS_Lib.Write
-             (GNAT.OS_Lib.Standout,
-              Data (Data'First + Done)'Address,
-              Data'Length - Done);
-         if Count <= 0 then
-            if GNAT.OS_Lib.Errno = 4 then
-               null;
-            elsif GNAT.OS_Lib.Errno = 32 then
-               raise Broken_Pipe;
-            else
-               raise Input_Error with "cannot write stdout";
-            end if;
-         else
-            Done := Done + Count;
-         end if;
-      end loop;
+      Byte_IO.Write_All (Integer (GNAT.OS_Lib.Standout), Data, Result);
+      case Result is
+         when Byte_IO.Complete    =>
+            null;
+
+         when Byte_IO.Broken_Pipe =>
+            raise Broken_Pipe;
+
+         when Byte_IO.Write_Error =>
+            raise Input_Error with "cannot write stdout";
+      end case;
    end Send;
 
    procedure Fail (Message : String) is
@@ -171,22 +165,15 @@ begin
       Used := 0;
       Required := 1;
       loop
-         N :=
-           GNAT.OS_Lib.Read
-             (FD,
-              Input (Used + 1)'Address,
-              Natural'Min (65_536, Required - Used));
-         if N < 0 then
-            if GNAT.OS_Lib.Errno /= 4 then
-               raise Input_Error with "cannot read input";
-            end if;
-         elsif N = 0 then
+         Byte_IO.Read_Some (Integer (FD), Input.all, Used, Required, Result);
+         if Result = Byte_IO.Read_Error then
+            raise Input_Error with "cannot read input";
+         elsif Result = Byte_IO.End_Of_Input then
             if Used /= 0 then
                raise Input_Error with "truncated Ion value";
             end if;
             exit;
          else
-            Used := Used + N;
             Binary.Encoded_Length (Input (1 .. Used), Required, Status);
             if Status = Need_Input then
                Required := Used + 1;

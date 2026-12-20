@@ -1,0 +1,8 @@
+with "../byte_io.gpr";
+project Transfer_Tests is
+   for Main use ("transfer_test.adb");
+   for Object_Dir use "../obj/tests";
+   package Compiler is
+      for Default_Switches ("Ada") use ("-gnat2022", "-gnata");
+   end Compiler;
+end Transfer_Tests;

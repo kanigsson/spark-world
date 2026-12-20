@@ -1,9 +1,11 @@
+with Byte_IO;
 with Ada.Text_IO;
 with Ion.Text;
 with Ion.Binary;
 
 package body Ion_Tool_IO is
    use Ion;
+   use type Byte_IO.Read_Status;
    procedure Diagnostic (Tool, Message : String) is
       Buffer : String (1 .. 16_384) := [others => ' '];
       Used   : Natural := 0;
@@ -19,25 +21,19 @@ package body Ion_Tool_IO is
             else "diagnostic exceeds display limit"));
    end Diagnostic;
    procedure Send (Data : String) is
-      Done  : Natural := 0;
-      Count : Integer;
+      Result : Byte_IO.Write_Status;
    begin
-      while Done < Data'Length loop
-         Count :=
-           GNAT.OS_Lib.Write
-             (GNAT.OS_Lib.Standout,
-              Data (Data'First + Done)'Address,
-              Data'Length - Done);
-         if Count > 0 then
-            Done := Done + Count;
-         elsif GNAT.OS_Lib.Errno = 4 then
+      Byte_IO.Write_All (Integer (GNAT.OS_Lib.Standout), Data, Result);
+      case Result is
+         when Byte_IO.Complete    =>
             null;
-         elsif GNAT.OS_Lib.Errno = 32 then
+
+         when Byte_IO.Broken_Pipe =>
             raise Broken_Pipe;
-         else
+
+         when Byte_IO.Write_Error =>
             raise IO_Error with "cannot write stdout";
-         end if;
-      end loop;
+      end case;
    end Send;
    procedure Emit (Data : String; Table : Symbols.Table) is
       B  : String (1 .. 1_048_576) := [others => ' '];
@@ -62,7 +58,7 @@ package body Ion_Tool_IO is
       Status : out Status_Type)
    is
       Required : Natural;
-      N        : Integer;
+      Result   : Byte_IO.Read_Status;
       E        : Binary.Event;
    begin
       D := (others => <>);
@@ -76,16 +72,10 @@ package body Ion_Tool_IO is
                Status := Resource_Limit;
                return;
             end if;
-            N :=
-              GNAT.OS_Lib.Read
-                (FD,
-                 Buffer (Buffer'First + Used)'Address,
-                 Natural'Min (65_536, Required - Used));
-            if N < 0 then
-               if GNAT.OS_Lib.Errno /= 4 then
-                  raise IO_Error with "cannot read stdin";
-               end if;
-            elsif N = 0 then
+            Byte_IO.Read_Some (Integer (FD), Buffer, Used, Required, Result);
+            if Result = Byte_IO.Read_Error then
+               raise IO_Error with "cannot read stdin";
+            elsif Result = Byte_IO.End_Of_Input then
                if Used = 0 then
                   EOF := True;
                   return;
@@ -94,7 +84,6 @@ package body Ion_Tool_IO is
                   return;
                end if;
             else
-               Used := Used + N;
                Binary.Encoded_Length
                  (Buffer (Buffer'First .. Buffer'First + Used - 1),
                   Required,

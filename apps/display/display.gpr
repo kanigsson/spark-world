@@ -1,3 +1,4 @@
+with "../../libs/byte_io/byte_io.gpr";
 with "display_core.gpr";
 
 project Display is
