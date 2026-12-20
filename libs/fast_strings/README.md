@@ -198,3 +198,17 @@ counts, independent of slice bounds. The next piece is left entirely
 unconsumed if it does not fit. Bytes beyond the written prefix are
 unchanged. To guarantee progress, provide space for at least one byte
 and one complete replacement.
+
+For streams, pass `Final => False` until EOF. Keep the suffix starting
+at byte offset `Stop.Consumed` and prepend it to the next input chunk.
+When that suffix has at least `Needle'Length` bytes, drain it with fresh
+output space before reading more input. Otherwise retain at most
+`Needle'Length - 1` bytes across reads. At EOF use `Final => True` and
+retry until all input is consumed. The library has no hidden state.
+
+The ghost procedure `Compose` embeds a chunk's trace into an arbitrary
+larger input with the same bytes at the cursor. Starting from the last
+chunk and composing backwards gives a trace of the collected output on
+the full input. `Unique` proves that any two such traces reaching the same
+input offset have identical output. Tests compare every partition of
+short inputs against a single call with ample space.
