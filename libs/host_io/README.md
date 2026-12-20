@@ -132,3 +132,25 @@ Pass reclaimed ends for unused slots. A timeout of zero probes immediately.
 Readiness includes hangup, so finish with an actual transfer. Recompute
 the wait after interruption (`Would_Block`) using `Remaining` and a fixed
 monotonic `Deadline`. Both use milliseconds and saturate at their limits.
+
+## Children
+
+Build a bounded `Host_IO.Processes.Vector` with `Append`. Its capacity
+counts bytes including a terminator per argument. Empty arguments are
+preserved. Embedded NUL and insufficient space leave the vector unchanged.
+Pass the executable separately to `Spawn`. A name without a slash uses
+the parent's PATH. An empty directory inherits the working directory.
+The default environment is inherited. For a replacement environment,
+append `NAME=value` entries to a positive-capacity vector.
+
+The Linux backend uses glibc spawn actions for changing directory,
+redirecting standard streams and closing all other descriptors in the
+child. It needs glibc 2.34 or later. Reclaimed ends inherit the standard
+stream. Close the parent's copies of child ends after spawning.
+
+A successful spawn creates an owned `Child`. `Wait` reaps only that child
+and distinguishes exit code, signal and unavailable status. Nonblocking
+wait can also return `Running`. `Kill` sends SIGKILL and leaves the wait
+obligation in place. With `New_Group`, it targets the child's process
+group. Do not use a competing reaper or automatic child reaping. Keep
+the parent environment and current directory stable during launch.
