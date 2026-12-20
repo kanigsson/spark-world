@@ -12,7 +12,12 @@ is
       with
         Global => (In_Out => Descriptors),
         Pre    => Data'Length > 0,
-        Post   => Count in -1 .. Data'Length;
+        Post   =>
+          (Static =>
+             Count in -1 .. Data'Length
+             and then (for all K in Data'Range =>
+                         (if K - Data'First >= Count
+                          then Data (K) = Data'Old (K))));
       procedure Write
         (FD     : Integer;
          Data   : String;
@@ -88,25 +93,68 @@ is
       end if;
    end Read_Some;
 
-   procedure Write_All (FD : Integer; Data : String; Status : out Write_Status)
+   procedure Read_Exact
+     (FD     : Integer;
+      Buffer : in out String;
+      Used   : in out Natural;
+      Target : Natural;
+      Status : out Read_Status) is
+   begin
+      Status := Progress;
+      while Used < Target loop
+         pragma Loop_Variant (Increases => Used);
+         pragma
+           Loop_Invariant
+             (Used in Used'Loop_Entry .. Target and Status = Progress);
+         pragma
+           Loop_Invariant
+             (for all K in Buffer'Range =>
+                (if K - Buffer'First < Used'Loop_Entry
+                   or else K - Buffer'First >= Used
+                 then Buffer (K) = Buffer'Loop_Entry (K)));
+         Read_Some (FD, Buffer, Used, Target, Status);
+         exit when Status /= Progress;
+      end loop;
+   end Read_Exact;
+
+   procedure Write_Some
+     (FD     : Integer;
+      Data   : String;
+      Sent   : out Natural;
+      Status : out Write_Status)
    is
-      Sent  : Natural := 0;
+      Size  : constant Positive := Natural'Min (Block_Size, Data'Length);
       Count : Integer;
    begin
+      OS.Write
+        (FD, Data (Data'First .. Data'First + (Size - 1)), Count, Status);
+      Sent := Count;
+   end Write_Some;
+
+   procedure Write_All
+     (FD     : Integer;
+      Data   : String;
+      Sent   : out Natural;
+      Status : out Write_Status)
+   is
+      Count : Natural;
+   begin
+      Sent := 0;
       Status := Complete;
       while Sent < Data'Length loop
          pragma Loop_Variant (Increases => Sent);
          pragma Loop_Invariant (Sent < Data'Length and Status = Complete);
-         declare
-            First : constant Positive := Data'First + Sent;
-            Size  : constant Positive :=
-              Natural'Min (Block_Size, Data'Length - Sent);
-         begin
-            OS.Write (FD, Data (First .. First + (Size - 1)), Count, Status);
-         end;
+         Write_Some (FD, Data (Data'First + Sent .. Data'Last), Count, Status);
          exit when Status /= Complete;
          Sent := Sent + Count;
       end loop;
-      pragma Assert (Status /= Complete or else Sent = Data'Length);
+   end Write_All;
+
+   procedure Write_All (FD : Integer; Data : String; Status : out Write_Status)
+   is
+      Sent : Natural;
+   begin
+      Write_All (FD, Data, Sent, Status);
+      pragma Assert ((Status = Complete) = (Sent = Data'Length));
    end Write_All;
 end Byte_IO;

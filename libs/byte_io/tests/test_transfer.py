@@ -12,3 +12,17 @@ with subprocess.Popen([exe], stdin=subprocess.PIPE, stdout=subprocess.PIPE) as p
     out, _ = p.communicate(data, timeout=10)
     assert p.returncode == 0
     assert out == data + b"x" * 131080
+
+# A short positive write followed by EAGAIN must preserve the count.
+import fcntl
+import os
+
+read_fd, write_fd = os.pipe()
+try:
+    assert fcntl.fcntl(write_fd, fcntl.F_SETPIPE_SZ, 4096) == 4096
+    os.set_blocking(write_fd, False)
+    subprocess.run([exe, "partial"], stdout=write_fd, check=True, timeout=5)
+    assert os.read(read_fd, 4096) == b"#" * 4096
+finally:
+    os.close(read_fd)
+    os.close(write_fd)

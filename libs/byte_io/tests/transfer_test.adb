@@ -1,3 +1,4 @@
+with Ada.Command_Line;
 with Byte_IO; use Byte_IO;
 
 procedure Transfer_Test is
@@ -6,6 +7,11 @@ procedure Transfer_Test is
    R      : Read_Status;
    W      : Write_Status;
 begin
+   if Ada.Command_Line.Argument_Count > 0 then
+      Write_All (1, Buffer, Used, W);
+      pragma Assert (W = Write_Error and Used = 4096);
+      return;
+   end if;
    Read_Some (-1, Buffer, Used, 2, R);
    pragma Assert (R = Read_Error and Used = 1);
    Write_All (-1, "", W);
