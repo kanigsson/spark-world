@@ -21,7 +21,7 @@ begin
    Get_Line (Input, Data, N, R);
    Check (R = Ok and then N = 3 and then Data = "de" & ASCII.CR);
    Get_Line (Input, Data, N, R);
-   Check (R = End_Of_Input and then N = 1 and then Data (Data'First) = 'z');
+   Check (R = End_Of_Input and then N = 1 and then Data = "ze" & ASCII.CR);
    Get_Line (Input, Data, N, R);
    Check (R = End_Of_Input and then N = 0);
    Discard (Input);

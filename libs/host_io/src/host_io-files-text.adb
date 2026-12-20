@@ -59,11 +59,13 @@ is
        and then Input.Taken <= Input.Filled
        and then Input.Filled <= Input.Capacity,
      Post   =>
-       Input.Taken <= Input.Filled
-       and then Input.Filled <= Input.Capacity
-       and then Length <= Data'Length
-       and then Result in Ok | End_Of_Input | IO_Error | No_Space
-       and then (if Result = No_Space then Length = Data'Length)
+       (Static =>
+          Input.Taken <= Input.Filled
+          and then Input.Filled <= Input.Capacity
+          and then Length <= Data'Length
+          and then Result in Ok | End_Of_Input | IO_Error | No_Space
+          and then (if Result = No_Space then Length = Data'Length)
+          and then Fragment_Of_Line (Data'Old, Data, Length))
    is
       S    : Byte_IO.Read_Status;
       Used : Natural;
@@ -76,6 +78,9 @@ is
              (Input.Taken <= Input.Filled
                 and then Input.Filled <= Input.Capacity
                 and then Length <= Data'Length);
+         pragma
+           Loop_Invariant
+             (Static => Fragment_Of_Line (Data'Loop_Entry, Data, Length));
          pragma Loop_Variant (Increases => Length);
          if Input.Taken = Input.Filled then
             Input.Taken := 0;

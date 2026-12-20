@@ -108,10 +108,11 @@ is
              (Used in Used'Loop_Entry .. Target and Status = Progress);
          pragma
            Loop_Invariant
-             (for all K in Buffer'Range =>
-                (if K - Buffer'First < Used'Loop_Entry
-                   or else K - Buffer'First >= Used
-                 then Buffer (K) = Buffer'Loop_Entry (K)));
+             (Static =>
+                (for all K in Buffer'Range =>
+                   (if K - Buffer'First < Used'Loop_Entry
+                      or else K - Buffer'First >= Used
+                    then Buffer (K) = Buffer'Loop_Entry (K))));
          Read_Some (FD, Buffer, Used, Target, Status);
          exit when Status /= Progress;
       end loop;

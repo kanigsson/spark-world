@@ -1,4 +1,6 @@
 """A short pipe read must return before the producer closes its end."""
+import fcntl
+import os
 import select
 import subprocess
 
@@ -14,8 +16,6 @@ with subprocess.Popen([exe], stdin=subprocess.PIPE, stdout=subprocess.PIPE) as p
     assert out == data + b"x" * 131080
 
 # A short positive write followed by EAGAIN must preserve the count.
-import fcntl
-import os
 
 read_fd, write_fd = os.pipe()
 try:
