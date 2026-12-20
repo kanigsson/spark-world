@@ -89,6 +89,9 @@ Use `make -C tools/research time OPTIONS="--only forms"` to measure
   and record scanning.
 - [byte_io](libs/byte_io/README.md) handles short reads and writes on blocking
   file descriptors. Its OS calls are trusted.
+- [host_io](libs/host_io/README.md) provides Linux process observations,
+  clocks, owned files and directory cursors, buffered lines, metadata,
+  bounded traversal and filesystem changes.
 - tui: TUI helpers
 - [source_syntax](libs/source_syntax/README.md): shared lexical highlighting for Ada/SPARK, Python and OCaml
 - unicode_text: A unicode string library
@@ -114,6 +117,7 @@ make -C libs/civil_time test prove
 make -C libs/fast_strings test-transform prove-transform
 make -C libs/text_templates test prove
 make -C libs/ini_settings test prove
+make -C libs/host_io test prove test-ownership
 ```
 
 The command protocol's full Ion integration still needs the SPARK Pro

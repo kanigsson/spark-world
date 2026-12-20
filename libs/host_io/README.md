@@ -1,8 +1,17 @@
 # Host_IO
 
 Linux services with SPARK contracts. Select the [pinned FSF tools](../../tools/toolchain.mk)
-and run `make test prove`. Each operation reports a single observation.
-Callers must allow the outside world to change between calls.
+and run `make test prove test-ownership`. The tests need a temporary
+directory on a filesystem that supports anonymous files.
+
+SPARK checks the caller protocols, transfer counts, conversion arithmetic
+and bounded traversal against trusted bindings. The C calls, Linux errno
+mapping, Ada process queries and the representation of native handles
+are trusted. No operation promises that an OS call will return, or that
+the filesystem will stay unchanged between calls. This library targets
+Linux with 32-bit C int and 64-bit file offsets.
+
+## Process and time
 
 `Host_IO.Process` reads arguments and environment variables into a
 caller-owned byte buffer. Argument zero names the program. On success
@@ -20,6 +29,8 @@ dates and floors sub-millisecond fractions, including before 1970.
 The native clock read is trusted. Sample validation and integer arithmetic
 are in SPARK.
 
+## File ownership and transfers
+
 `Host_IO.Files.File` is a limited private owner. A default value is
 reclaimed. On successful `Open` or exclusive `Create`, call `Close` on
 every exit path. Linux close errors are reported and consume the handle.
@@ -30,7 +41,9 @@ The library reserves descriptors 0 through 2 for borrowed standard streams.
 
 `make prove` also checks a client that closes correctly. Run
 `make test-ownership` to check that GNATprove diagnoses a leaked file,
-a leaked directory, reopening a live file, double close and use after close.
+a leaked directory cursor, reopening a live file, double close and use
+after close. For a complete client see
+[Proper_Use](tests/ownership/proper_use.adb).
 
 Transfers borrow a live file. Use `Readable` or `Writable` to check its
 mode. `Read_Some` and `Read_Exact` append to a buffer up to a target
@@ -38,6 +51,8 @@ count. `Write_Some` and `Write_All` report the length sent. Keep the
 counts even after EOF or error. See [Byte_IO](../../libs/byte_io) for
 the underlying transfer guarantees. `Position`, `Seek` and `Size` use
 zero-based byte offsets. Data, positions and blocking depend on the OS.
+
+## Text
 
 `Host_IO.Files.Text.Get_Line` borrows a readable file or standard input.
 Keep one limited `Reader` per stream. It reads ahead. Discard buffered
@@ -53,6 +68,8 @@ for example with [Text_Templates](../../libs/text_templates).
 Put_Line (Output, Text_Templates.Pad (Text_Templates.Arg (-42), 5).Value, R);
 ```
 
+## Directory entries and traversal
+
 `Host_IO.Metadata.Inspect` reports kind, Unix mode bits, byte size and
 modification time from one stat call. Specify whether to follow the final
 link. With following disabled a trailing slash on a link still reports a
@@ -67,6 +84,8 @@ stop, an entry limit and an OS failure. It closes each cursor on all normal
 returns. The callback must return normally. Entries may change while
 walking. Child lookups are relative to the open parent and never descend
 through links. Root path prefixes use normal Linux lookup.
+
+## Changes and temporary files
 
 `Host_IO.Files.Changes` creates private directories, removes empty
 directories, unlinks individual names and renames without replacement.
