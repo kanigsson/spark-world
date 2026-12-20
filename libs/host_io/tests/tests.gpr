@@ -1,3 +1,4 @@
+with "../../../libs/text_templates/text_templates.gpr";
 with "../host_io.gpr";
 with "../../../tools/testing/testing.gpr";
 project Tests is

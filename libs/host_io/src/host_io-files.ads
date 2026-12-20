@@ -122,6 +122,16 @@ is
 
 private
    pragma Annotate (GNATprove, Hide_Info, "Private_Part");
+   function Decode (S : Byte_IO.Read_Status) return Status
+   is (case S is
+         when Byte_IO.Progress     => Ok,
+         when Byte_IO.End_Of_Input => End_Of_Input,
+         when Byte_IO.Read_Error   => IO_Error);
+   function Decode (S : Byte_IO.Write_Status) return Status
+   is (case S is
+         when Byte_IO.Complete    => Ok,
+         when Byte_IO.Broken_Pipe => Broken_Pipe,
+         when Byte_IO.Write_Error => IO_Error);
    subtype Descriptor is Integer range -1 .. Integer'Last;
    package Handles is new Owners (Descriptor, -1);
    type File is limited record

@@ -37,3 +37,17 @@ count. `Write_Some` and `Write_All` report the length sent. Keep the
 counts even after EOF or error. See [Byte_IO](../../libs/byte_io) for
 the underlying transfer guarantees. `Position`, `Seek` and `Size` use
 zero-based byte offsets. Data, positions and blocking depend on the OS.
+
+`Host_IO.Files.Text.Get_Line` borrows a readable file or standard input.
+Keep one limited `Reader` per stream. It reads ahead. Discard buffered
+bytes before switching streams or after seeking. The returned length is
+a count. `Ok` consumes the LF, `No_Space` returns a full fragment to be
+continued, and `End_Of_Input` can include a final unterminated fragment.
+CR, NUL and other bytes are preserved. The proof checks fragment copying,
+delimiter consumption and buffer bounds. `Put_Line` writes the data and
+LF separately and can leave partial output. Format fields before writing,
+for example with [Text_Templates](../../libs/text_templates).
+
+```ada
+Put_Line (Output, Text_Templates.Pad (Text_Templates.Arg (-42), 5).Value, R);
+```

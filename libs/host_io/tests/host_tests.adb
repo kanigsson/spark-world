@@ -1,3 +1,4 @@
+with Test_Text;
 with Test_Files;
 with Test_Clocks;
 with Host_IO;         use Host_IO;
@@ -39,6 +40,7 @@ begin
    Check (R = Invalid_Name);
    Test_Clocks;
    Test_Files;
+   Test_Text;
    Report;
    if Failures = 0 then
       Set_Exit_Status (17);

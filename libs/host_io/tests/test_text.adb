@@ -1,0 +1,43 @@
+with Host_IO;            use Host_IO;
+with Host_IO.Files;      use Host_IO.Files;
+with Host_IO.Files.Text; use Host_IO.Files.Text;
+with Text_Templates;
+with Test_Checks;        use Test_Checks;
+
+procedure Test_Text is
+   package T renames Text_Templates;
+   F     : File;
+   Input : Reader (2);
+   Data  : String (Integer'Last - 2 .. Integer'Last) := "###";
+   N     : Natural;
+   R     : Status;
+begin
+   Get_Line (Input, Data, N, R);
+   Check (R = Ok and then N = 3 and then Data = "abc");
+   Get_Line (Input, Data, N, R);
+   Check (R = Ok and then N = 0);
+   Get_Line (Input, Data, N, R);
+   Check (R = No_Space and then N = 3 and then Data = "abc");
+   Get_Line (Input, Data, N, R);
+   Check (R = Ok and then N = 3 and then Data = "de" & ASCII.CR);
+   Get_Line (Input, Data, N, R);
+   Check (R = End_Of_Input and then N = 1 and then Data (Data'First) = 'z');
+   Get_Line (Input, Data, N, R);
+   Check (R = End_Of_Input and then N = 0);
+   Discard (Input);
+   Check (Buffered (Input) = 0);
+   Put_Line (Output, T.Pad (T.Arg (-42), 5).Value, R);
+   Check (R = Ok);
+   Put_Line (Error, "diagnostic", R);
+   Check (R = Ok);
+   Create (F, "lines", R);
+   Check (R = Ok);
+   Put_Line (F, "a" & ASCII.NUL & "b", R);
+   Check (R = Ok);
+   Seek (F, 0, R);
+   Check (R = Ok);
+   Get_Line (F, Input, Data, N, R);
+   Check (R = Ok and then N = 3 and then Data = "a" & ASCII.NUL & "b");
+   Close (F, R);
+   Check (R = Ok);
+end Test_Text;
