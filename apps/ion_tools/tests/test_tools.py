@@ -102,6 +102,29 @@ def basic():
             bounded.chmod(0o700)
             p=run('ion-check','--run',bounded,timeout=9)
             CHECKS.ok(p.returncode!=0 and not p.stdout and not marker.exists() and diagnostic.encode() in p.stderr,p.stderr)
+        # A discovery stage must not consume the checked pipeline's stdin.
+        # The child writes diagnostics separately and exits with a known code.
+        stage = root / 'discovery'
+        contract = run('ion-map', '--type', 'input').stdout
+        wire = root / 'signature.ion'
+        stage.write_text(
+            f'#!{sys.executable}\nimport sys\nfrom pathlib import Path\n'
+            'if "--type" in sys.argv:\n'
+            '    assert sys.stdin.buffer.read() == b""\n'
+            '    print("queried", file=sys.stderr)\n'
+            f'    sys.stdout.buffer.write(Path({str(wire)!r}).read_bytes())\n'
+            'else:\n'
+            '    sys.stdout.buffer.write(sys.stdin.buffer.read())\n'
+            '    sys.exit(37)\n')
+        stage.chmod(0o700)
+        wire.write_bytes(contract)
+        sample = BVM + b'\x20'
+        p = run('ion-check', '--run', stage, data=sample)
+        CHECKS.ok(p.returncode == 37 and p.stdout == sample and p.stderr == b'queried\n', p.stderr)
+        for bad in (contract + contract, contract[:-1], contract + b'\xe0'):
+            wire.write_bytes(bad)
+            p = run('ion-check', '--run', stage, data=sample)
+            CHECKS.ok(p.returncode == 1 and not p.stdout and b'stage 1' in p.stderr, p.stderr)
         # Querying types works from an unwritable working directory.
         p=run('ion-check','ion-map','1','::','ion-display',cwd='/usr/bin')
         CHECKS.ok(p.returncode==0,p.stderr)

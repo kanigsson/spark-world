@@ -48,6 +48,31 @@ package body Ion_Tool_IO is
       Send (B (1 .. N));
       Send (Data);
    end Emit;
+   procedure Decode_Value
+     (Data   : String;
+      R      : in out Reader.State;
+      D      : out Documents.Document;
+      Status : out Status_Type)
+   is
+      E : Binary.Event;
+   begin
+      Reader.Next (Data, R, E, Status);
+      if Status = OK then
+         loop
+            Reader.Next (Data, R, E, Status);
+            exit when Status /= OK;
+         end loop;
+         if Status /= End_Stream then
+            return;
+         end if;
+         Documents.Read
+           (Data, R.Symbol_Table, D, Status, Unique_Fields => True);
+      end if;
+      if Status in OK | End_Stream then
+         Reader.Refill (R);
+      end if;
+   end Decode_Value;
+
    procedure Read_Value
      (FD     : GNAT.OS_Lib.File_Descriptor;
       Buffer : in out String;
@@ -59,7 +84,6 @@ package body Ion_Tool_IO is
    is
       Required : Natural;
       Result   : Byte_IO.Read_Status;
-      E        : Binary.Event;
    begin
       D := (others => <>);
       EOF := False;
@@ -97,34 +121,11 @@ package body Ion_Tool_IO is
                end if;
             end if;
          end loop;
-         Reader.Next
-           (Buffer (Buffer'First .. Buffer'First + Used - 1), R, E, Status);
-         if Status = OK then
-            loop
-               Reader.Next
-                 (Buffer (Buffer'First .. Buffer'First + Used - 1),
-                  R,
-                  E,
-                  Status);
-               exit when Status /= OK;
-            end loop;
-            if Status /= End_Stream then
-               return;
-            end if;
-            Documents.Read
-              (Buffer (Buffer'First .. Buffer'First + Used - 1),
-               R.Symbol_Table,
-               D,
-               Status,
-               Unique_Fields => True);
-            if Status = OK then
-               Reader.Refill (R);
-            end if;
-            return;
-         elsif Status /= End_Stream then
+         Decode_Value
+           (Buffer (Buffer'First .. Buffer'First + Used - 1), R, D, Status);
+         if Status /= End_Stream then
             return;
          end if;
-         Reader.Refill (R);
          Status := OK;
       end loop;
    end Read_Value;

@@ -5,8 +5,7 @@ with Ada.Exceptions;
 with Ada.Strings.Unbounded; use Ada.Strings.Unbounded;
 with Ada.Text_IO;
 with Command_Protocol;
-with GNAT.OS_Lib;
-with Interfaces.C;
+with Host_IO.Processes.Capture;
 with Ion;
 with Ion.Builders;
 with Ion.Numbers;
@@ -17,13 +16,14 @@ with Ion.Symbols;
 with Ion_Tool_IO;
 with Stream_Types;
 with Stream_Types.Wire;
-with System;
 
 procedure Ion_Check is
    use Ion;
-   use GNAT.OS_Lib;
+   package OS renames Host_IO.Processes;
+   use type Host_IO.Status;
+   use type OS.Outcome;
+   use type OS.Child_State;
    use Command_Protocol;
-   use type System.Address;
    use type Ada.Containers.Count_Type;
    package Arguments is new
      Ada.Containers.Indefinite_Vectors (Positive, String);
@@ -68,25 +68,48 @@ procedure Ion_Check is
    Examples             : constant Text_Array :=
      [T
         ("ion-check ion-files --metadata . :: ion-require size :: ion-where 'size > 1048576' :: ion-display")];
-   function Temp_File return System.Address
-   with Import, Convention => C, External_Name => "tmpfile";
-   function File_Number (File : System.Address) return Interfaces.C.int
-   with Import, Convention => C, External_Name => "fileno";
-   function Close_File (File : System.Address) return Interfaces.C.int
-   with Import, Convention => C, External_Name => "fclose";
-   procedure Query (Index : Positive) is
-      R                 : Reader.State;
-      Temp              : System.Address := System.Null_Address;
-      FD                : File_Descriptor;
-      Path              : GNAT.OS_Lib.String_Access;
-      Process, Finished : Process_Id := Invalid_Pid;
-      Success, EOF      : Boolean;
-      Used              : Natural;
-      Node              : Documents.Node_ID;
-      Ignored           : Interfaces.C.int;
-      Argv              :
-        Argument_List (1 .. Natural (Commands (Index).Args.Length));
+   procedure Add (Args : in out OS.Vector; Value : String) is
+      Result : Host_IO.Status;
+   begin
+      OS.Append (Args, Value, Result);
+      if Result /= Host_IO.Ok then
+         raise Ion_Tool_IO.IO_Error with "cannot encode command arguments";
+      end if;
+   end Add;
 
+   procedure Query (Index : Positive) is
+      function Query_Size return Natural is
+         Size : Natural := 7;  --  --type and its terminator
+      begin
+         for J in 2 .. Natural (Commands (Index).Args.Length) loop
+            Size := Size + Commands (Index).Args.Element (J)'Length + 1;
+         end loop;
+         return Size;
+      end Query_Size;
+      R           : Reader.State;
+      Argv        : OS.Vector (Query_Size);
+      Summary     : OS.Capture.Report;
+      Empty       : String (1 .. 0);
+      First       : Positive := 1;
+      Last        : Natural := 0;
+      Node        : Documents.Node_ID;
+      procedure Read_Next is
+         Size : Natural;
+      begin
+         St := End_Stream;
+         while Last < Summary.Received loop
+            First := Last + 1;
+            Binary.Encoded_Length
+              (Buffer (First .. Summary.Received), Size, St);
+            if St /= OK or else Size not in 1 .. Summary.Received - Last then
+               St := Invalid_Data;
+               return;
+            end if;
+            Last := Last + Size;
+            Ion_Tool_IO.Decode_Value (Buffer (First .. Last), R, D.all, St);
+            exit when St /= End_Stream;
+         end loop;
+      end Read_Next;
       End_Options : Boolean := False;
       function F
         (Parent : Documents.Node_ID; Name : String) return Documents.Node_ID
@@ -106,7 +129,7 @@ procedure Ion_Check is
          end if;
          Ion.Numbers.UInt
            (Slice
-              (Buffer (1 .. Used),
+              (Buffer (First .. Last),
                D.Nodes (N).Value.First,
                D.Nodes (N).Value.Length),
             SID,
@@ -143,7 +166,7 @@ procedure Ion_Check is
          end if;
          Ion.Numbers.UInt
            (Slice
-              (Buffer (1 .. Used),
+              (Buffer (First .. Last),
                D.Nodes (V).Value.First,
                D.Nodes (V).Value.Length),
             Version,
@@ -173,12 +196,7 @@ procedure Ion_Check is
          end if;
       end Check_Envelope;
    begin
-      Path := Locate_Exec_On_Path (Commands (Index).Args (1));
-      if Path = null then
-         raise Ion_Tool_IO.IO_Error
-           with "cannot find command " & Commands (Index).Args (1);
-      end if;
-      Argv (1) := new String'("--type");
+      Add (Argv, "--type");
       for J in 2 .. Natural (Commands (Index).Args.Length) loop
          if not End_Options
            and then Commands (Index).Args (J) in "--help" | "--type" | "-h"
@@ -190,42 +208,34 @@ procedure Ion_Check is
          if Commands (Index).Args (J) = "--" then
             End_Options := True;
          end if;
-         Argv (J) := new String'(Commands (Index).Args (J));
+         Add (Argv, Commands (Index).Args (J));
       end loop;
-      Temp := Temp_File;
-      if Temp = System.Null_Address then
-         raise Ion_Tool_IO.IO_Error
-           with "cannot create temporary contract capture";
-      end if;
-      FD := File_Descriptor (File_Number (Temp));
-      Process := Non_Blocking_Spawn (Path.all, Argv, FD, Err_To_Out => False);
-      if Process = Invalid_Pid then
-         raise Ion_Tool_IO.IO_Error with "cannot query command type";
-      end if;
-      for Tick in 1 .. 500 loop
-         Non_Blocking_Wait_Process (Finished, Success);
-         exit when Finished = Process;
-         if File_Length (FD) > Buffer'Length then
-            raise Ion_Tool_IO.IO_Error
-              with "RESOURCE_LIMIT: contract exceeds 1 MiB";
-         end if;
-         delay 0.01;
-      end loop;
-      if Finished /= Process then
-         raise Ion_Tool_IO.IO_Error
-           with "RESOURCE_LIMIT: type discovery exceeded 5 seconds";
-      end if;
-      Process := Invalid_Pid;
-      if not Success then
-         raise Ion_Tool_IO.IO_Error with "type discovery failed";
-      end if;
-      if File_Length (FD) > Buffer'Length then
+      OS.Capture.Run
+        (Commands (Index).Args (1),
+         Argv,
+         "",
+         Buffer.all,
+         Empty,
+         5000,
+         Summary,
+         Inherit_Errors   => True,
+         Stop_On_Overflow => True);
+      if Summary.Output_Truncated then
          raise Ion_Tool_IO.IO_Error
            with "RESOURCE_LIMIT: contract exceeds 1 MiB";
+      elsif Summary.Result = Host_IO.Timed_Out then
+         raise Ion_Tool_IO.IO_Error
+           with "RESOURCE_LIMIT: type discovery exceeded 5 seconds";
+      elsif Summary.Result = Host_IO.Missing then
+         raise Ion_Tool_IO.IO_Error
+           with "cannot find command " & Commands (Index).Args (1);
+      elsif Summary.Result /= Host_IO.Ok
+        or else Summary.Finish /= (OS.Exited, 0)
+      then
+         raise Ion_Tool_IO.IO_Error with "type discovery failed";
       end if;
-      Lseek (FD, 0, Seek_Set);
-      Ion_Tool_IO.Read_Value (FD, Buffer.all, R, D.all, Used, EOF, St);
-      if St /= OK or EOF then
+      Read_Next;
+      if St /= OK then
          raise Ion_Tool_IO.IO_Error with "invalid type discovery document";
       end if;
       Node := Documents.Field (D.all, R.Symbol_Table, 1, "scheme");
@@ -235,32 +245,23 @@ procedure Ion_Check is
              "command has no quantified type scheme (requires command_type_v2)";
       end if;
       Stream_Types.Wire.Decode
-        (Buffer (1 .. Used), D.all, R.Symbol_Table, Node, A, Signature, St);
+        (Buffer (First .. Last),
+         D.all,
+         R.Symbol_Table,
+         Node,
+         A,
+         Signature,
+         St);
       if St /= OK then
          raise Ion_Tool_IO.IO_Error
            with Status_Type'Image (St) & ": " & Stream_Types.Image (A.Error);
       end if;
       Check_Envelope;
-      Ion_Tool_IO.Read_Value (FD, Buffer.all, R, D.all, Used, EOF, St);
-      if St /= OK or not EOF then
+      Read_Next;
+      if St /= End_Stream then
          raise Ion_Tool_IO.IO_Error with "expected exactly one type contract";
       end if;
-      Ignored := Close_File (Temp);
-      Temp := System.Null_Address;
-      for Arg of Argv loop
-         Free (Arg);
-      end loop;
-      Free (Path);
-   exception
-      when others =>
-         if Process /= Invalid_Pid then
-            Kill_Process_Tree (Process);
-            Wait_Process (Finished, Success);
-         end if;
-         if Temp /= System.Null_Address then
-            Ignored := Close_File (Temp);
-         end if;
-         raise;
+      St := OK;
    end Query;
    function Quote (S : String) return String is
       R : Unbounded_String := To_Unbounded_String ("'");
@@ -277,13 +278,10 @@ procedure Ion_Check is
    end Quote;
    procedure Execute is
       Script : Unbounded_String;
-      Shell  : GNAT.OS_Lib.String_Access := Locate_Exec_On_Path ("bash");
-      Code   : Integer;
-      Args   : Argument_List (1 .. 3);
+      Shell  : OS.Child;
+      Result : Host_IO.Status;
+      Finish : OS.Outcome;
    begin
-      if Shell = null then
-         raise Ion_Tool_IO.IO_Error with "--run requires bash";
-      end if;
       for N in 1 .. Count loop
          if N > 1 then
             Append (Script, " | ");
@@ -295,24 +293,26 @@ procedure Ion_Check is
             Append (Script, Quote (Commands (N).Args (J)));
          end loop;
       end loop;
-      Args := [new String'("-o"), new String'("pipefail"), new String'("-c")];
       declare
-         Full_Args : Argument_List (1 .. 4) :=
-           [Args (1), Args (2), Args (3), new String'(To_String (Script))];
+         Args : OS.Vector (Length (Script) + 16);
       begin
-         Code := Spawn (Shell.all, Full_Args);
-         for Arg of Full_Args loop
-            Free (Arg);
-         end loop;
+         Add (Args, "-o");
+         Add (Args, "pipefail");
+         Add (Args, "-c");
+         Add (Args, To_String (Script));
+         OS.Spawn (Shell, "bash", Args, Result);
       end;
-      Free (Shell);
+      if Result /= Host_IO.Ok then
+         raise Ion_Tool_IO.IO_Error with "--run requires bash";
+      end if;
+      OS.Wait (Shell, Finish);
       Ada.Command_Line.Set_Exit_Status
-        (if Code in 0 .. 255
-         then Ada.Command_Line.Exit_Status (Code)
+        (if Finish.State = OS.Exited
+         then Ada.Command_Line.Exit_Status (Finish.Code)
          else Ada.Command_Line.Failure);
    end Execute;
-   Has_Commands         : Boolean := False;
-   Int, Rec             : Stream_Types.Type_ID;
+   Has_Commands : Boolean := False;
+   Int, Rec     : Stream_Types.Type_ID;
 begin
    for J in 1 .. Ada.Command_Line.Argument_Count loop
       declare

@@ -1,3 +1,4 @@
+with "../../libs/host_io/host_io.gpr";
 with "../../libs/byte_io/byte_io.gpr";
 with "ion_tools_core.gpr";
 project Ion_Tools is

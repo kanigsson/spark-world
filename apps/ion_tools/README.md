@@ -53,6 +53,11 @@ pipeline failure status through Bash pipefail. `ion-check --type --run ...`
 describes the composed pipeline without running it. An optional size cannot
 satisfy a required integer comparison until a stage establishes presence.
 
+[Host_IO](../../libs/host_io) launches each type query with empty stdin,
+inherited stderr and an in-memory stdout limit of 1 MiB. Each query has
+a five-second polling deadline and must return exactly one contract.
+Normal execution inherits the original standard streams.
+
 The typed profile rejects duplicate field-name text recursively. Each value is
 indexed and checked before evaluation. Input/output and accumulator buffers
 are bounded to 16 MiB, with at most 8,192 indexed nodes. Empty input emits no
