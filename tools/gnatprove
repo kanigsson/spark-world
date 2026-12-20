@@ -19,10 +19,15 @@ here=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
 self=$here/$(basename -- "$0")
 
 #  Single source of truth for the version, shared with the project Makefiles.
-want=$(awk -F= '/^GNATPROVE_VERSION/ { gsub(/[ \t?]/, "", $2); print $2; exit }' \
+pin=GNATPROVE_VERSION
+if [ "${1:-}" = --fsf ]; then
+    pin=FSF_VERSION
+    shift
+fi
+want=$(awk -F= -v pin="$pin" '$1 ~ "^" pin " " { gsub(/[ \t?]/, "", $2); print $2; exit }' \
        "$here/toolchain.mk")
 if [ -z "$want" ]; then
-    echo "gnatprove: no GNATPROVE_VERSION in $here/toolchain.mk" >&2
+    echo "gnatprove: no $pin in $here/toolchain.mk" >&2
     exit 1
 fi
 
@@ -44,6 +49,12 @@ runtime_ok() {
     gcclib=$prefix_of/libexec/spark/lib/gcc
     [ -d "$gcclib" ] || return 0
     full=${2#FSF }
+    # The pinned distribution bundles a compiler with its own release
+    # number. Check its runtime against that compiler.
+    if [ "$pin" = FSF_VERSION ] && [ -x "$prefix_of/libexec/spark/bin/gnatls" ]; then
+        full=$(version_of "$prefix_of/libexec/spark/bin/gnatls")
+        full=${full#GNATLS }
+    fi
     for rts in "$gcclib"/*/"$full"/adainclude/system.ads; do
         [ -f "$rts" ] && return 0
     done
@@ -57,6 +68,9 @@ matches() {
     [ "$(CDPATH= cd -- "$(dirname -- "$1")" && pwd)/$(basename -- "$1")" \
       != "$self" ] || return 1
     reported=$(version_of "$1")
+    if [ "$pin" = FSF_VERSION ] && [ "$reported" != "FSF $want" ]; then
+        return 1
+    fi
     case "$reported" in
         "FSF $want"*) ;;
         *) return 1 ;;

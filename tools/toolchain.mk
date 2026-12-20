@@ -39,3 +39,14 @@ SPARK_WORLD_FORMAT := $(SPARK_WORLD_TOOLS)/format-repo
 #  it would promise a result it does not currently deliver. Pinning one is a
 #  one-line edit to its Makefile, made when its last check closes.
 SPARK_WORLD_PROVE := $(SPARK_WORLD_TOOLS)/gnatprove
+
+# Compiler and prover for the focused FSF checks. Other proof targets retain
+# their existing choice of prover and SPARKlib.
+FSF_VERSION := 16.2.0
+FSF_PROVE := $(SPARK_WORLD_PROVE) --fsf
+
+.PHONY: check-fsf-compiler
+check-fsf-compiler:
+	@test "$$(gnatls --version | head -1)" = "GNATLS $(FSF_VERSION)" && \
+	  test "$$(gcc -dumpfullversion)" = "$(FSF_VERSION)" || \
+	  { echo "Select GNAT FSF $(FSF_VERSION) on PATH" >&2; exit 1; }
