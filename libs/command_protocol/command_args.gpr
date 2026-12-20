@@ -1,0 +1,11 @@
+library project Command_Args is
+   for Library_Name use "command_args";
+   for Library_Kind use "static";
+   for Source_Dirs use ("args");
+   for Object_Dir use "obj/args";
+   for Library_Dir use "lib/args";
+   package Compiler is
+      for Default_Switches ("Ada") use ("-gnat2022", "-gnata", "-O2");
+      for Local_Configuration_Pragmas use "gnat.adc";
+   end Compiler;
+end Command_Args;

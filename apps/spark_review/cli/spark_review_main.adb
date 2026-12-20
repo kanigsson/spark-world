@@ -1,3 +1,4 @@
+with Command_Choices;       use Command_Choices;
 with Ada.Command_Line;      use Ada.Command_Line;
 with Ada.Containers.Indefinite_Vectors;
 with Ada.Environment_Variables;
@@ -21,7 +22,6 @@ procedure Spark_Review_Main with SPARK_Mode => Off is
    package Strings is new Ada.Containers.Indefinite_Vectors (Positive, String);
    Operands, Paths          : Strings.Vector;
    Root                     : Unbounded_String := To_Unbounded_String (".");
-   type Choice is (Auto, Always, Never);
    Pager_Mode, Color_Mode   : Choice := Auto;
    Scheme                   : Review_Style.Theme := Review_Style.Light;
    Context                  : Natural := 3;
@@ -40,15 +40,10 @@ procedure Spark_Review_Main with SPARK_Mode => Off is
        and then Ada.Environment_Variables.Value ("TERM") = "dumb");
    function Parse_Choice (Value : String) return Choice is
    begin
-      if Value = "auto" then
-         return Auto;
-      elsif Value = "always" then
-         return Always;
-      elsif Value = "never" then
-         return Never;
-      else
+      if not Valid (Value) then
          raise Constraint_Error with "expected auto, always or never";
       end if;
+      return Command_Choices.Value (Value);
    end Parse_Choice;
    function Number (Value : String) return Natural is
       N : Natural;
@@ -273,14 +268,14 @@ begin
      (D,
       Scheme,
       Pager =>
-        Pager_Mode = Always
-        or else (Pager_Mode = Auto and then TTY and then not Dumb),
+        Resolve (Pager_Mode, Pager_Mode = Auto and then TTY and then not Dumb),
       Color =>
-        Color_Mode = Always
-        or else (Color_Mode = Auto
-                 and then Isatty (1) /= 0
-                 and then not Dumb
-                 and then not Ada.Environment_Variables.Exists ("NO_COLOR")));
+        Resolve
+          (Color_Mode,
+           Color_Mode = Auto
+           and then Isatty (1) /= 0
+           and then not Dumb
+           and then not Ada.Environment_Variables.Exists ("NO_COLOR")));
    if Exit_Code and then (for some Row of D.Rows.all => Row.File_Start) then
       Set_Exit_Status (1);
    end if;

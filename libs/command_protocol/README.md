@@ -15,6 +15,15 @@ Command-specific descriptors and schemas stay in each app. Find and Help use
 the same option descriptors, including spellings, defaults and whether an
 option changes the normal output type.
 
+## Three-valued settings
+
+Use `command_args.gpr` for the argument scanner and `Command_Choices`
+without the Ion packages. [spark-review](../../apps/spark_review) uses
+`auto`, `always` and `never` for color and paging. Validate a spelling
+with `Valid` before calling `Value`. `Resolve (Setting, Default)` uses
+the default only for `Auto`. Negation leaves `Auto` undecided, conjunction
+with `Never` yields `Never`, and disjunction with `Always` yields `Always`.
+
 ## Scanning arguments
 
 `Command_Options` depends only on Ada. The Ion renderer imports its descriptors.

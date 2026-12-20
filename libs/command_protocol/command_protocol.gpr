@@ -1,3 +1,4 @@
+with "command_args.gpr";
 with "../../libs/ion/ion.gpr";
 with "../../libs/stream_types/stream_types.gpr";
 

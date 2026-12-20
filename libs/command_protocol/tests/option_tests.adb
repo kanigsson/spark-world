@@ -1,3 +1,4 @@
+with Command_Choices; use Command_Choices;
 with Command_Options; use Command_Options;
 with Test_Checks;     use Test_Checks;
 
@@ -66,5 +67,28 @@ begin
    Expect (Operand, 0, (8, 3, True));
    Expect (Operand, 0, (9, 4, True));
    Expect (Operand, 0, (10, 5, True));
+   for X in Choice loop
+      Check (Value (Image (X)) = X);
+      Check ((not (not X)) = X);
+      Check (Resolve (X, False) = (X = Always));
+      Check (Resolve (X, True) = (X /= Never));
+      for Y in Choice loop
+         Check
+           ((X and Y)
+            = (if X = Never or Y = Never
+               then Never
+               elsif X = Always and Y = Always
+               then Always
+               else Auto));
+         Check
+           ((X or Y)
+            = (if X = Always or Y = Always
+               then Always
+               elsif X = Never and Y = Never
+               then Never
+               else Auto));
+      end loop;
+   end loop;
+   Check (not Valid ("") and not Valid ("AUTO") and not Valid ("always "));
    Report;
 end Option_Tests;
