@@ -1,3 +1,4 @@
+with Test_Clocks;
 with Host_IO;         use Host_IO;
 with Host_IO.Process; use Host_IO.Process;
 with Test_Checks;     use Test_Checks;
@@ -35,6 +36,7 @@ begin
    Check (R = Invalid_Name);
    Variable ("X" & ASCII.NUL, B, N, R);
    Check (R = Invalid_Name);
+   Test_Clocks;
    Report;
    if Failures = 0 then
       Set_Exit_Status (17);
