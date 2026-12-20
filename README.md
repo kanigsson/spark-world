@@ -55,7 +55,10 @@ Use `make -C tools/research time OPTIONS="--only forms"` to measure
 
 ## Libraries
 
-- [fast_strings](libs/fast_strings/README.md) provides proved byte search, counting, replacement and ASCII operations on Ada strings.
+- [fast_strings](libs/fast_strings/README.md) provides proved byte search,
+  translation tables, ASCII case-insensitive ordering and hashing.
+- [array_search](libs/array_search/README.md) finds lower and upper bounds
+  in sorted arrays, including slices ending at the largest possible index.
 - [spark_smt](libs/spark_smt/README.md) proves Boolean search with integer difference constraints and congruence closure for ground terms.
 - [spark_sat](libs/spark_sat/README.md) proves SAT and UNSAT results for Boolean CNF formulas.
 - [persistent_btree](libs/persistent_btree/README.md) stores ordered 32-bit
@@ -71,19 +74,20 @@ Use `make -C tools/research time OPTIONS="--only forms"` to measure
   and implements the classical and bijective Burrows–Wheeler transforms.
 - git_changes: A library to access git information
 - json: json parser
-- [ore](libs/ore/README.md) provides bounded byte and bit operations, number
-  conversion, Base64 quartets and record scanning.
+- [ore](libs/ore/README.md) provides bounded byte and bit operations, ASCII
+  classification, signed number conversion in bases 2–36, Base64 quartets
+  and record scanning.
 - [byte_io](libs/byte_io/README.md) handles short reads and writes on blocking
   file descriptors. Its OS calls are trusted.
 - tui: TUI helpers
 - [source_syntax](libs/source_syntax/README.md): shared lexical highlighting for Ada/SPARK, Python and OCaml
 - unicode_text: A unicode string library
 - ion: Binary Amazon Ion 1.0 codec and text writer, with SPARK Silver proofs
-- [command_protocol](libs/command_protocol/README.md) shares option parsing,
-  structured help and quantified Ion command contracts.
+- [command_protocol](libs/command_protocol/README.md) shares three-valued settings,
+  option parsing, structured help and quantified Ion command contracts.
 - stream_types: Bounded row/presence-polymorphic types and scheme unification
 
-### Checking the shared text, transfer and option code
+### Checking shared library operations
 
 Select the FSF compiler pinned in [tools/toolchain.mk](tools/toolchain.mk)
 on PATH. The proof driver resolves the matching GNATprove release. Run
@@ -93,6 +97,8 @@ these checks from the repository root.
 make -C libs/ore test-text prove-text
 make -C libs/byte_io test prove
 make -C libs/command_protocol test-options prove-options
+make -C libs/fast_strings test-bytes prove-bytes
+make -C libs/array_search test prove
 ```
 
 The command protocol's full Ion integration still needs the SPARK Pro

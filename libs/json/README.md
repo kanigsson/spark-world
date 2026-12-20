@@ -111,9 +111,10 @@ gprbuild -P json.gpr                  # release: -O2, checks suppressed
 gprbuild -P json.gpr -XMODE=debug    # debug: -gnata, -O0
 ```
 
-The Alire manifest declares `unicode_text ^0.7.0-dev` and pins it by path within
-this repository. `unicode_text` exposes a library-only production project;
-its proof clients are not part of this library.
+The Alire manifest pins [Unicode_Text](../../libs/unicode_text) and
+[Ore](../../libs/ore) by path. JSON checks the grammar for signs and
+leading zeroes before calling `Ore.Integers.Read` for signed conversion.
+The Unicode dependency includes only the production library.
 
 Suppressing checks in release is the point of the proof: the run-time
 checks are discharged statically, so the release library runs at
