@@ -10,7 +10,7 @@ test: check-fsf-compiler
 # Keep the proof summary separate from other clients of Fast_Strings.
 PROOF_FLAGS = -P host_io.gpr --no-subprojects --subdirs=host-io --checks-as-errors=on -j$(JOBS)
 prove:
-	$(FSF_PROVE) $(PROOF_FLAGS) --level=2
+	$(FSF_PROVE) $(PROOF_FLAGS) --level=2 --timeout=10
 	$(FSF_PROVE) -P tests/ownership.gpr --subdirs=host-good -u proper_use.adb --level=2 --checks-as-errors=on -j$(JOBS)
 flow:
 	$(FSF_PROVE) $(PROOF_FLAGS) --mode=flow

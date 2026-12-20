@@ -1,6 +1,8 @@
 #define _GNU_SOURCE
 #define _FILE_OFFSET_BITS 64
 #include <errno.h>
+#include <dirent.h>
+#include <stdint.h>
 #include <fcntl.h>
 #include <limits.h>
 #include <string.h>
@@ -17,6 +19,18 @@ static int path_bytes(char out[PATH_MAX], const char *in, int len)
     memcpy(out, in, len);
     out[len] = 0;
     return 0;
+}
+
+static int above_standard(int f, int *error)
+{
+    /* Keep the three borrowed standard descriptor numbers disjoint. */
+    if (f < 3) {
+        int moved = fcntl(f, F_DUPFD_CLOEXEC, 3);
+        if (moved < 0) *error = errno;
+        close(f);
+        f = moved;
+    }
+    return f;
 }
 
 void host_open(const char *name, int length, int mode, int *fd, int *error)
@@ -38,14 +52,8 @@ void host_open(const char *name, int length, int mode, int *fd, int *error)
         *error = errno;
         return;
     }
-    /* Keep the three borrowed standard descriptor numbers disjoint. */
-    if (f < 3) {
-        int moved = fcntl(f, F_DUPFD_CLOEXEC, 3);
-        if (moved < 0) *error = errno;
-        close(f);
-        f = moved;
-    }
-    *fd = f;
+    *fd = above_standard(f, error);
+
 }
 
 void host_close(int fd, int *error)
@@ -72,7 +80,14 @@ void host_offset(int fd, int op, long long value, long long *answer, int *error)
     }
 }
 
-void host_inspect(const char *name, int length, int follow,
+_Static_assert(sizeof(intptr_t) <= sizeof(long long), "directory token");
+
+static int base_fd(long long parent)
+{
+    return parent ? dirfd((DIR *)(intptr_t)parent) : AT_FDCWD;
+}
+
+void host_inspect(long long parent, const char *name, int length, int follow,
                   int *kind, int *permissions, long long *size,
                   long long *seconds, int *nanos, int *error)
 {
@@ -85,7 +100,7 @@ void host_inspect(const char *name, int length, int follow,
     int end = length;
     if (!follow)
         while (end > 1 && path[end - 1] == '/') path[--end] = 0;
-    if ((follow ? stat(path, &st) : lstat(path, &st)) < 0) {
+    if (fstatat(base_fd(parent), path, &st, follow ? 0 : AT_SYMLINK_NOFOLLOW) < 0) {
         *error = errno;
         return;
     }
@@ -99,4 +114,50 @@ void host_inspect(const char *name, int length, int follow,
     *size = st.st_size;
     *seconds = st.st_mtim.tv_sec;
     *nanos = st.st_mtim.tv_nsec;
+}
+
+void host_opendir(long long parent, const char *name, int length,
+                  long long *handle, int *error)
+{
+    char path[PATH_MAX];
+    *handle = 0;
+    *error = path_bytes(path, name, length);
+    if (*error) return;
+    while (length > 1 && path[length - 1] == '/') path[--length] = 0;
+    int fd = openat(base_fd(parent), path, O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC);
+    if (fd < 0) {
+        *error = errno;
+        return;
+    }
+    fd = above_standard(fd, error);
+    if (fd < 0) return;
+    DIR *dir = fdopendir(fd);
+    if (!dir) {
+        *error = errno;
+        close(fd);
+        return;
+    }
+    *handle = (intptr_t)dir;
+}
+
+void host_next(long long handle, char *name, int capacity, int *length, int *error)
+{
+    *length = 0;
+    memset(name, 0, capacity);
+    errno = 0;
+    struct dirent *entry = readdir((DIR *)(intptr_t)handle);
+    *error = entry ? 0 : errno;
+    if (!entry) return;
+    size_t len = strlen(entry->d_name);
+    if (len > (size_t)capacity) {
+        *error = ENAMETOOLONG;
+        return;
+    }
+    memcpy(name, entry->d_name, len);
+    *length = (int)len;
+}
+
+void host_closedir(long long handle, int *error)
+{
+    *error = closedir((DIR *)(intptr_t)handle) == 0 ? 0 : errno;
 }

@@ -13,6 +13,12 @@ with tempfile.TemporaryDirectory() as directory:
     os.utime(sample, ns=(0, 1_234_567_899_999))
     (root / "link").symlink_to("sample")
     (root / "dangling").symlink_to("absent")
+    tree = root / "tree"
+    (tree / "sub").mkdir(parents=True)
+    (tree / "sub" / "leaf").touch()
+    (tree / ".hidden").touch()
+    (tree / "cycle").symlink_to(".")
+    (root / "treelink").symlink_to("tree")
     run = subprocess.run(
         [exe, "", "1234567", "abc123"], cwd=directory,
         env={b"WORLD_EMPTY": b"", b"WORLD_LONG": b"12345678", b"WORLD_RAW": b"x\xff"},

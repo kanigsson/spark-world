@@ -56,3 +56,13 @@ Put_Line (Output, Text_Templates.Pad (Text_Templates.Arg (-42), 5).Value, R);
 modification time from one stat call. Specify whether to follow the final
 link. With following disabled a trailing slash on a link still reports a
 link. A dangling link is visible. On failure the record is `Unknown`.
+
+`Host_IO.Directories` uses the same ownership rule for a cursor, including
+after EOF. `Next` skips dot and dot-dot. Choose whether to include hidden
+names. On `No_Space` it consumes that entry and reports the required length.
+`Walk` visits entries in filesystem order, depth first, to a specified
+number of levels. It reports the visited prefix and distinguishes a caller
+stop, an entry limit and an OS failure. It closes each cursor on all normal
+returns. The callback must return normally. Entries may change while
+walking. Child lookups are relative to the open parent and never descend
+through links. Root path prefixes use normal Linux lookup.

@@ -1,3 +1,4 @@
+with Host_IO.Directories;
 with Host_IO;       use Host_IO;
 with Host_IO.Files; use Host_IO.Files;
 
@@ -5,9 +6,11 @@ with Host_IO.Files; use Host_IO.Files;
 
 procedure Misuse (Path : String; Scenario : Positive) with SPARK_Mode is
    F : File; -- EXPECT leak
+   D : Host_IO.Directories.Cursor; -- EXPECT leak
    R : Status;
    M : Mode;
 begin
+   Host_IO.Directories.Open (D, Path, R);
    Open (F, Path, Read_Only, R);
    if R = Ok then
       case Scenario is
