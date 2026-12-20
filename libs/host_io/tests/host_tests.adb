@@ -1,3 +1,4 @@
+with Test_Capture;
 with Test_Processes;
 with Test_Polling;
 with Test_Pipes;
@@ -57,6 +58,7 @@ begin
    Test_Pipes;
    Test_Polling;
    Test_Processes;
+   Test_Capture;
    Report;
    if Failures = 0 then
       Set_Exit_Status (17);

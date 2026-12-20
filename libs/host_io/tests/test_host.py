@@ -1,6 +1,7 @@
 """Exercise the actual process interface in a disposable directory."""
 from pathlib import Path
 import os
+import resource
 import subprocess
 import tempfile
 
@@ -19,6 +20,14 @@ with tempfile.TemporaryDirectory() as directory:
     (tree / ".hidden").touch()
     (tree / "cycle").symlink_to(".")
     (root / "treelink").symlink_to("tree")
+    # Write both streams beyond pipe capacity before consuming stdin.
+    (root / "duplex.py").write_text(
+        "import sys\n"
+        "sys.stderr.buffer.write(b'e' * 196608)\n"
+        "sys.stdout.buffer.write(b'o' * 196608)\n"
+        "sys.stdout.buffer.write(sys.stdin.buffer.read())\n"
+        "sys.exit(19)\n"
+    )
     run = subprocess.run(
         [exe, "", "1234567", "abc123"], cwd=directory,
         env={b"WORLD_EMPTY": b"", b"WORLD_LONG": b"12345678", b"WORLD_RAW": b"x\xff"},
@@ -33,3 +42,8 @@ with tempfile.TemporaryDirectory() as directory:
     assert (root / "empty").read_bytes() == b""
     assert (tree / "another").read_bytes() == b"abc"
     assert not (root / "failed").exists()
+
+    subprocess.run(
+        [exe.with_name("exhaustion")], cwd=directory, check=True, timeout=5,
+        preexec_fn=lambda: resource.setrlimit(resource.RLIMIT_NOFILE, (8, 8)),
+    )

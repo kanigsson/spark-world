@@ -154,3 +154,18 @@ wait can also return `Running`. `Kill` sends SIGKILL and leaves the wait
 obligation in place. With `New_Group`, it targets the child's process
 group. Do not use a competing reaper or automatic child reaping. Keep
 the parent environment and current directory stable during launch.
+
+## Capture
+
+`Host_IO.Processes.Capture.Run` supplies bounded input, closes stdin and
+drains stdout and stderr concurrently. Use the first `Received` and
+`Diagnostics` bytes of the corresponding caller buffers. Truncation
+sets a flag per stream and reports `Limit_Exceeded` after draining.
+Choose `Stop_On_Overflow` to terminate early, or `Inherit_Errors` to
+leave stderr connected to the parent's stream. Inspect `Sent` for early
+input closure and `Finish` for the exit code or signal, even on failure.
+
+The monotonic timeout bounds the polling loop. Timeout and early abort
+request termination of the dedicated process group and reap the direct
+child. Launch, scheduling and final reaping can take additional time.
+Descendants that leave the group are outside that cleanup guarantee.
