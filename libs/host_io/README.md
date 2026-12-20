@@ -101,3 +101,9 @@ even if the final close fails. The source can change during copying.
 This copies bytes only and gives no directory durability guarantee.
 Publication needs Linux support for linking an anonymous file. On older
 kernels this can require access to `/proc/self/fd`.
+
+## Entropy
+
+`Host_IO.Entropy.Fill` reads Linux random bytes. Check the status and
+filled count before use. The OS provides the bytes and their quality.
+SPARK verifies the count, progress and bounds across short reads.
