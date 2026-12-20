@@ -37,6 +37,13 @@ sequence of bytes. `Members ("aab")` builds a membership table for
 with `Identity`, override entries and call `Translate` in place.
 Each original byte is looked up once, so swapping two bytes works.
 
+[Fast_Strings.Caseless](src/fast_strings-caseless.ads) compares strings
+in lexicographic order after folding ASCII uppercase letters to lowercase.
+`Compare` returns `Same` exactly when `Equal` holds. The ghost procedure
+`Equal_Hashes` proves those keys have the same 32-bit FNV-1a hash.
+`Lower_Map` supplies the same folding table to `Maps.Translate`.
+All bytes above 127 are preserved.
+
 Run `make test-bytes prove-bytes` with the [pinned FSF tools](../../tools/toolchain.mk)
 for focused tests and functional proofs.
 

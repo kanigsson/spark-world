@@ -42,7 +42,7 @@ bench-std:
 	./obj/bench-native/library_bench
 
 # Pinned checks for the byte tables and their consumers.
-BYTE_UNITS := fast_strings-maps.adb
+BYTE_UNITS := fast_strings-maps.adb fast_strings-caseless.adb
 .PHONY: test-bytes prove-bytes
 test-bytes: check-fsf-compiler
 	$(GPRBUILD) -p -P tests.gpr --subdirs=fsf -XMODE=contracts -j$(JOBS) byte_tests.adb
