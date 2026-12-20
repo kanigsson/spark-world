@@ -1,3 +1,4 @@
+with Array_Search.Sorting;
 with Array_Search; use Array_Search;
 
 package Search_Examples
@@ -7,6 +8,15 @@ is
    function Compare (Item, Target : Integer) return Relation
    is (if Item < Target then Before elsif Item = Target then Match else After);
    package Ascending is new Bounds (Integer, Numbers, Integer, Compare);
+   package Number_Sort is new Array_Search.Sorting (Integer, Numbers, Compare);
+
+   type Pair is record
+      Key, Id : Integer;
+   end record;
+   type Pairs is array (Positive range <>) of Pair;
+   function Descending (L, R : Pair) return Relation
+   is (Compare (R.Key, L.Key));
+   package Pair_Sort is new Array_Search.Sorting (Pair, Pairs, Descending);
 
    function Count (Data : Numbers; Target : Integer) return Natural
    with

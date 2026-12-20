@@ -1,5 +1,5 @@
 name = "array_search"
-description = "SPARK lower and upper bounds for sorted arrays"
+description = "SPARK sorting and binary search for arrays"
 version = "0.1.0-dev"
 project-files = ["array_search.gpr"]
 

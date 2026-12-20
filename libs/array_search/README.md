@@ -24,3 +24,23 @@ The tests compare both counts with a linear scan, including duplicate keys
 and slices ending at Positive'Last. GNATprove proves both partitions and
 termination through the integer instance. The TUI proof also checks that
 its interval ordering satisfies the precondition.
+
+## Sequential sorting
+
+Instantiate [Array_Search.Sorting](src/array_search-sorting.ads) with
+an element type, a Positive-indexed array type and a comparison returning
+`Before`, `Match` or `After`. Supply a total preorder and ordinary value
+equality. For arrays of elements searched by another element, the same
+comparison works for both sorting and bounds.
+
+`Sort` uses in-place selection sort for small arrays. It needs constant
+runtime workspace, at most one exchange per position and quadratic
+comparisons. Equal keys can change their relative order. The postcondition
+orders every pair of positions and preserves every original element's
+multiplicity, including records with matching keys and distinct payloads.
+The snapshots and occurrence counts are proof-only.
+
+GNATprove checks generic bodies through actual instances. The
+[examples](tests/search_examples.ads) cover integers in increasing order
+and records in decreasing key order. Reprove each new instance with its
+own comparator.

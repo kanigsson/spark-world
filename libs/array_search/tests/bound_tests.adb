@@ -22,10 +22,46 @@ procedure Bound_Tests is
       end loop;
    end Compare_With_Linear;
 
+   procedure Test_Sort is
+      Empty    : Numbers (9 .. 2);
+      Items    : Pairs (17 .. 21) := [(1, 1), (3, 2), (2, 3), (3, 4), (1, 5)];
+      Original : constant Pairs := Items;
+   begin
+      Number_Sort.Sort (Empty);
+      Check (Empty'Length = 0);
+      Pair_Sort.Sort (Items);
+      for I in Items'Range loop
+         Check (I = Items'First or else Items (I - 1).Key >= Items (I).Key);
+         Check (for some X of Items => X = Original (I));
+      end loop;
+      for Size in 1 .. 7 loop
+         for Code in 0 .. 3**Size - 1 loop
+            declare
+               Data : Numbers (Positive'Last - (Size - 1) .. Positive'Last);
+               Hist : array (-1 .. 1) of Natural := [others => 0];
+               Rest : Natural := Code;
+            begin
+               for X of Data loop
+                  X := Rest mod 3 - 1;
+                  Rest := Rest / 3;
+                  Hist (X) := Hist (X) + 1;
+               end loop;
+               Number_Sort.Sort (Data);
+               for I in Data'Range loop
+                  Check (I = Data'First or else Data (I - 1) <= Data (I));
+                  Hist (Data (I)) := Hist (Data (I)) - 1;
+               end loop;
+               Check (for all N of Hist => N = 0);
+            end;
+         end loop;
+      end loop;
+   end Test_Sort;
+
    --  Include every sorted string over {-1, 0, 1} up to length 24.
    Edge : Numbers (Positive'Last - 23 .. Positive'Last);
 begin
-   Start ("Array bounds");
+   Start ("Array search and sorting");
+   Test_Sort;
    Compare_With_Linear ([9 .. 2 => 0]);
    for Size in 1 .. Edge'Length loop
       for L in 0 .. Size loop
