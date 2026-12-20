@@ -1,3 +1,5 @@
+with Array_Search;
+
 package body Tui.Width
   with SPARK_Mode => On
 is
@@ -6,12 +8,18 @@ is
       Lo, Hi : Code_Point;
    end record;
 
-   --  A bounded index range (well above any plausible table size) so the binary
-   --  search's Mid + 1 provably cannot overflow.
-   Max_Intervals : constant := 100_000;
-   subtype Table_Range is Positive range 1 .. Max_Intervals;
+   type Interval_Table is array (Positive range <>) of Interval;
 
-   type Interval_Table is array (Table_Range range <>) of Interval;
+   function Compare
+     (Item : Interval; CP : Code_Point) return Array_Search.Relation
+   is (if Item.Hi < CP
+       then Array_Search.Before
+       elsif Item.Lo > CP
+       then Array_Search.After
+       else Array_Search.Match);
+
+   package Lookup is new
+     Array_Search.Bounds (Interval, Interval_Table, Code_Point, Compare);
 
    ---------------------------------------------------------------------------
    --  Interval tables (sorted by Lo, non-overlapping). Curated subset of the
@@ -182,37 +190,9 @@ is
      Post =>
        In_Table'Result = (for some I in T'Range => CP in T (I).Lo .. T (I).Hi)
    is
-      Lo : Integer := T'First;
-      Hi : Integer := T'Last;
+      Offset : constant Natural := Lookup.Lower_Bound (T, CP);
    begin
-      while Lo <= Hi loop
-         pragma
-           Loop_Invariant
-             (Lo in T'First .. T'Last + 1
-                and then Hi in T'First - 1 .. T'Last
-                and then Lo <= Hi + 1);
-         pragma
-           Loop_Invariant
-             (for all I in T'First .. Lo - 1 =>
-                CP not in T (I).Lo .. T (I).Hi);
-         pragma
-           Loop_Invariant
-             (for all I in Hi + 1 .. T'Last => CP not in T (I).Lo .. T (I).Hi);
-         pragma Loop_Variant (Decreases => Hi - Lo);
-         declare
-            Mid : constant Integer := Lo + (Hi - Lo) / 2;
-         begin
-            if CP < T (Mid).Lo then
-               Hi := Mid - 1;
-            elsif CP > T (Mid).Hi then
-               Lo := Mid + 1;
-            else
-               pragma Assert (CP in T (Mid).Lo .. T (Mid).Hi);
-               return True;
-            end if;
-         end;
-      end loop;
-      return False;
+      return Offset < T'Length and then T (T'First + Offset).Lo <= CP;
    end In_Table;
 
    -------------

@@ -29,7 +29,8 @@ reasoning in full.
 The layer order — width, text, surface and input over the root, then the pager,
 then the app kit and panes — is a shallow DAG. Keep it one.
 
-The clipboard uses Ore.Base64 for a single quartet. Ore has its own proof
+The width tables instantiate Array_Search.Bounds. The clipboard uses
+Ore.Base64 for a single quartet. Both libraries have their own proof
 targets, so the TUI proof checks this project with `--no-subprojects`.
 
 ## Build, test, prove

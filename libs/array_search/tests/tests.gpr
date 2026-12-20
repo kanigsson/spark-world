@@ -1,0 +1,9 @@
+with "../array_search.gpr";
+with "../../../tools/testing/testing.gpr";
+project Tests is
+   for Main use ("bound_tests.adb");
+   for Object_Dir use "../obj/tests";
+   package Compiler is
+      for Default_Switches ("Ada") use ("-gnat2022", "-gnata");
+   end Compiler;
+end Tests;

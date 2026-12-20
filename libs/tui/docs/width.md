@@ -41,31 +41,20 @@ transcription slip when editing the tables is caught).
 
 ## Proof status
 
-```
-gnatprove -P tui.gpr -u tui-width.adb   ->   Success: all checks proved (26 checks)
-```
+Run `make prove` in [libs/tui](../../../libs/tui). For the width unit
+alone use `../../tools/gnatprove --fsf -P tui.gpr -u tui-width.adb`.
 
-What is proved:
+The [bounds search](../../../libs/array_search/README.md) counts intervals
+that end before the code point. If another interval exists, checking its
+start decides membership. The proof covers both tables' ordering and
+non-overlap preconditions, the classification order for each query, the
+binary search partition, safe indexing and termination. The result agrees
+with a linear membership test. `Char_Width` combines control, zero-width
+and wide character classifications.
 
-- **No run-time errors** for every code point — including the binary search:
-  no out-of-range table index, and `Mid + 1` / `Mid - 1` cannot overflow (the
-  table index range is bounded for exactly this reason). The search is also
-  proved to **terminate** (a loop variant).
-- **`Char_Width`'s classification contract**: its result equals the documented
-  combination of `Is_Control` / `Is_Zero_Width` / `Is_Wide`.
-
-What is **not** proved:
-
-- That the **tables contain the right code points** — i.e. that the widths are
-  actually correct per Unicode. That is data, not logic; its correctness rests
-  on the tables' provenance and on the behavioural tests, not on proof.
-- That the tables are sorted (the search's correctness precondition). This is
-  checked at run time by `Tables_Well_Formed`, which a test asserts — it is not
-  a static proof.
-
-In short: the proofs say the lookup **cannot crash and always terminates**; the
-tests (and `Tables_Well_Formed`) say it **returns the right widths** for the
-covered code points.
+The proof treats table contents as data. Behavioral tests check selected
+widths, including boundaries, and exercise `Tables_Well_Formed`. Unicode
+coverage depends on the chosen tables.
 
 ## Notes
 

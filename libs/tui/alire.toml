@@ -10,9 +10,11 @@ licenses = "Apache-2.0 WITH LLVM-exception"
 project-files = ["tui.gpr"]
 
 [[depends-on]]
+array_search = "*"
 ore = "^0.5.0"
 
 [[pins]]
+array_search = { path = "../../libs/array_search" }
 ore = { path = "../../libs/ore" }
 
 [build-switches]

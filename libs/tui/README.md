@@ -26,6 +26,9 @@ syscalls out of the build closure of everyone who only needs the proved parts.
 | [`Tui.App_Kit`](docs/app_kit.md) | search-pattern editor, status-line buffer | what every host needed twice |
 | [`Tui.Panes`](docs/panes.md) | a row of panes: layout, hit-testing, gestures, selection, clipboard encoding | one engine paints one surface; this composes several |
 
+Width uses [Array_Search](../../libs/array_search/README.md) for interval
+lookup. Clipboard encoding uses [Ore](../../libs/ore/README.md) for Base64.
+
 The dependency order is width, text, surface and input over the root, then the
 pager over those, then the app kit and the pane layer. It is a shallow DAG and
 stays one.
@@ -58,7 +61,7 @@ gprbuild -P tests/tests.gpr                  # the behavioural suites
 (cd tests && for t in test_width test_text test_surface test_input \
                      test_engine test_pager test_app_kit test_panes; do ./$t; done)
 gprbuild -P demo/demo.gpr                    # the throwaway demos
-../../tools/gnatprove -P tui.gpr --level=2 -j8  # the proofs
+make prove                                  # includes the bounds instance
 ../../tools/gnatprove -P tui.gpr -u tui-width.adb  # ... or one unit at a time
 ```
 
@@ -69,7 +72,7 @@ statically and need not run.
 ## Layout
 
 ```
-alire.toml     crate manifest (no dependencies, by design)
+alire.toml     crate manifest and path pins for array_search and ore
 tui.gpr        library project + gnatprove switches
 src/           the layers above, all SPARK_Mode => On
 tests/         behavioural suites, one per layer, ordinary Ada with -gnata

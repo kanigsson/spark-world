@@ -1,3 +1,4 @@
+with "../../libs/array_search/array_search.gpr";
 with "../../libs/ore/ore_lib.gpr";
 
 --  The library crate: pure SPARK, no I/O, no OS. Everything the ecosystem can
