@@ -24,7 +24,7 @@ flow:
 	$(GNATPROVE) -P ore.gpr --mode=flow -j$(JOBS)
 
 # Replay the text operations without taking on the separate bit proof.
-TEXT_UNITS := ore.ads ore-images.adb ore-decimals.adb decimal_round_trip.adb \
+TEXT_UNITS := ore.ads ore-characters.ads ore-images.adb ore-decimals.adb decimal_round_trip.adb \
               ore-base64.adb base64_round_trip.adb ore-records.adb record_split.adb
 .PHONY: prove-text test-text
 prove-text:

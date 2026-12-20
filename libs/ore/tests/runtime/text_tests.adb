@@ -1,4 +1,5 @@
 with Ore.Base64;
+with Ore.Characters;
 with Ore.Decimals; use Ore.Decimals;
 with Ore.Images;
 with Ore.Records;
@@ -121,6 +122,36 @@ procedure Text_Tests is
    end Test_Records;
 begin
    Start ("Ore text");
+   declare
+      use Ore.Characters;
+      Alphabet : constant String := "0123456789abcdefghijklmnopqrstuvwxyz";
+      Upper    : constant String := "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ";
+   begin
+      for C in Character loop
+         Check (Is_ASCII (C) = (Character'Pos (C) < 128));
+         Check (Is_Printable (C) = (Is_ASCII (C) and not Is_Control (C)));
+         Check (Is_Space (C) = (Character'Pos (C) in 9 .. 13 | 32));
+         Check (Is_Letter (C) = (Value (C, 36) >= 10));
+         Check (Is_Digit (C) = (Value (C) >= 0));
+         Check (Is_Hex (C) = (Value (C, 16) >= 0));
+         for B in Radix loop
+            declare
+               Expected : Code := -1;
+            begin
+               for I in 1 .. B loop
+                  if C = Alphabet (I) or else C = Upper (I) then
+                     Expected := I - 1;
+                  end if;
+               end loop;
+               Check (Value (C, B) = Expected);
+            end;
+         end loop;
+      end loop;
+      for N in Digit_Code loop
+         Check (Symbol (N) = Alphabet (N + 1));
+         Check (Symbol (N, True) = Upper (N + 1));
+      end loop;
+   end;
    Test_Numbers;
    Test_Base64;
    Test_Records;

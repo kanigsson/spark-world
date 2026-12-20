@@ -4,7 +4,7 @@ Proved SPARK building blocks for bounded, heap-free systems code: the root
 package `Ore` with the physical types (`Byte`, `Word16/32/64`, `Byte_Array`,
 `Byte_Order`, the capacity ceiling), and its children —
 `Ore.Byte_Buffers`, `Ore.Bits`, `Ore.Bit_Cursors`, `Ore.Images`, `Ore.Decimals`,
-`Ore.Base64` and `Ore.Records`.
+`Ore.Base64`, `Ore.Records` and `Ore.Characters`.
 
 ## Scope is set by clients
 

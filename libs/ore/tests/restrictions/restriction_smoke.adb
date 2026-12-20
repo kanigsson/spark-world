@@ -1,4 +1,5 @@
 with Ore;
+with Ore.Characters;
 with Ore.Bit_Cursors;
 with Ore.Bits;
 with Ore.Base64;
@@ -19,6 +20,7 @@ procedure Restriction_Smoke is
    Position : Natural := 0;
    Written  : Boolean;
 begin
+   pragma Assert (Ore.Characters.Value ('f', 16) = 15);
    pragma Assert (Ore.Base64.Decode (Ore.Base64.Encode ("ab")) = "ab");
    pragma Assert (Ore.Records.Scan ("a:b", ':').Count = 1);
    Ore.Byte_Buffers.Append (B, 0);

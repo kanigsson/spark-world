@@ -1,3 +1,5 @@
+with Ore.Characters;
+
 --  JSON.Pull body. All scanning works on an offset Pos counting consumed
 --  characters from Input'First; the current character is
 --  Input (Input'First + Pos). Each helper carries the bounds and progress
@@ -15,10 +17,10 @@ is
    is (C = ' ' or else C = ASCII.HT or else C = ASCII.LF or else C = ASCII.CR);
 
    function Is_Digit (C : Character) return Boolean
-   is (C in '0' .. '9');
+   renames Ore.Characters.Is_Digit;
 
    function Is_Hex (C : Character) return Boolean
-   is (C in '0' .. '9' | 'a' .. 'f' | 'A' .. 'F');
+   renames Ore.Characters.Is_Hex;
 
    --  The character under the cursor
 

@@ -11,6 +11,12 @@ better than leaving it to be rediscovered.
 
 ---
 
+## JSON and Git — 2026-12-21
+
+Both recognize hexadecimal digits. JSON also checks decimal digits in
+several scanners. Ore.Characters shares ASCII predicates and conversion.
+JSON keeps its narrower whitespace grammar.
+
 ## Grep and diff — 2026-12-21
 
 Grep strips a configurable delimiter across input blocks. Diff keeps LF

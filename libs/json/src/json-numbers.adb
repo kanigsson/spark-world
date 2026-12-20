@@ -1,3 +1,5 @@
+with Ore.Characters;
+
 --  JSON.Numbers body.
 --
 --  To_Integer accumulates on the negative side so that Integer_64'First
@@ -27,10 +29,10 @@ is
    with Pre => Pos < Token'Length;
 
    function Is_Digit (C : Character) return Boolean
-   is (C in '0' .. '9');
+   renames Ore.Characters.Is_Digit;
 
    function Digit (C : Character) return Natural
-   is (Character'Pos (C) - Character'Pos ('0'))
+   is (Ore.Characters.Value (C))
    with Pre => Is_Digit (C), Post => Digit'Result <= 9;
 
    ----------------

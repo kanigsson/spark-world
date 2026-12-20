@@ -1,9 +1,8 @@
+with Ore.Characters;
+
 package body Ore.Images
   with SPARK_Mode => On
 is
-
-   Lower_Digits : constant String := "0123456789abcdef";
-   Upper_Digits : constant String := "0123456789ABCDEF";
 
    ---------------
    -- Hex_Digit --
@@ -11,9 +10,7 @@ is
 
    function Hex_Digit
      (Value : Nibble; Casing : Letter_Case := Lower_Case) return Hex_Character
-   is (case Casing is
-         when Lower_Case => Lower_Digits (Lower_Digits'First + Value),
-         when Upper_Case => Upper_Digits (Upper_Digits'First + Value));
+   is (Ore.Characters.Symbol (Value, Upper => Casing = Upper_Case));
 
    --------------
    -- Hex_Pair --

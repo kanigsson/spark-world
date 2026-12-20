@@ -1,3 +1,4 @@
+with Ore.Characters;
 with Ore.Decimals;
 
 package body Git_Changes.Core.Validation
@@ -23,10 +24,7 @@ is
          return False;
       end if;
       for C of Value loop
-         if C not in '0' .. '9'
-           and then C not in 'a' .. 'f'
-           and then C not in 'A' .. 'F'
-         then
+         if not Ore.Characters.Is_Hex (C) then
             return False;
          end if;
       end loop;

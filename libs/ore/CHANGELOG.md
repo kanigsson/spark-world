@@ -7,6 +7,8 @@ follow [Semantic Versioning](https://semver.org/).
 
 ### Added
 
+- `Ore.Characters` provides ASCII predicates and digit values for bases 2–36.
+
 - `Ore.Decimals` parses whole decimal tokens and checks individual digits
   against a caller-supplied limit. Git and patch readers share the checks.
 - `Ore.Base64` encodes and decodes one standard quartet with canonical

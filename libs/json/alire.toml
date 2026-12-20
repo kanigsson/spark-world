@@ -13,8 +13,10 @@ project-files = ["json.gpr"]
 "*".contracts = "Yes"
 
 [[depends-on]]
+ore = "*"
 unicode_text = "^0.7.0-dev"
 
 # No Alire index in this workspace; pin the sibling crate by path.
 [[pins]]
+ore = { path = "../../libs/ore" }
 unicode_text = { path = "../../libs/unicode_text" }
