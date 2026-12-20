@@ -82,7 +82,7 @@ Only Ion data goes to stdout; diagnostics are escaped plain text on stderr.
 Failures set a nonzero exit status while processing continues with other entries
 or operands where possible. Even an empty successful listing is a valid binary
 Ion stream. Directory sorting buffers at most 1,000,000 names; directory names
-use a 4 KiB read buffer and a full buffer is rejected to prevent truncation.
+are limited to 4095 bytes and longer names fail the listing.
 Flat records and symbol tables have 64 KiB output buffers. Tree output buffers
 one operand at a time, since binary Ion container lengths precede their contents.
 Each tree is limited to 16 MiB, 100,000 discovered nodes and 48 levels including
@@ -95,7 +95,8 @@ operands continue. No partial encoded value reaches stdout. Resource limits
 always produce diagnostics and failure status.
 
 src/ contains the SPARK Silver record/schema encoder and option descriptors.
-cli/ contains ordinary Ada for filesystem access, sorting, argument parsing and
+cli/ uses [Host_IO](../../libs/host_io) for metadata and directory cursors and
+[Byte_IO](../../libs/byte_io) for output. Ordinary Ada handles sorting, arguments and
 I/O. Proof covers runtime safety, initialization/data flow and termination of
 the core, while integration/reference tests check filesystem and protocol
 behavior. The shared dependencies have separate proof targets.

@@ -1,3 +1,5 @@
+with "../../libs/host_io/host_io.gpr";
+with "../../libs/byte_io/byte_io.gpr";
 with "../../libs/fast_strings/fast_strings.gpr";
 with "files_core.gpr";
 

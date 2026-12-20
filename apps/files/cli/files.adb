@@ -2,14 +2,14 @@ with Fast_Strings.Paths;
 with Ada.Command_Line;
 with Ada.Containers;
 with Ada.Containers.Indefinite_Vectors;
-with Ada.Directories;
+with Byte_IO;
 with Ada.Text_IO;
 with Command_Options;
 with Command_Protocol;
 with Files_Description;
 with Files_Records;
-with GNAT.Directory_Operations;
-with GNAT.OS_Lib;
+with Host_IO.Directories;
+with Host_IO.Metadata;
 with Ion;
 with Ion.Builders;
 with Ion.Symbols;
@@ -21,6 +21,7 @@ procedure Files is
    use Files_Description;
    use Files_Records;
    use type Ada.Containers.Count_Type;
+   use type Host_IO.Status;
    package Names is new Ada.Containers.Indefinite_Vectors (Positive, String);
    package Sort_Names is new Names.Generic_Sorting;
    Operands             : Names.Vector;
@@ -43,27 +44,19 @@ procedure Files is
    Output_Error         : exception;
 
    procedure Send (Data : String) is
-      Done  : Natural := 0;
-      Count : Integer;
+      Transfer : Byte_IO.Write_Status;
    begin
-      while Done < Data'Length loop
-         Count :=
-           GNAT.OS_Lib.Write
-             (GNAT.OS_Lib.Standout,
-              Data (Data'First + Done)'Address,
-              Data'Length - Done);
-         if Count <= 0 then
-            if GNAT.OS_Lib.Errno = 4 then
-               null;
-            elsif GNAT.OS_Lib.Errno = 32 then
-               raise Broken_Pipe;
-            else
-               raise Output_Error;
-            end if;
-         else
-            Done := Done + Count;
-         end if;
-      end loop;
+      Byte_IO.Write_All (1, Data, Transfer);
+      case Transfer is
+         when Byte_IO.Complete    =>
+            null;
+
+         when Byte_IO.Broken_Pipe =>
+            raise Broken_Pipe;
+
+         when Byte_IO.Write_Error =>
+            raise Output_Error;
+      end case;
    end Send;
    procedure Error (Message : String) is
    begin
@@ -108,64 +101,34 @@ procedure Files is
       Send (Data (Data'First .. Data'First + P.Used - 1));
    end Emit;
 
-   function Is_Link (Path : String) return Boolean is
-   begin
-      if Path'Length = 0 then
-         return False;
-      end if;
-      --  A trailing separator must not turn a symlink operand into an
-      --  implicit request to follow it. Keep the original spelling on wire.
-      return GNAT.OS_Lib.Is_Symbolic_Link (Fast_Strings.Paths.Trim_End (Path));
-   end Is_Link;
-
    procedure Inspect
      (Path         : String;
       K            : out Entry_Kind;
       Size         : out Word;
-      Known, Found : out Boolean) is
+      Known, Found : out Boolean)
+   is
+      package M renames Host_IO.Metadata;
+      Item   : M.Info;
+      Result : Host_IO.Status;
    begin
-      Size := 0;
-      Known := False;
-      Found := True;
-      if Is_Link (Path) then
-         K := Symlink;
-      elsif GNAT.OS_Lib.Is_Directory (Path) then
-         K := Directory;
-      elsif GNAT.OS_Lib.Is_Regular_File (Path) then
-         K := Regular_File;
-      elsif Ada.Directories.Exists (Path) then
-         K := Special;
-      else
-         K := Special;
-         Found := False;
+      M.Inspect (Path, False, Item, Result);
+      Found := Result = Host_IO.Ok;
+      K :=
+        (case Item.Form is
+           when M.Regular_File  => Regular_File,
+           when M.Directory     => Directory,
+           when M.Symbolic_Link => Symlink,
+           when M.Special       => Special);
+      Known := Enabled (Metadata_Option) and then K = Regular_File;
+      Size := (if Known then Word (Item.Size) else 0);
+      if not Found then
          Path_Error (Path, "entry does not exist or cannot be accessed");
-         return;
       end if;
-      if Enabled (Metadata_Option) and K = Regular_File then
-         begin
-            Size := Word (Ada.Directories.Size (Path));
-            Known := True;
-         exception
-            when Ada.Directories.Name_Error | Ada.Directories.Use_Error =>
-               Path_Error (Path, "cannot read file size");
-         end;
-      end if;
-   exception
-      when Ada.Directories.Name_Error | Ada.Directories.Use_Error =>
-         K := Special;
-         Found := False;
-         Path_Error (Path, "cannot inspect entry");
    end Inspect;
 
-   procedure Emit_Entry (Path : String) is
-      K            : Entry_Kind;
-      Size         : Word;
-      Known, Found : Boolean;
+   procedure Emit_Entry
+     (Path : String; K : Entry_Kind; Known : Boolean; Size : Word) is
    begin
-      Inspect (Path, K, Size, Known, Found);
-      if not Found then
-         return;
-      end if;
       Builders.Clear (P);
       Status := OK;
       Files_Records.Encode
@@ -179,45 +142,43 @@ procedure Files is
       Children : out Names.Vector;
       Complete : out Boolean)
    is
-      use GNAT.Directory_Operations;
-      Dir  : Dir_Type;
-      Name : String (1 .. 4096);
-      Last : Natural;
+      package D renames Host_IO.Directories;
+      Dir             : D.Cursor;
+      Name            : String (1 .. D.Max_Name) := [others => ' '];
+      Last            : Natural;
+      Result, Closing : Host_IO.Status;
    begin
       Complete := False;
-      Open (Dir, Path);
-      loop
-         Read (Dir, Name, Last);
-         exit when Last = 0;
-         if Last = Name'Length then
-            Close (Dir);
-            Children.Clear;
-            Path_Error (Path, "RESOURCE_LIMIT: directory name");
-            return;
-         end if;
-         if Name (1 .. Last) /= "."
-           and then Name (1 .. Last) /= ".."
-           and then (Enabled (All_Option) or Name (1) /= '.')
-         then
+      D.Open (Dir, Path, Result);
+      if Result = Host_IO.Ok then
+         loop
+            D.Next (Dir, Enabled (All_Option), Name, Last, Result);
+            exit when Result /= Host_IO.Ok;
             if Children.Length >= Ada.Containers.Count_Type (Limit) then
-               Close (Dir);
-               Children.Clear;
-               Path_Error (Path, "RESOURCE_LIMIT: directory listing");
-               return;
+               Result := Host_IO.Limit_Exceeded;
+               exit;
             end if;
             Children.Append (Name (1 .. Last));
+         end loop;
+         D.Close (Dir, Closing);
+         if Result = Host_IO.End_Of_Input and then Closing = Host_IO.Ok then
+            Sort_Names.Sort (Children);
+            Complete := True;
+            return;
          end if;
-      end loop;
-      Close (Dir);
-      Sort_Names.Sort (Children);
-      Complete := True;
+      end if;
+      Children.Clear;
+      Path_Error
+        (Path,
+         (if Result in Host_IO.No_Space | Host_IO.Limit_Exceeded
+          then "RESOURCE_LIMIT: directory listing"
+          else "cannot read directory"));
    exception
-      when Directory_Error =>
-         if Is_Open (Dir) then
-            Close (Dir);
+      when others =>
+         if not D.Reclaimed (Dir) then
+            D.Close (Dir, Closing);
          end if;
-         Children.Clear;
-         Path_Error (Path, "cannot read directory");
+         raise;
    end Read_Children;
 
    --  Bounded recursion belongs to the ordinary-Ada OS adapter. The pure
@@ -270,8 +231,11 @@ procedure Files is
    end Tree_Entry;
 
    procedure List (Path : String) is
-      Children : Names.Vector;
-      Complete : Boolean;
+      Children     : Names.Vector;
+      Complete     : Boolean;
+      K            : Entry_Kind;
+      Known, Found : Boolean;
+      Size         : Word;
    begin
       if Enabled (Tree_Option) then
          Builders.Clear (P);
@@ -279,14 +243,26 @@ procedure Files is
          Node_Budget_Used := 1;
          Tree_Entry (Path, 1, Complete);
          Emit (Tree_Buffer.all);
-      elsif Is_Link (Path) or else not GNAT.OS_Lib.Is_Directory (Path) then
-         Emit_Entry (Path);
-      else
-         Read_Children (Path, 1_000_000, Children, Complete);
-         for Child of Children loop
-            Emit_Entry (Fast_Strings.Paths.Join (Path, Child));
-         end loop;
+         return;
       end if;
+      Inspect (Path, K, Size, Known, Found);
+      if not Found then
+         return;
+      elsif K /= Directory then
+         Emit_Entry (Path, K, Known, Size);
+         return;
+      end if;
+      Read_Children (Path, 1_000_000, Children, Complete);
+      for Child of Children loop
+         declare
+            Full : constant String := Fast_Strings.Paths.Join (Path, Child);
+         begin
+            Inspect (Full, K, Size, Known, Found);
+            if Found then
+               Emit_Entry (Full, K, Known, Size);
+            end if;
+         end;
+      end loop;
    end List;
 begin
    for J in Options'Range loop
