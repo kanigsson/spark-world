@@ -30,6 +30,16 @@ end;
 | `Is_UTF8 (S)` | True for complete UTF-8 encodings of Unicode scalar values, including the empty string |
 | `To_Lower_ASCII (S)`, `To_Upper_ASCII (S)` | Convert ASCII letters in place, preserving all other bytes |
 
+[Fast_Strings.Maps](src/fast_strings-maps.ads) treats a string as a
+sequence of bytes. `Members ("aab")` builds a membership table for
+`a` and `b`. Use `Find (S, Set)` for the first member or
+`Find (S, not Set)` for the first nonmember. For a translation, start
+with `Identity`, override entries and call `Translate` in place.
+Each original byte is looked up once, so swapping two bytes works.
+
+Run `make test-bytes prove-bytes` with the [pinned FSF tools](../../tools/toolchain.mk)
+for focused tests and functional proofs.
+
 The [specification](src/fast_strings.ads) gives the exact postconditions.
 The entire library is SPARK, including the recursive ghost model for
 counting. GNATprove checks functional correctness, absence of runtime errors

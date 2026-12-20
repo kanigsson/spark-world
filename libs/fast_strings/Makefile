@@ -8,12 +8,15 @@ build:
 test:
 	$(GPRBUILD) -p -P tests.gpr -j$(JOBS)
 	./obj/tests-normal/string_tests
+	./obj/tests-normal/byte_tests
 test-contracts:
 	$(GPRBUILD) -p -P tests.gpr -j$(JOBS) -XMODE=contracts
 	./obj/tests-contracts/string_tests
+	./obj/tests-contracts/byte_tests
 test-native:
 	$(GPRBUILD) -p -P tests.gpr -j$(JOBS) -XMODE=native
 	./obj/tests-native/string_tests
+	./obj/tests-native/byte_tests
 prove:
 	$(GNATPROVE) $(PROOF_FLAGS) --level=2 --report=statistics
 flow:
@@ -37,3 +40,12 @@ bench-std:
 	  -XSTD_OBJECT_ROOT=$(CURDIR)/obj/runtime/ \
 	  -cargs:C -O3 -march=native -cargs:C++ -O3 -march=native
 	./obj/bench-native/library_bench
+
+# Pinned checks for the byte tables and their consumers.
+BYTE_UNITS := fast_strings-maps.adb
+.PHONY: test-bytes prove-bytes
+test-bytes: check-fsf-compiler
+	$(GPRBUILD) -p -P tests.gpr --subdirs=fsf -XMODE=contracts -j$(JOBS) byte_tests.adb
+	obj/tests-contracts/fsf/byte_tests
+prove-bytes:
+	$(FSF_PROVE) $(PROOF_FLAGS) --subdirs=fsf -u $(BYTE_UNITS) --level=2
