@@ -14,3 +14,10 @@ Friday 9999-12-31 (index 3,652,058). Both conversions are proved inverse.
 with `Valid = False` for any displacement beyond the calendar. Tests
 enumerate every supported date and check both conversions against a
 running count.
+
+`Civil_Time.Times` measures signed durations in integer milliseconds.
+`Since_Midnight` and `From_Midnight` convert times within a day. `Ticks`
+and `From_Ticks` convert complete moments relative to the start of day
+zero. Each day has exactly 86,400 seconds. `Add` checks the range before
+adding, even for extreme displacements. `Elapsed` assumes both moments
+are in the same time frame. There are no leap seconds or clock reads.
