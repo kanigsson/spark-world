@@ -133,6 +133,42 @@ is
       null;
    end Prepend;
 
+   --  Equal windows have equal subranges even when the two buffers
+   --  start at unrelated indices.
+   procedure Subrange
+     (Small, Large : String; Base, Length, Offset, Size : Natural)
+   with
+     Ghost => Static,
+     Pre   =>
+       Base <= Large'Length
+       and then Length <= Large'Length - Base
+       and then Length <= Small'Length
+       and then Offset <= Length
+       and then Size <= Length - Offset
+       and then Slice (Large, Base, Length) = Slice (Small, 0, Length),
+     Post  => Slice (Large, Base + Offset, Size) = Slice (Small, Offset, Size)
+   is
+   begin
+      null;
+   end Subrange;
+
+   procedure Same_Match (X, Y, Needle : String; I, J : Natural)
+   with
+     Ghost => Static,
+     Pre   =>
+       I <= X'Length
+       and then J <= Y'Length
+       and then (Needle'Length <= X'Length - I)
+                = (Needle'Length <= Y'Length - J)
+       and then (if Needle'Length <= X'Length - I
+                 then
+                   Slice (X, I, Needle'Length) = Slice (Y, J, Needle'Length)),
+     Post  => Hit (X, Needle, I) = Hit (Y, Needle, J)
+   is
+   begin
+      null;
+   end Same_Match;
+
    procedure Compose
      (Chunk, Needle, Replacement, Emitted, Whole, Combined : String;
       Base, A, B, Finish                                   : Cursor;
@@ -150,26 +186,36 @@ is
          begin
             pragma Assert (Next.Consumed <= B.Consumed);
             pragma Assert (P.Consumed < Whole'Length);
+            pragma Assert (Slice (Chunk, 0, Chunk'Length) = Chunk);
             if Needle'Length <= Chunk'Length - A.Consumed then
-               pragma
-                 Assert
-                   (Slice (Chunk, A.Consumed, Needle'Length)
-                      = Slice (Whole, P.Consumed, Needle'Length));
+               Subrange
+                 (Chunk,
+                  Whole,
+                  Base.Consumed,
+                  Chunk'Length,
+                  A.Consumed,
+                  Needle'Length);
             end if;
-            pragma
-              Assert
-                (Hit (Chunk, Needle, A.Consumed)
-                   = Hit (Whole, Needle, P.Consumed));
-            pragma
-              Assert
-                (Slice (Chunk, A.Consumed, 1) = Slice (Whole, P.Consumed, 1));
+            Same_Match (Chunk, Whole, Needle, A.Consumed, P.Consumed);
+            Subrange
+              (Chunk, Whole, Base.Consumed, Chunk'Length, A.Consumed, 1);
             pragma
               Assert (Part = Piece (Whole, Needle, Replacement, P.Consumed));
             pragma Assert (Slice (Emitted, A.Written, Part'Length) = Part);
+            Subrange
+              (Emitted,
+               Combined,
+               Base.Written,
+               B.Written,
+               A.Written,
+               Part'Length);
+            pragma Assert (Slice (Combined, P.Written, Part'Length) = Part);
             pragma
               Assert
                 (Slice (Combined, P.Written, Part'Length)
-                   = Slice (Emitted, A.Written, Part'Length));
+                   = Piece (Whole, Needle, Replacement, P.Consumed));
+            pragma
+              Assert (Shift (Base, Next).Written - P.Written = Part'Length);
             Compose
               (Chunk,
                Needle,
@@ -193,6 +239,25 @@ is
          end;
       end if;
    end Compose;
+
+   procedure Equal_Parts (Left, Right : String; First, Cut, Last : Natural)
+   with
+     Ghost => Static,
+     Pre   =>
+       First <= Cut
+       and then Cut <= Last
+       and then Last <= Left'Length
+       and then Last <= Right'Length
+       and then Slice (Left, First, Cut - First)
+                = Slice (Right, First, Cut - First)
+       and then Slice (Left, Cut, Last - Cut) = Slice (Right, Cut, Last - Cut),
+     Post  =>
+       Slice (Left, First, Last - First) = Slice (Right, First, Last - First)
+   is
+   begin
+      null;
+   end Equal_Parts;
+
    procedure Unique
      (Input, Needle, Replacement, Left, Right : String; A, B, C : Cursor) is
    begin
@@ -209,6 +274,7 @@ is
                 (Slice (Left, A.Written, Part'Length)
                    = Slice (Right, A.Written, Part'Length));
             Unique (Input, Needle, Replacement, Left, Right, Next, B, C);
+            Equal_Parts (Left, Right, A.Written, Next.Written, B.Written);
          end;
       end if;
    end Unique;

@@ -63,7 +63,7 @@ is
        S'First = 1
        and then Cut <= Last
        and then Last <= S'Length
-       and then Cut = Reverse_Find (S (1 .. Last), '/')
+       and then Cut = Reverse_Find (S (S'First .. Last), '/')
        and then Stack'First = 1
        and then Stack'Last = Stack'Length
        and then Stack
@@ -113,7 +113,9 @@ is
                    else Reduced (S, Cut - 1)));
          I := I + 1;
          if S (I) = '/' then
-            pragma Assert (Static => Reverse_Find (S (1 .. I - 1), '/') = Cut);
+            pragma
+              Assert
+                (Static => Reverse_Find (S (S'First .. I - 1), '/') = Cut);
             if I = 1 then
                Buffer (1) := '/';
                Used := 1;
@@ -131,7 +133,8 @@ is
             Cut := I;
          end if;
       end loop;
-      pragma Assert (Static => Reverse_Find (S (1 .. S'Length), '/') = Cut);
+      pragma
+        Assert (Static => Reverse_Find (S (S'First .. S'Length), '/') = Cut);
       Reduce_At (S, Buffer (1 .. Used), Cut, S'Length);
       declare
          R : constant String :=

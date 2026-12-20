@@ -1,6 +1,8 @@
 include ../../tools/project.mk
 GNATPROVE ?= $(SPARK_WORLD_PROVE)
-PROOF_FLAGS = -P fast_strings.gpr -j$(JOBS) --checks-as-errors=on
+# Slice equality across distinct bounds can exceed the level 2 timeout
+# when proving the paths and streaming units together.
+PROOF_FLAGS = -P fast_strings.gpr -j$(JOBS) --checks-as-errors=on --timeout=12
 
 .PHONY: build test test-contracts test-native prove flow bench
 build:
