@@ -41,8 +41,8 @@ gprbuild  -P tui.gpr -XMODE=debug          # -O0, -gnata: contracts run
 gprbuild  -P tests/tests.gpr && (cd tests && for t in test_width test_text \
    test_surface test_input test_engine test_pager test_app_kit test_panes; \
    do ./$t; done)
-../../tools/gnatprove -P tui.gpr --no-subprojects --level=2 -j8   # 1090 checks, all proved
-../../tools/gnatprove -P tui.gpr -u tui-width.adb  # one unit, seconds
+make prove JOBS=8                          # includes the bounds instance
+../../tools/gnatprove --fsf -P tui.gpr -u tui-width.adb  # one unit, seconds
 ```
 
 Object and library directories include the build mode. Keep them separate:

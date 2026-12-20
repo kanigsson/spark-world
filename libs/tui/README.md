@@ -50,8 +50,9 @@ only referenced objects, so nothing grows.
 
 The one thing worth watching was proof scoping: each crate used to prove in
 isolation, which kept runs fast and failures attributable. One `Prove` package
-at level 2 covers the merged library (1047 checks, all proved), and `-u` still
-proves a single unit in seconds when that is what you want.
+at level 2 covers the merged library. `make prove` uses the
+[pinned FSF release](../../tools/toolchain.mk) with CVC5, Z3 and Alt-Ergo.
+Use `-u` for a focused run.
 
 ## Build, test and prove
 
@@ -62,7 +63,7 @@ gprbuild -P tests/tests.gpr                  # the behavioural suites
                      test_engine test_pager test_app_kit test_panes; do ./$t; done)
 gprbuild -P demo/demo.gpr                    # the throwaway demos
 make prove                                  # includes the bounds instance
-../../tools/gnatprove -P tui.gpr -u tui-width.adb  # ... or one unit at a time
+../../tools/gnatprove --fsf -P tui.gpr -u tui-width.adb  # ... or one unit at a time
 ```
 
 `-XMODE=debug` builds without optimisation and keeps `-gnata`, so the contracts
