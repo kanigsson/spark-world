@@ -48,6 +48,8 @@ def basic():
         CHECKS.ok(help_result.returncode==0 and b'command_help_v1' in render(help_result.stdout))
         for variant in variants:
             p=run(name,'--type',*variant)
+            repeated=run(name,'--type','--type',*variant,*variant)
+            CHECKS.ok(repeated.returncode==0 and repeated.stdout==p.stdout,'repeated options')
             text=render(p.stdout)
             CHECKS.ok(p.returncode==0 and b'command_type_v2' in text and name.encode() in text,p.stderr)
             child=subprocess.Popen([str(BIN/name),'--type',*variant],stdin=subprocess.PIPE,stdout=subprocess.PIPE,stderr=subprocess.PIPE,env=BASE_ENV)
@@ -59,7 +61,12 @@ def basic():
         for flags in [['--bad'],['--help','--type'],['--args' if name=='ion-env' else '--raw']]:
             p=run(name,*flags)
             CHECKS.ok(p.returncode!=0 and not p.stdout,'invalid option accepted')
-    for arg in ['0','-1','x','1.5','2147483648','']:
+    for arg in ['-','-hh','-z']:
+        p=run('ion-env','--type',arg)
+        CHECKS.ok(p.returncode==0,'single-dash name rejected')
+    p=run('ion-env','--type','--','--help','--')
+    CHECKS.ok(p.returncode==0,'option after separator')
+    for arg in ['-hh','0','-1','x','1.5','2147483648','']:
         p=run('ion-proc','--type',arg)
         CHECKS.ok(p.returncode!=0 and not p.stdout,'invalid PID accepted')
     for arg in ['','A=B']:

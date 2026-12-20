@@ -12,3 +12,7 @@ writing belongs to libs/ion; fix codec shortcomings there.
 make prove/flow uses SPARK Pro, externally built SPARKlib and
 --no-subprojects. Prove libs/ion separately when it changes. make test runs both
 clients' protocol tests. Keep the versioned wire format documented in README.md.
+
+Keep Command_Options independent of Ion. Run make test-options prove-options
+with the pinned FSF tools for the scanner, then test the consuming CLIs
+with their usual Unicode-capable toolchain.

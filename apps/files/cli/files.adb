@@ -3,6 +3,7 @@ with Ada.Containers;
 with Ada.Containers.Indefinite_Vectors;
 with Ada.Directories;
 with Ada.Text_IO;
+with Command_Options;
 with Command_Protocol;
 with Files_Description;
 with Files_Records;
@@ -24,7 +25,8 @@ procedure Files is
    Operands             : Names.Vector;
    type Flags is array (Options'Range) of Boolean;
    Enabled              : Flags;
-   End_Options          : Boolean := False;
+   Args                 : Command_Options.Cursor;
+   Total                : constant Natural := Ada.Command_Line.Argument_Count;
    Buffer, Table_Buffer : String (1 .. 65_536) := [others => ' '];
    P                    : Builders.State;
    Last_Symbol_Count    : Natural := 0;
@@ -297,26 +299,28 @@ begin
    for J in Options'Range loop
       Enabled (J) := Options (J).Default;
    end loop;
-   for J in 1 .. Ada.Command_Line.Argument_Count loop
+   while Args.Consumed < Total loop
       declare
-         Arg   : constant String := Ada.Command_Line.Argument (J);
-         Found : Natural;
+         Arg  : constant String :=
+           Ada.Command_Line.Argument (Args.Consumed + 1);
+         Item : constant Command_Options.Decision :=
+           Command_Options.Step (Options, Arg, Args, Total);
       begin
-         if not End_Options and Arg = "--" then
-            End_Options := True;
-         elsif not End_Options
-           and then Arg'Length > 1
-           and then Arg (Arg'First) = '-'
-         then
-            Found := Find (Options, Arg);
-            if Found = 0 then
+         Args := Item.After;
+         case Item.Kind is
+            when Command_Options.Separator                               =>
+               null;
+
+            when Command_Options.Switch                                  =>
+               Enabled (Item.Index) := True;
+
+            when Command_Options.Operand                                 =>
+               Operands.Append (Arg);
+
+            when Command_Options.Unknown | Command_Options.Missing_Value =>
                Error ("unknown option; see --help");
                return;
-            end if;
-            Enabled (Found) := True;
-         else
-            Operands.Append (Arg);
-         end if;
+         end case;
       end;
    end loop;
    if Enabled (Help_Option) and Enabled (Type_Option) then

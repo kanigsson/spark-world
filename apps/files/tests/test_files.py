@@ -91,12 +91,16 @@ def basic(directory):
     CHECKS.ok(b"\x1b" not in run("missing-\x1b", cwd=root).stderr)
     empty_operand = run("", cwd=root)
     CHECKS.ok(empty_operand.returncode != 0 and b"raised " not in empty_operand.stderr)
-    for args in [("--unknown", "--help"), ("--help", "--type"), ("--type", "--unknown")]:
+    for args in [("-ah",), ("-z", "--type"), ("--unknown", "--help"), ("--help", "--type"), ("--type", "--unknown")]:
         invalid = run(*args, cwd=root)
         CHECKS.ok(invalid.returncode != 0 and invalid.stdout == b"" and invalid.stderr, args)
     contract = run("--type", "not-found", cwd=root)
     CHECKS.ok(contract.returncode == 0 and contract.stderr == b"")
     CHECKS.ok(contract.stdout == run("--all", "--type", cwd=root).stdout)
+    CHECKS.ok(contract.stdout == run("-a", "-a", "--type", "--type", "-", cwd=root).stdout)
+    CHECKS.ok(contract.stdout == run("--type", "--", "--help", "--", "-ah", cwd=root).stdout)
+    ordered = run("z-file", "-a", "a-file", "--", "z-file", cwd=root)
+    CHECKS.ok(raw_paths(ordered.stdout) == [b"z-file", b"a-file", b"z-file"])
     CHECKS.ok(contract.stdout != run("--metadata", "--type", cwd=root).stdout)
     CHECKS.ok("'type': 'document'" in render(contract.stdout))
     CHECKS.ok("'size':" not in render(contract.stdout))

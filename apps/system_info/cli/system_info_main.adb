@@ -5,6 +5,7 @@ with Ada.Containers.Vectors;
 with Ada.Environment_Variables;
 with Ada.Exceptions;
 with Ada.Strings.Unbounded; use Ada.Strings.Unbounded;
+with Command_Options;
 with Command_Protocol;      use Command_Protocol;
 with GNAT.Directory_Operations;
 with Interfaces.C;
@@ -20,24 +21,27 @@ package body System_Info_Main is
       use type Interfaces.C.int;
       use type System_IO.Read_Result;
       use type GNAT.Directory_Operations.Dir_Type;
-      M                            : Mode :=
+      M                     : Mode :=
         (if Environment then Environment_Text else Process_Basic);
-      Help, Type_Info, End_Options : Boolean := False;
-      Help_Option                  : constant Option_Descriptor :=
+      Help, Type_Info       : Boolean := False;
+      Args                  : Command_Options.Cursor;
+      Total                 : constant Natural :=
+        Ada.Command_Line.Argument_Count;
+      Help_Option           : constant Option_Descriptor :=
         (T ("help"),
          'h',
          T ("Emit structured help without reading input."),
          False,
          False,
          T (""));
-      Type_Option                  : constant Option_Descriptor :=
+      Type_Option           : constant Option_Descriptor :=
         (T ("type"),
          Character'Val (0),
          T ("Describe normal output without querying the system."),
          False,
          False,
          T (""));
-      Options                      : constant Option_Array :=
+      Options               : constant Option_Array :=
         [Help_Option,
          Type_Option,
          (T (if Environment then "raw" else "args"),
@@ -50,7 +54,7 @@ package body System_Info_Main is
           False,
           True,
           T (""))];
-      Info                         : constant Command_Descriptor :=
+      Info                  : constant Command_Descriptor :=
         (T (Command_Name (M)),
          T
            (if Environment
@@ -73,7 +77,7 @@ package body System_Info_Main is
             then "all environment variables"
             else "all visible processes"),
          True);
-      Examples                     : constant Text_Array :=
+      Examples              : constant Text_Array :=
         [T
            (if Environment
             then "ion-env PATH | ion-display"
@@ -85,15 +89,15 @@ package body System_Info_Main is
               "ion-proc | ion-where 'resident_bytes > 104857600' | ion-display")];
       package Strings is new
         Ada.Containers.Indefinite_Vectors (Positive, String);
-      Operands                     : Strings.Vector;
+      Operands              : Strings.Vector;
       type Buffer_Access is access String;
-      Buffer                       : Buffer_Access :=
+      Buffer                : Buffer_Access :=
         new String'(1 .. 4 * 1024 * 1024 => ' ');
-      Build                        : Builders.State;
-      St                           : Status_Type := OK;
-      Max_Items                    : constant := 100_000;
-      Max_Item_Bytes               : constant := 1024 * 1024;
-      Max_Environment_Bytes        : constant := 16 * 1024 * 1024;
+      Build                 : Builders.State;
+      St                    : Status_Type := OK;
+      Max_Items             : constant := 100_000;
+      Max_Item_Bytes        : constant := 1024 * 1024;
+      Max_Environment_Bytes : constant := 16 * 1024 * 1024;
       procedure Error (Message : String) is
       begin
          System_IO.Diagnostic (Command_Name (M), Message);
@@ -316,61 +320,69 @@ package body System_Info_Main is
             raise;
       end Process_Output;
    begin
-      for J in 1 .. Ada.Command_Line.Argument_Count loop
+      while Args.Consumed < Total loop
          declare
-            Arg   : constant String := Ada.Command_Line.Argument (J);
-            Found : Natural;
+            Arg   : constant String :=
+              Ada.Command_Line.Argument (Args.Consumed + 1);
+            Item  : constant Command_Options.Decision :=
+              Command_Options.Step
+                (Options, Arg, Args, Total, Command_Options.As_Operand);
             Value : Word;
          begin
-            if not End_Options and Arg = "--" then
-               End_Options := True;
-            elsif not End_Options
-              and then (Arg = "-h"
-                        or else (Arg'Length > 1
-                                 and then Arg (Arg'First .. Arg'First + 1)
-                                          = "--"))
-            then
-               Found := Find (Options, Arg);
-               case Found is
-                  when 1      =>
-                     Help := True;
+            Args := Item.After;
+            case Item.Kind is
+               when Command_Options.Separator                               =>
+                  null;
 
-                  when 2      =>
-                     Type_Info := True;
+               when Command_Options.Unknown | Command_Options.Missing_Value =>
+                  raise System_IO.IO_Error with "unknown option " & Arg;
 
-                  when 3      =>
-                     M :=
-                       (if Environment then Environment_Raw else Process_Args);
+               when Command_Options.Switch                                  =>
+                  case Item.Index is
+                     when 1      =>
+                        Help := True;
 
-                  when others =>
-                     raise System_IO.IO_Error with "unknown option " & Arg;
-               end case;
-            else
-               if Environment then
-                  if Arg'Length = 0 then
-                     raise System_IO.IO_Error
-                       with "empty environment variable name";
-                  end if;
-                  for C of Arg loop
-                     if C = '=' then
+                     when 2      =>
+                        Type_Info := True;
+
+                     when 3      =>
+                        M :=
+                          (if Environment
+                           then Environment_Raw
+                           else Process_Args);
+
+                     when others =>
+                        raise System_IO.IO_Error with "unknown option " & Arg;
+                  end case;
+
+               when Command_Options.Operand                                 =>
+                  if Environment then
+                     if Arg'Length = 0 then
                         raise System_IO.IO_Error
-                          with "environment variable names cannot contain =";
+                          with "empty environment variable name";
                      end if;
-                  end loop;
-               else
-                  Unsigned (Arg, Value, St);
-                  if St /= OK or else Value not in 1 .. Word (Positive'Last)
+                     for C of Arg loop
+                        if C = '=' then
+                           raise System_IO.IO_Error
+                             with
+                               "environment variable names cannot contain =";
+                        end if;
+                     end loop;
+                  else
+                     Unsigned (Arg, Value, St);
+                     if St /= OK or else Value not in 1 .. Word (Positive'Last)
+                     then
+                        raise System_IO.IO_Error
+                          with "expected a positive process ID";
+                     end if;
+                  end if;
+                  if Operands.Length >= Ada.Containers.Count_Type (Max_Items)
                   then
                      raise System_IO.IO_Error
-                       with "expected a positive process ID";
+                       with "RESOURCE_LIMIT: operand count";
                   end if;
-               end if;
-               if Operands.Length >= Ada.Containers.Count_Type (Max_Items) then
-                  raise System_IO.IO_Error
-                    with "RESOURCE_LIMIT: operand count";
-               end if;
-               Operands.Append (Arg);
-            end if;
+                  Operands.Append (Arg);
+            end case;
          end;
       end loop;
       if Help and Type_Info then

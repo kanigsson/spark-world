@@ -4,26 +4,6 @@ package body Command_Protocol
   with SPARK_Mode
 is
    use Ion.Builders;
-   function T (Value : String) return Text is
-      Result : Text;
-   begin
-      Result.Data (1 .. Value'Length) := Value;
-      Result.Length := Value'Length;
-      return Result;
-   end T;
-   function Find (Options : Option_Array; Argument : String) return Natural is
-   begin
-      for J in Options'Range loop
-         if Argument = "--" & Image (Options (J).Long_Name)
-           or else (Options (J).Short_Name /= Character'Val (0)
-                    and then Argument = "-" & Options (J).Short_Name)
-         then
-            return J;
-         end if;
-      end loop;
-      return 0;
-   end Find;
-
    procedure Help
      (Info     : Command_Descriptor;
       Options  : Option_Array;

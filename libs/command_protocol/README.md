@@ -15,6 +15,34 @@ Command-specific descriptors and schemas stay in each app. Find and Help use
 the same option descriptors, including spellings, defaults and whether an
 option changes the normal output type.
 
+## Scanning arguments
+
+`Command_Options` depends only on Ada. The Ion renderer imports its descriptors.
+Start with a default `Cursor` and a stable argument count. While
+`Consumed < Total`, pass token `Consumed + 1` to `Step`, then take the
+returned `After` cursor. No argument copy or length limit is needed.
+The 256-character bound applies to descriptor text.
+
+* `Switch` gives the first matching descriptor index. When its
+  `Value_Name` is nonempty, the value is token `After.Consumed`, even
+  if that token looks like another option. A missing token gives
+  `Missing_Value`. Clients decide how to handle repeated switches.
+* `Separator` consumes the first standalone `--`. Every later token is
+  an `Operand`. Its original position is `After.Consumed`, and its
+  one-based ordinal is `After.Operands`.
+* Unknown long spellings yield `Unknown`. Short options match one
+  letter exactly. [ion-files](../../apps/files) rejects unknown short
+  spellings, including bundles. [ion-env and ion-proc](../../apps/system_info)
+  pass `As_Operand` so those strings reach name or PID validation.
+  A lone dash is always an operand.
+
+Run `make test-options prove-options` with the
+[pinned FSF tools](../../tools/toolchain.mk). The proof covers first-match
+lookup, token consumption, classification and the end-of-options rule.
+[Option_Order](tests/option_order.adb) checks that collecting operands by
+ordinal preserves their original order over a complete argument snapshot.
+The OS supplies the actual arguments outside SPARK.
+
 ## Type discovery
 
 `--type` emits one binary Ion `command_type_v2` record describing normal
