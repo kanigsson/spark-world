@@ -14,7 +14,7 @@ is
      Pre               =>
        Valid_Name (Path)
        and then Length = Path'Length
-       and then Flags in 0 .. 3,
+       and then Flags in 0 .. 4,
      Post              => (if Error = 0 then FD >= 3 else FD = -1);
 
    procedure Raw_Close (FD : Integer; Error : out Integer)
@@ -26,12 +26,14 @@ is
      Global            => (In_Out => Byte_IO.Streams),
      Pre               => FD >= 0;
 
+   type Creation is (Existing, Exclusive, Anonymous);
+
    procedure Acquire
-     (F         : in out File;
-      Path      : String;
-      How       : Mode;
-      Exclusive : Boolean;
-      Result    : out Status)
+     (F      : in out File;
+      Path   : String;
+      How    : Mode;
+      Action : Creation;
+      Result : out Status)
    with
      Global => (In_Out => Byte_IO.Streams),
      Pre    => Reclaimed (F),
@@ -49,7 +51,10 @@ is
       Raw_Open
         (Path,
          Path'Length,
-         (if Exclusive then 3 else Mode'Pos (How)),
+         (case Action is
+            when Existing  => Mode'Pos (How),
+            when Exclusive => 3,
+            when Anonymous => 4),
          FD,
          Error);
       Result := Linux.Decode (Error);
@@ -60,13 +65,19 @@ is
    procedure Open
      (F : in out File; Path : String; How : Mode; Result : out Status) is
    begin
-      Acquire (F, Path, How, False, Result);
+      Acquire (F, Path, How, Existing, Result);
    end Open;
 
    procedure Create (F : in out File; Path : String; Result : out Status) is
    begin
-      Acquire (F, Path, Read_Write, True, Result);
+      Acquire (F, Path, Read_Write, Exclusive, Result);
    end Create;
+
+   procedure Temporary
+     (F : in out File; Directory : String; Result : out Status) is
+   begin
+      Acquire (F, Directory, Read_Write, Anonymous, Result);
+   end Temporary;
 
    procedure Close (F : in out File; Result : out Status) is
       Error : Integer;
@@ -132,21 +143,17 @@ is
      Post              => (if Error /= 0 then Answer = 0);
    procedure Position (F : File; Value : out Offset; Result : out Status) is
       Error : Integer;
-
    begin
       Raw_Offset
         (Handles.Value (F.Handle), Operation'Pos (Tell), 0, Value, Error);
       Result := Linux.Decode (Error);
-
    end Position;
    procedure Size (F : File; Value : out Offset; Result : out Status) is
       Error : Integer;
-
    begin
       Raw_Offset
         (Handles.Value (F.Handle), Operation'Pos (Measure), 0, Value, Error);
       Result := Linux.Decode (Error);
-
    end Size;
    procedure Seek (F : File; Value : Offset; Result : out Status) is
       Error  : Integer;

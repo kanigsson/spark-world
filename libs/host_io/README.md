@@ -66,3 +66,9 @@ stop, an entry limit and an OS failure. It closes each cursor on all normal
 returns. The callback must return normally. Entries may change while
 walking. Child lookups are relative to the open parent and never descend
 through links. Root path prefixes use normal Linux lookup.
+
+`Host_IO.Files.Changes` creates private directories, removes empty
+directories, unlinks individual names and renames without replacement.
+`Files.Temporary` creates an anonymous read/write file. Closing it drops
+the storage. The filesystem must support Linux `O_TMPFILE`. A failed
+acquisition leaves the owner reclaimed.

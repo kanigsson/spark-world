@@ -1,3 +1,4 @@
+with Test_Changes;
 with Test_Directories;
 with Test_Metadata;
 with Test_Text;
@@ -45,6 +46,7 @@ begin
    Test_Text;
    Test_Metadata;
    Test_Directories;
+   Test_Changes;
    Report;
    if Failures = 0 then
       Set_Exit_Status (17);

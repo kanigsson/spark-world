@@ -37,6 +37,17 @@ is
        and then (if Result = Ok then Access_Mode (F) = Read_Write)
        and then (Result = Invalid_Name) = (not Valid_Name (Path));
 
+   --  Anonymous read/write storage in Directory. Close discards it.
+   procedure Temporary
+     (F : in out File; Directory : String; Result : out Status)
+   with
+     Global => (In_Out => Byte_IO.Streams),
+     Pre    => Reclaimed (F),
+     Post   =>
+       Reclaimed (F) = (Result /= Ok)
+       and then (if Result = Ok then Access_Mode (F) = Read_Write)
+       and then (Result = Invalid_Name) = (not Valid_Name (Directory));
+
    procedure Close (F : in out File; Result : out Status)
    with
      Global => (In_Out => Byte_IO.Streams),

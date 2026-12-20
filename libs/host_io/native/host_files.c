@@ -3,6 +3,7 @@
 #include <errno.h>
 #include <dirent.h>
 #include <stdint.h>
+#include <stdio.h>
 #include <fcntl.h>
 #include <limits.h>
 #include <string.h>
@@ -45,6 +46,10 @@ void host_open(const char *name, int length, int mode, int *fd, int *error)
     case 1: flags = O_WRONLY; break;
     case 2: flags = O_RDWR; break;
     case 3: flags = O_RDWR | O_CREAT | O_EXCL; break;
+    case 4:
+        while (length > 1 && path[length - 1] == '/') path[--length] = 0;
+        flags = O_RDWR | O_TMPFILE;
+        break;
     default: *error = EINVAL; return;
     }
     int f = open(path, flags | O_CLOEXEC | O_NOFOLLOW | O_NOCTTY, 0600);
@@ -53,7 +58,6 @@ void host_open(const char *name, int length, int mode, int *fd, int *error)
         return;
     }
     *fd = above_standard(f, error);
-
 }
 
 void host_close(int fd, int *error)
@@ -160,4 +164,30 @@ void host_next(long long handle, char *name, int capacity, int *length, int *err
 void host_closedir(long long handle, int *error)
 {
     *error = closedir((DIR *)(intptr_t)handle) == 0 ? 0 : errno;
+}
+
+void host_change(int action, const char *name, int length, int *error)
+{
+    char path[PATH_MAX];
+    *error = path_bytes(path, name, length);
+    if (*error) return;
+    int result;
+    switch (action) {
+    case 0: result = mkdir(path, 0700); break;
+    case 1: result = rmdir(path); break;
+    case 2: result = unlink(path); break;
+    default: *error = EINVAL; return;
+    }
+    if (result < 0) *error = errno;
+}
+
+void host_rename(const char *src, int slen, const char *dst, int dlen, int *error)
+{
+    char from[PATH_MAX], to[PATH_MAX];
+    *error = path_bytes(from, src, slen);
+    if (*error) return;
+    *error = path_bytes(to, dst, dlen);
+    if (*error) return;
+    if (renameat2(AT_FDCWD, from, AT_FDCWD, to, RENAME_NOREPLACE) < 0)
+        *error = errno;
 }
