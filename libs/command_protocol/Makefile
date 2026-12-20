@@ -18,10 +18,12 @@ prove:
 flow:
 	$(GNATPROVE) -P command_protocol.gpr --no-subprojects -XSPARKLIB_EXTERNALLY_BUILT=true --mode=flow -j$(PROVE_JOBS)
 
-# The pure argument step has no Ion or Unicode dependencies.
+# Give the argument proof its own directory. The previous standalone
+# option project stored Command_Options in the test object directory.
+# Reusing that directory counts both copies after the project split.
 .PHONY: prove-options test-options
 prove-options:
-	$(FSF_PROVE) -P tests/options.gpr --subdirs=fsf -u command_choices.ads command_options.adb option_order.adb --level=2 --checks-as-errors=on -j$(JOBS)
+	$(FSF_PROVE) -P tests/options.gpr --subdirs=command-args -u command_choices.ads command_options.adb option_order.adb --level=2 --checks-as-errors=on -j$(JOBS)
 test-options: check-fsf-compiler
 	$(GPRBUILD) -P tests/options.gpr --subdirs=fsf -j$(JOBS)
 	obj/options/fsf/option_tests
