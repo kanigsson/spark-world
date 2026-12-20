@@ -7,6 +7,15 @@ follow [Semantic Versioning](https://semver.org/).
 
 ### Added
 
+- `Ore.Decimals` parses whole decimal tokens and checks individual digits
+  against a caller-supplied limit. Git and patch readers share the checks.
+- `Ore.Base64` encodes and decodes one standard quartet with canonical
+  padding. Ion and the TUI share the encoder.
+- `Ore.Records` finds a delimiter and checks the combined payload length.
+  Grep and diff choose whether to keep the delimiter.
+- `make test-text prove-text` exercises these operations and checks decimal
+  and Base64 round trips and record boundaries across split reads.
+
 - `Ore.Images`, the character images of numbers. It is here because six
   programs in this repository had each written the same two things by hand:
   `Natural'Image` followed by a slice that drops the leading blank, in six

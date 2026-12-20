@@ -71,13 +71,32 @@ Use `make -C tools/research time OPTIONS="--only forms"` to measure
   and implements the classical and bijective Burrows–Wheeler transforms.
 - git_changes: A library to access git information
 - json: json parser
-- ore: grab-bag utilities
+- [ore](libs/ore/README.md) provides bounded byte and bit operations, number
+  conversion, Base64 quartets and record scanning.
+- [byte_io](libs/byte_io/README.md) handles short reads and writes on blocking
+  file descriptors. Its OS calls are trusted.
 - tui: TUI helpers
 - [source_syntax](libs/source_syntax/README.md): shared lexical highlighting for Ada/SPARK, Python and OCaml
 - unicode_text: A unicode string library
 - ion: Binary Amazon Ion 1.0 codec and text writer, with SPARK Silver proofs
-- command_protocol: Shared structured help and quantified Ion command contracts
+- [command_protocol](libs/command_protocol/README.md) shares option parsing,
+  structured help and quantified Ion command contracts.
 - stream_types: Bounded row/presence-polymorphic types and scheme unification
+
+### Checking the shared text, transfer and option code
+
+Select the FSF compiler pinned in [tools/toolchain.mk](tools/toolchain.mk)
+on PATH. The proof driver resolves the matching GNATprove release. Run
+these checks from the repository root.
+
+```sh
+make -C libs/ore test-text prove-text
+make -C libs/byte_io test prove
+make -C libs/command_protocol test-options prove-options
+```
+
+The command protocol's full Ion integration still needs the SPARK Pro
+Unicode units. The focused option checks have no Ion dependency.
 
 ## Experiments
 
