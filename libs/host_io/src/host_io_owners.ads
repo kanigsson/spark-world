@@ -1,10 +1,10 @@
 --  A native identifier has scalar representation and exclusive ownership.
 --  Only the binding layer may wrap or invalidate one.
 
-private generic
+generic
    type Identifier is range <>;
    Empty : Identifier;
-package Host_IO.Owners with SPARK_Mode is
+package Host_IO_Owners with SPARK_Mode is
    type Owner is limited private
    with
      Default_Initial_Condition => Released (Owner),
@@ -25,4 +25,4 @@ private
    type Owner is limited record
       Id : Identifier := Empty;
    end record;
-end Host_IO.Owners;
+end Host_IO_Owners;

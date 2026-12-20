@@ -9,6 +9,8 @@
 #include <string.h>
 #include <sys/stat.h>
 #include <sys/file.h>
+#include <signal.h>
+#include <pthread.h>
 #include <unistd.h>
 
 _Static_assert(sizeof(int) == 4 && sizeof(long long) == 8, "Ada scalar ABI");
@@ -249,4 +251,58 @@ void host_lock(int fd, int exclusive, int wait, int *error)
         result = flock(fd, op);
     } while (result < 0 && errno == EINTR);
     *error = result == 0 ? 0 : errno;
+}
+
+void host_pipe(int nonblock_read, int nonblock_write, int *reader,
+               int *writer, int *error)
+{
+    int fd[2];
+    *reader = *writer = -1;
+    *error = 0;
+    if (pipe2(fd, O_CLOEXEC) < 0) {
+        *error = errno;
+        return;
+    }
+    fd[0] = above_standard(fd[0], error);
+    if (!*error) fd[1] = above_standard(fd[1], error);
+    if (!*error && ((nonblock_read && fcntl(fd[0], F_SETFL, O_NONBLOCK) < 0)
+                 || (nonblock_write && fcntl(fd[1], F_SETFL, O_NONBLOCK) < 0)))
+        *error = errno;
+    if (*error) {
+        if (fd[0] >= 0) close(fd[0]);
+        if (fd[1] >= 0) close(fd[1]);
+        return;
+    }
+    *reader = fd[0];
+    *writer = fd[1];
+}
+
+void host_pipe_read(int fd, char *buf, int length, int *count, int *error)
+{
+    ssize_t n = read(fd, buf, length);
+    *error = n < 0 ? errno : 0;
+    *count = n < 0 ? 0 : (int)n;
+}
+
+void host_pipe_write(int fd, const char *data, int length, int *count, int *error)
+{
+    /* Mask only this thread's SIGPIPE. Preserve a pre-existing signal. */
+    sigset_t block, old, pending;
+    sigemptyset(&block);
+    sigaddset(&block, SIGPIPE);
+    *count = 0;
+    *error = pthread_sigmask(SIG_BLOCK, &block, &old);
+    if (*error) return;
+    if (sigpending(&pending) < 0) {
+        *error = errno;
+    } else {
+        ssize_t n = write(fd, data, length);
+        *error = n < 0 ? errno : 0;
+        *count = n < 0 ? 0 : (int)n;
+        if (*error == EPIPE && !sigismember(&pending, SIGPIPE)) {
+            const struct timespec zero = {0};
+            while (sigtimedwait(&block, NULL, &zero) < 0 && errno == EINTR) {}
+        }
+    }
+    pthread_sigmask(SIG_SETMASK, &old, NULL);
 }

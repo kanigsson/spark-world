@@ -116,3 +116,13 @@ The default is a nonblocking attempt. Contention returns `Would_Block`
 without an owner. Specify `Wait => True` to wait. Call `Release` exactly
 once on success. Leave the file in place so cooperating callers lock
 the same inode. Replacing the name breaks that coordination.
+
+## Pipes
+
+`Host_IO.Pipes.Open` returns two independently owned `Host_IO.Pipe_End`
+values or leaves both reclaimed. Choose nonblocking mode separately for
+each end. `Read` and `Write` perform one transfer and return its count.
+A nonblocking or interrupted operation can return `Would_Block`. Reading after the last
+writer closes returns buffered bytes before `End_Of_Input`. Writing to a
+closed reader returns `Broken_Pipe`. Close both ends, including after
+transfer failures. Pipe operations borrow the owner and hide the descriptor.

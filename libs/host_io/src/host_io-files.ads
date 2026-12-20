@@ -1,4 +1,4 @@
-private with Host_IO.Owners;
+private with Host_IO_Owners;
 with Byte_IO;
 
 package Host_IO.Files
@@ -144,7 +144,7 @@ private
          when Byte_IO.Broken_Pipe => Broken_Pipe,
          when Byte_IO.Write_Error => IO_Error);
    subtype Descriptor is Integer range -1 .. Integer'Last;
-   package Handles is new Owners (Descriptor, -1);
+   package Handles is new Host_IO_Owners (Descriptor, -1);
    type File is limited record
       Handle : Handles.Owner;
       How    : Mode := Read_Only;

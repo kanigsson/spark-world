@@ -1,3 +1,4 @@
+with Test_Pipes;
 with Test_Locks;
 with Test_Entropy;
 with Test_Changes;
@@ -51,6 +52,7 @@ begin
    Test_Changes;
    Test_Entropy;
    Test_Locks;
+   Test_Pipes;
    Report;
    if Failures = 0 then
       Set_Exit_Status (17);

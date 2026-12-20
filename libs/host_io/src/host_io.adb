@@ -1,6 +1,7 @@
 package body Host_IO
   with SPARK_Mode
 is
+
    procedure Deliver
      (Value  : String;
       Buffer : in out String;

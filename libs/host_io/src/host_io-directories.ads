@@ -1,6 +1,6 @@
+private with Host_IO_Owners;
 with Byte_IO;
 with Host_IO.Metadata;
-private with Host_IO.Owners;
 
 package Host_IO.Directories
   with SPARK_Mode
@@ -78,7 +78,7 @@ is
      Post => Visited <= Limit and then (if Result = Stopped then Visited > 0);
 private
    pragma Annotate (GNATprove, Hide_Info, "Private_Part");
-   package Handles is new Owners (Long_Long_Integer, 0);
+   package Handles is new Host_IO_Owners (Long_Long_Integer, 0);
    type Cursor is limited record
       Handle : Handles.Owner;
    end record;

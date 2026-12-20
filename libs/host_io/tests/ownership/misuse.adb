@@ -1,3 +1,4 @@
+with Host_IO.Pipes;
 with Host_IO.Files.Locks;
 with Host_IO.Directories;
 with Host_IO;       use Host_IO;
@@ -9,9 +10,12 @@ procedure Misuse (Path : String; Scenario : Positive) with SPARK_Mode is
    F : File; -- EXPECT leak
    D : Host_IO.Directories.Cursor; -- EXPECT leak
    L : Locks.Lock; -- EXPECT leak
+   A : Pipe_End; -- EXPECT leak
+   B : Pipe_End; -- EXPECT leak
    R : Status;
    M : Mode;
 begin
+   Pipes.Open (A, B, R);
    Locks.Acquire (L, Path, Locks.Shared, R);
    Host_IO.Directories.Open (D, Path, R);
    Open (F, Path, Read_Only, R);

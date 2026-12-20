@@ -1,4 +1,4 @@
-package body Host_IO.Owners
+package body Host_IO_Owners
   with SPARK_Mode => Off
 is
    function Released (O : Owner) return Boolean
@@ -13,4 +13,4 @@ is
    begin
       O.Id := Empty;
    end Invalidate;
-end Host_IO.Owners;
+end Host_IO_Owners;
