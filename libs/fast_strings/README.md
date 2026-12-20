@@ -161,3 +161,18 @@ to 220 ns. simdutf also had a clear lead on mixed UTF-8 and short ASCII
 buffers. The results depend on vectorization. With vectorization disabled
 a 1 MiB byte miss took 594 µs, up from 248 µs in the original loop.
 With the default portable `-O3` build it fell from 248 µs to 18 µs.
+
+## Lexical paths
+
+`Fast_Strings.Paths` works on Unix path bytes without filesystem access.
+`Trim_End` removes trailing slashes while retaining the root. `Basename`
+and `Dirname` split the trimmed path. Root has an empty basename and a
+bare name has an empty directory. `Extension` omits the last dot and
+treats a leading dot as part of the name.
+
+`Join` keeps the parent's spelling, inserting a slash only when needed.
+An absolute child replaces the parent. An empty argument contributes
+nothing. Check `Fits` before combining very large strings. The
+[files CLI](../../apps/files) uses both joining and trailing slash removal.
+
+Run `make test-transform prove-transform` with the pinned FSF toolchain.

@@ -9,14 +9,17 @@ test:
 	$(GPRBUILD) -p -P tests.gpr -j$(JOBS)
 	./obj/tests-normal/string_tests
 	./obj/tests-normal/byte_tests
+	./obj/tests-normal/transform_tests
 test-contracts:
 	$(GPRBUILD) -p -P tests.gpr -j$(JOBS) -XMODE=contracts
 	./obj/tests-contracts/string_tests
 	./obj/tests-contracts/byte_tests
+	./obj/tests-contracts/transform_tests
 test-native:
 	$(GPRBUILD) -p -P tests.gpr -j$(JOBS) -XMODE=native
 	./obj/tests-native/string_tests
 	./obj/tests-native/byte_tests
+	./obj/tests-native/transform_tests
 prove:
 	$(GNATPROVE) $(PROOF_FLAGS) --level=2 --report=statistics
 flow:
@@ -49,3 +52,12 @@ test-bytes: check-fsf-compiler
 	obj/tests-contracts/fsf/byte_tests
 prove-bytes:
 	$(FSF_PROVE) $(PROOF_FLAGS) --subdirs=fsf -u $(BYTE_UNITS) --level=2
+
+# Separate proof results from other selections of Fast_Strings units.
+TRANSFORM_UNITS := fast_strings-paths.adb
+.PHONY: prove-transform test-transform
+prove-transform:
+	$(FSF_PROVE) $(PROOF_FLAGS) --subdirs=transform -u $(TRANSFORM_UNITS) --level=2
+test-transform: check-fsf-compiler
+	$(GPRBUILD) -p -P tests.gpr --subdirs=fsf -XMODE=contracts -j$(JOBS) transform_tests.adb
+	obj/tests-contracts/fsf/transform_tests

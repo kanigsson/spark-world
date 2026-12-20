@@ -1,3 +1,4 @@
+with Fast_Strings.Paths;
 with Ada.Command_Line;
 with Ada.Containers;
 with Ada.Containers.Indefinite_Vectors;
@@ -108,17 +109,13 @@ procedure Files is
    end Emit;
 
    function Is_Link (Path : String) return Boolean is
-      Last : Natural := Path'Last;
    begin
       if Path'Length = 0 then
          return False;
       end if;
       --  A trailing separator must not turn a symlink operand into an
       --  implicit request to follow it. Keep the original spelling on wire.
-      while Last > Path'First and then Path (Last) = '/' loop
-         Last := Last - 1;
-      end loop;
-      return GNAT.OS_Lib.Is_Symbolic_Link (Path (Path'First .. Last));
+      return GNAT.OS_Lib.Is_Symbolic_Link (Fast_Strings.Paths.Trim_End (Path));
    end Is_Link;
 
    procedure Inspect
@@ -175,13 +172,6 @@ procedure Files is
         (Path, K, Enabled (Metadata_Option), Known, Size, Buffer, P, Status);
       Emit (Buffer);
    end Emit_Entry;
-
-   function Join (Parent, Child : String) return String
-   is (Parent
-       & (if Parent'Length > 0 and then Parent (Parent'Last) = '/'
-          then ""
-          else "/")
-       & Child);
 
    procedure Read_Children
      (Path     : String;
@@ -268,7 +258,10 @@ procedure Files is
             Node_Budget_Used := Node_Budget_Used + Natural (Children.Length);
             for Child of Children loop
                exit when Status /= OK;
-               Tree_Entry (Join (Path, Child), Depth + 1, Child_Complete);
+               Tree_Entry
+                 (Fast_Strings.Paths.Join (Path, Child),
+                  Depth + 1,
+                  Child_Complete);
                Complete := Complete and Child_Complete;
             end loop;
          end if;
@@ -291,7 +284,7 @@ procedure Files is
       else
          Read_Children (Path, 1_000_000, Children, Complete);
          for Child of Children loop
-            Emit_Entry (Join (Path, Child));
+            Emit_Entry (Fast_Strings.Paths.Join (Path, Child));
          end loop;
       end if;
    end List;
