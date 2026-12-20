@@ -56,7 +56,12 @@ Use `make -C tools/research time OPTIONS="--only forms"` to measure
 ## Libraries
 
 - [fast_strings](libs/fast_strings/README.md) provides proved byte search,
-  translation tables, ASCII case-insensitive ordering and hashing.
+  translation tables, ASCII case-insensitive ordering and hashing, lexical
+  Unix paths and streaming literal replacement.
+- [text_templates](libs/text_templates/README.md) formats positional fields
+  with integer and Boolean conversion, padding and escaped braces.
+- [ini_settings](libs/ini_settings/README.md) reads INI sections and typed
+  settings from a supplied snapshot. Missing keys can use defaults.
 - [array_search](libs/array_search/README.md) sorts arrays in place and
   finds lower and upper bounds. Sorting preserves element multiplicities.
 - [seeded_random](libs/seeded_random/README.md) provides reproducible
@@ -106,6 +111,9 @@ make -C libs/fast_strings test-bytes prove-bytes
 make -C libs/array_search test prove
 make -C libs/seeded_random test prove
 make -C libs/civil_time test prove
+make -C libs/fast_strings test-transform prove-transform
+make -C libs/text_templates test prove
+make -C libs/ini_settings test prove
 ```
 
 The command protocol's full Ion integration still needs the SPARK Pro

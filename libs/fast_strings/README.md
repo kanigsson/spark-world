@@ -193,11 +193,11 @@ a growing prefix once per component.
 `Fast_Strings.Rewriting.Replace_All` consumes each nonempty needle
 left to right, skipping overlapping matches. Replacement bytes are
 never scanned. An empty replacement deletes matches. Pass a writable
-String and inspect the returned `Cursor`. `Consumed` and `Written` are
-counts on a shared `Fast_Strings.Buffers.Cursor`, independent of slice bounds. The next piece is left entirely
-unconsumed if it does not fit. Bytes beyond the written prefix are
-unchanged. To guarantee progress, provide space for at least one byte
-and one complete replacement.
+String and inspect the returned `Fast_Strings.Buffers.Cursor`. Its
+`Consumed` and `Written` fields are counts, independent of slice bounds.
+The next piece is left entirely unconsumed if it does not fit. Bytes
+beyond the written prefix are unchanged. To guarantee progress, provide
+space for the larger of one byte and one complete replacement.
 
 For streams, pass `Final => False` until EOF. Keep the suffix starting
 at byte offset `Stop.Consumed` and prepend it to the next input chunk.
@@ -205,6 +205,11 @@ When that suffix has at least `Needle'Length` bytes, drain it with fresh
 output space before reading more input. Otherwise retain at most
 `Needle'Length - 1` bytes across reads. At EOF use `Final => True` and
 retry until all input is consumed. The library has no hidden state.
+
+For example, with needle `abc` and replacement `!`, the first chunk
+`xab` emits `x` and leaves `ab` unconsumed. If the next and final chunk
+is `cy`, submit `abcy` with `Final => True` to emit `!y`. The
+[partition tests](tests/test_rewriting.adb) show the complete loop.
 
 The ghost procedure `Compose` embeds a chunk's trace into an arbitrary
 larger input with the same bytes at the cursor. Starting from the last
