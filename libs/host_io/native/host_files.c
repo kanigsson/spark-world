@@ -4,6 +4,7 @@
 #include <fcntl.h>
 #include <limits.h>
 #include <string.h>
+#include <sys/stat.h>
 #include <unistd.h>
 
 _Static_assert(sizeof(int) == 4 && sizeof(long long) == 8, "Ada scalar ABI");
@@ -53,7 +54,6 @@ void host_close(int fd, int *error)
     *error = close(fd) == 0 ? 0 : errno;
 }
 
-#include <sys/stat.h>
 
 void host_offset(int fd, int op, long long value, long long *answer, int *error)
 {
@@ -70,4 +70,33 @@ void host_offset(int fd, int op, long long value, long long *answer, int *error)
         if (pos < 0) *error = errno;
         else *answer = pos;
     }
+}
+
+void host_inspect(const char *name, int length, int follow,
+                  int *kind, int *permissions, long long *size,
+                  long long *seconds, int *nanos, int *error)
+{
+    char path[PATH_MAX];
+    struct stat st;
+    *kind = *permissions = *size = *seconds = *nanos = 0;
+    *error = path_bytes(path, name, length);
+    if (*error) return;
+    /* A trailing slash forces symlink traversal even with lstat. */
+    int end = length;
+    if (!follow)
+        while (end > 1 && path[end - 1] == '/') path[--end] = 0;
+    if ((follow ? stat(path, &st) : lstat(path, &st)) < 0) {
+        *error = errno;
+        return;
+    }
+    if (end != length && !S_ISLNK(st.st_mode) && !S_ISDIR(st.st_mode)) {
+        *error = ENOTDIR;
+        return;
+    }
+    *kind = S_ISREG(st.st_mode) ? 0 : S_ISDIR(st.st_mode) ? 1 :
+            S_ISLNK(st.st_mode) ? 2 : 3;
+    *permissions = st.st_mode & 07777;
+    *size = st.st_size;
+    *seconds = st.st_mtim.tv_sec;
+    *nanos = st.st_mtim.tv_nsec;
 }

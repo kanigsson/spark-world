@@ -51,3 +51,8 @@ for example with [Text_Templates](../../libs/text_templates).
 ```ada
 Put_Line (Output, Text_Templates.Pad (Text_Templates.Arg (-42), 5).Value, R);
 ```
+
+`Host_IO.Metadata.Inspect` reports kind, Unix mode bits, byte size and
+modification time from one stat call. Specify whether to follow the final
+link. With following disabled a trailing slash on a link still reports a
+link. A dangling link is visible. On failure the record is `Unknown`.

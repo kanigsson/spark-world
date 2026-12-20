@@ -1,3 +1,4 @@
+with Test_Metadata;
 with Test_Text;
 with Test_Files;
 with Test_Clocks;
@@ -41,6 +42,7 @@ begin
    Test_Clocks;
    Test_Files;
    Test_Text;
+   Test_Metadata;
    Report;
    if Failures = 0 then
       Set_Exit_Status (17);

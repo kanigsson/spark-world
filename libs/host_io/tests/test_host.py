@@ -1,10 +1,18 @@
 """Exercise the actual process interface in a disposable directory."""
 from pathlib import Path
+import os
 import subprocess
 import tempfile
 
 exe = Path("obj/tests/fsf/host_tests").resolve()
 with tempfile.TemporaryDirectory() as directory:
+    root = Path(directory)
+    sample = root / "sample"
+    sample.write_bytes(b"abc")
+    sample.chmod(0o640)
+    os.utime(sample, ns=(0, 1_234_567_899_999))
+    (root / "link").symlink_to("sample")
+    (root / "dangling").symlink_to("absent")
     run = subprocess.run(
         [exe, "", "1234567", "abc123"], cwd=directory,
         env={b"WORLD_EMPTY": b"", b"WORLD_LONG": b"12345678", b"WORLD_RAW": b"x\xff"},
