@@ -72,3 +72,12 @@ directories, unlinks individual names and renames without replacement.
 `Files.Temporary` creates an anonymous read/write file. Closing it drops
 the storage. The filesystem must support Linux `O_TMPFILE`. A failed
 acquisition leaves the owner reclaimed.
+
+`Changes.Copy` reads up to a byte limit and probes for EOF. It stages
+data in an anonymous file in the destination directory, synchronizes the
+data, then links the completed file without replacing an existing name.
+`Written` counts staged bytes. `Published` records successful linking
+even if the final close fails. The source can change during copying.
+This copies bytes only and gives no directory durability guarantee.
+Publication needs Linux support for linking an anonymous file. On older
+kernels this can require access to `/proc/self/fd`.

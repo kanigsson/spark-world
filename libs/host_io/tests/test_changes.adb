@@ -4,9 +4,11 @@ with Host_IO.Files.Changes; use Host_IO.Files.Changes;
 with Test_Checks;           use Test_Checks;
 
 procedure Test_Changes is
-   F : File;
-   R : Status;
-   N : Natural;
+   Written   : Offset;
+   Published : Boolean;
+   F         : File;
+   R         : Status;
+   N         : Natural;
 begin
    Create_Directory ("sandbox", R);
    Check (R = Ok);
@@ -34,4 +36,20 @@ begin
    Check (R = Ok);
    Unlink ("renamed", R);
    Check (R = Missing);
+   Copy ("name", "copy", 70_000, Written, Published, R);
+   Check (R = Limit_Exceeded and then Written = 70_000 and then not Published);
+   Copy ("name", "copy", Offset'Last, Written, Published, R);
+   Check (R = Ok and then Written = 196_622 and then Published);
+   Copy ("sample", "copy", 3, Written, Published, R);
+   Check (R = Already_Exists and then Written = 3 and then not Published);
+   Copy ("sample", "tree/another", 3, Written, Published, R);
+   Check (R = Ok and then Written = 3 and then Published);
+   Copy ("tree/sub/leaf", "empty", 0, Written, Published, R);
+   Check (R = Ok and then Written = 0 and then Published);
+   Copy ("sample", "absent/no", 10, Written, Published, R);
+   Check (R = Missing and then not Published);
+   Copy ("sample", ASCII.NUL & "suffix", 3, Written, Published, R);
+   Check (R = Invalid_Name and then not Published);
+   Copy ("tree", "failed", 100, Written, Published, R);
+   Check (R = IO_Error and then not Published);
 end Test_Changes;

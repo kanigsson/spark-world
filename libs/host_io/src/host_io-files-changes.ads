@@ -20,4 +20,24 @@ is
      Post   =>
        (Result = Invalid_Name)
        = (not Valid_Name (Source) or else not Valid_Name (Destination));
+
+   --  Stage at most Limit bytes. Published records the result of linking
+   --  the completed file, even if the final close reports a delayed error.
+   procedure Copy
+     (Source, Destination : String;
+      Limit               : Offset;
+      Written             : out Offset;
+      Published           : out Boolean;
+      Result              : out Status)
+   with
+     Global => (In_Out => Byte_IO.Streams),
+     Post   =>
+       Written <= Limit
+       and then (if Result = Ok then Published)
+       and then (if not Valid_Name (Source)
+                   or else not Valid_Name (Destination)
+                 then
+                   Result = Invalid_Name
+                   and then Written = 0
+                   and then not Published);
 end Host_IO.Files.Changes;

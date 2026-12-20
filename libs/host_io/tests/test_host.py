@@ -29,3 +29,7 @@ with tempfile.TemporaryDirectory() as directory:
     assert run.stderr == b"diagnostic\n", run.stderr
     assert run.stdout.startswith(b"  -42\n"), run.stdout
     assert run.returncode == 17, run.returncode
+    assert (root / "copy").read_bytes() == (root / "name").read_bytes()
+    assert (root / "empty").read_bytes() == b""
+    assert (tree / "another").read_bytes() == b"abc"
+    assert not (root / "failed").exists()

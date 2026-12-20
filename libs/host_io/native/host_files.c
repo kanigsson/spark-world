@@ -191,3 +191,25 @@ void host_rename(const char *src, int slen, const char *dst, int dlen, int *erro
     if (renameat2(AT_FDCWD, from, AT_FDCWD, to, RENAME_NOREPLACE) < 0)
         *error = errno;
 }
+
+/* Publish only after the data has reached the filesystem. No replacement. */
+void host_publish(int fd, const char *name, int length, int *error)
+{
+    char path[PATH_MAX];
+    *error = path_bytes(path, name, length);
+    if (*error) return;
+    if (fsync(fd) < 0) {
+        *error = errno;
+        return;
+    }
+    if (linkat(fd, "", AT_FDCWD, path, AT_EMPTY_PATH) == 0) return;
+    *error = errno;
+    /* Older kernels may require a capability for AT_EMPTY_PATH. */
+    if (*error == ENOENT || *error == EPERM) {
+        char source[64];
+        int n = snprintf(source, sizeof source, "/proc/self/fd/%d", fd);
+        if (n > 0 && (size_t)n < sizeof source)
+            *error = linkat(AT_FDCWD, source, AT_FDCWD, path, AT_SYMLINK_FOLLOW) == 0
+                   ? 0 : errno;
+    }
+}
