@@ -23,13 +23,14 @@ are in SPARK.
 `Host_IO.Files.File` is a limited private owner. A default value is
 reclaimed. On successful `Open` or exclusive `Create`, call `Close` on
 every exit path. Linux close errors are reported and consume the handle.
-Opening an existing file preserves its contents. The final component may
-not be a symlink. Intermediate components use normal Linux path resolution.
+Opening an existing file preserves its contents. File names cannot end
+in a slash or refer to a final symlink. Intermediate components use
+normal Linux path resolution.
 The library reserves descriptors 0 through 2 for borrowed standard streams.
 
 `make prove` also checks a client that closes correctly. Run
 `make test-ownership` to check that GNATprove diagnoses a leaked file,
-reopening a live file, double close and use after close.
+a leaked directory, reopening a live file, double close and use after close.
 
 Transfers borrow a live file. Use `Readable` or `Writable` to check its
 mode. `Read_Some` and `Read_Exact` append to a buffer up to a target

@@ -40,6 +40,11 @@ void host_open(const char *name, int length, int mode, int *fd, int *error)
     *fd = -1;
     *error = path_bytes(path, name, length);
     if (*error) return;
+    /* A slash after a symlink moves it into the traversed prefix. */
+    if (mode != 4 && path[length - 1] == '/') {
+        *error = EISDIR;
+        return;
+    }
     int flags;
     switch (mode) {
     case 0: flags = O_RDONLY; break;

@@ -29,4 +29,8 @@ begin
    Check (R = Ok and then Item.Form = Directory);
    Files.Open (F, "link", Files.Read_Only, R);
    Check (R = Wrong_Kind and then Files.Reclaimed (F));
+   Files.Open (F, "treelink/", Files.Read_Only, R);
+   Check (R = Wrong_Kind and then Files.Reclaimed (F));
+   Files.Temporary (F, "treelink/", R);
+   Check (R = Wrong_Kind and then Files.Reclaimed (F));
 end Test_Metadata;
