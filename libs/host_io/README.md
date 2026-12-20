@@ -2,14 +2,15 @@
 
 Linux services with SPARK contracts. Select the [pinned FSF tools](../../tools/toolchain.mk)
 and run `make test prove test-ownership`. The tests need a temporary
-directory on a filesystem that supports anonymous files.
+directory on a filesystem that supports anonymous files. The process tests
+use Python 3 and standard Linux utilities.
 
-SPARK checks the caller protocols, transfer counts, conversion arithmetic
-and bounded traversal against trusted bindings. The C calls, Linux errno
-mapping, Ada process queries and the representation of native handles
-are trusted. No operation promises that an OS call will return, or that
-the filesystem will stay unchanged between calls. This library targets
-Linux with 32-bit C int and 64-bit file offsets.
+SPARK checks ownership, argument packing, transfer counts, conversion
+arithmetic, traversal and capture bounds against trusted bindings.
+These include the C calls, Linux errno mapping, Ada process queries
+and the representation of native handles. OS calls can block, and the
+filesystem can change between calls. This library targets Linux with
+32-bit C int and 64-bit file offsets.
 
 ## Process and time
 
@@ -39,11 +40,10 @@ in a slash or refer to a final symlink. Intermediate components use
 normal Linux path resolution.
 The library reserves descriptors 0 through 2 for borrowed standard streams.
 
-`make prove` also checks a client that closes correctly. Run
-`make test-ownership` to check that GNATprove diagnoses a leaked file,
-a leaked directory cursor, reopening a live file, double close and use
-after close. For a complete client see
-[Proper_Use](tests/ownership/proper_use.adb).
+`make prove` also checks a [client](tests/ownership/proper_use.adb)
+that closes files and waits for children. `make test-ownership` verifies
+that GNATprove diagnoses leaked resources, invalid pipe direction and
+incorrect lifecycle operations, including a kill without a wait.
 
 Transfers borrow a live file. Use `Readable` or `Writable` to check its
 mode. `Read_Some` and `Read_Exact` append to a buffer up to a target
@@ -122,10 +122,10 @@ the same inode. Replacing the name breaks that coordination.
 `Host_IO.Pipes.Open` returns two independently owned `Host_IO.Pipe_End`
 values or leaves both reclaimed. Choose nonblocking mode separately for
 each end. `Read` and `Write` perform one transfer and return its count.
-A nonblocking or interrupted operation can return `Would_Block`. Reading after the last
-writer closes returns buffered bytes before `End_Of_Input`. Writing to a
-closed reader returns `Broken_Pipe`. Close both ends, including after
-transfer failures. Pipe operations borrow the owner and hide the descriptor.
+A nonblocking or interrupted operation can return `Would_Block`.
+Reading after the last writer closes returns buffered bytes before
+`End_Of_Input`. Writing to a closed reader returns `Broken_Pipe`.
+Close both ends, including after transfer failures. Pipe operations borrow the owner and hide the descriptor.
 
 `Host_IO.Polling.Wait` watches one writer and two readers at once.
 Pass reclaimed ends for unused slots. A timeout of zero probes immediately.
@@ -145,8 +145,9 @@ append `NAME=value` entries to a positive-capacity vector.
 
 The Linux backend uses glibc spawn actions for changing directory,
 redirecting standard streams and closing all other descriptors in the
-child. It needs glibc 2.34 or later. Reclaimed ends inherit the standard
-stream. Close the parent's copies of child ends after spawning.
+child. It needs [glibc 2.34](https://sourceware.org/pipermail/libc-alpha/2021-August/129718.html)
+or later. Reclaimed ends inherit the standard stream. Close the parent's
+copies of child ends after spawning.
 
 A successful spawn creates an owned `Child`. `Wait` reaps only that child
 and distinguishes exit code, signal and unavailable status. Nonblocking
@@ -159,8 +160,9 @@ the parent environment and current directory stable during launch.
 
 `Host_IO.Processes.Capture.Run` supplies bounded input, closes stdin and
 drains stdout and stderr concurrently. Use the first `Received` and
-`Diagnostics` bytes of the corresponding caller buffers. Truncation
-sets a flag per stream and reports `Limit_Exceeded` after draining.
+`Diagnostics` bytes of the corresponding caller buffers. Bytes outside
+these prefixes stay unchanged. Truncation sets a flag per stream and
+reports `Limit_Exceeded` after draining.
 Choose `Stop_On_Overflow` to terminate early, or `Inherit_Errors` to
 leave stderr connected to the parent's stream. Inspect `Sent` for early
 input closure and `Finish` for the exit code or signal, even on failure.
@@ -169,3 +171,9 @@ The monotonic timeout bounds the polling loop. Timeout and early abort
 request termination of the dedicated process group and reap the direct
 child. Launch, scheduling and final reaping can take additional time.
 Descendants that leave the group are outside that cleanup guarantee.
+
+See [ion-check](../../apps/ion_tools/cli/ion_check.adb) for a client
+that limits discovery time and output before decoding a contract.
+[The capture tests](tests/test_capture.adb) also exercise simultaneous
+input and output, early closure and a child that closes its output
+streams before exiting.
