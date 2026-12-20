@@ -1,3 +1,4 @@
+with "../../libs/civil_time/civil_time.gpr";
 with "../../libs/ore/ore_lib.gpr";
 with "../../libs/unicode_text/unicode_text_lib.gpr";
 

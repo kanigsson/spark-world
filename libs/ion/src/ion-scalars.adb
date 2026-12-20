@@ -1,25 +1,13 @@
+with Civil_Time;
 with Ion.Numbers;
 with Unicode_Text.UTF_8;
 
 package body Ion.Scalars
   with SPARK_Mode
 is
-   function Days (Year, Month : Positive) return Positive is
-   begin
-      case Month is
-         when 2              =>
-            return
-              (if Year mod 4 = 0 and (Year mod 100 /= 0 or Year mod 400 = 0)
-               then 29
-               else 28);
+   function Days (Year, Month : Positive) return Positive
+   is (Civil_Time.Days_In_Month (Year, Month));
 
-         when 4 | 6 | 9 | 11 =>
-            return 30;
-
-         when others         =>
-            return 31;
-      end case;
-   end Days;
    procedure Skip_Var
      (Data : String; Pos : in out Natural; Status : out Status_Type)
    is
