@@ -21,3 +21,22 @@ and `From_Ticks` convert complete moments relative to the start of day
 zero. Each day has exactly 86,400 seconds. `Add` checks the range before
 adding, even for extreme displacements. `Elapsed` assumes both moments
 are in the same time frame. There are no leap seconds or clock reads.
+
+## Date and time text
+
+[Civil_Time.ISO_8601](src/civil_time-iso_8601.ads) supports one fixed
+profile. `Parse_Date` reads `YYYY-MM-DD`, `Parse_Time` reads
+`hh:mm:ss.sss` and `Parse_Offset` reads `Z` or a signed `hh:mm` up to
+23:59. `Parse` reads all three together. For example,
+`2000-02-29T00:01:02.003+05:45` converts to
+`2000-02-28T18:16:02.003Z`. Every field is mandatory, including the
+three fractional digits. Each parser consumes the whole string and
+returns `Valid = False` on malformed input.
+
+`Image` writes UTC as `Z`, including input spelled `+00:00`. The spelling
+`-00:00` preserves an unknown offset. `To_UTC` fails for an unknown
+offset or a result outside the supported years. Check `Offset.Known`
+to distinguish the two cases. The library uses [Ore](../../libs/ore)
+for ASCII digits. The contracts prove that parsing each image recovers
+the exact input value, including its offset. The tests exercise all
+2,879 known offsets, the unknown case and malformed fields.

@@ -1,3 +1,4 @@
+with Test_Timestamps;
 with Civil_Time.Times; use Civil_Time.Times;
 with Civil_Time.Dates; use Civil_Time.Dates;
 with Civil_Time;       use Civil_Time;
@@ -76,5 +77,6 @@ begin
    Check (not Add (Origin, -1).Valid);
    Check (not Add (Limit, Milliseconds'Last).Valid);
    Check (not Add (After, Milliseconds'First).Valid);
+   Test_Timestamps;
    Report;
 end Calendar_Tests;

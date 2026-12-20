@@ -1,3 +1,5 @@
+with "../../libs/ore/ore_lib.gpr";
+
 library project Civil_Time is
    for Library_Name use "civil_time";
    for Library_Kind use "static";
