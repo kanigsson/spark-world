@@ -1,3 +1,4 @@
+with "../../libs/ore/ore_lib.gpr";
 with "../../libs/spark_sat/spark_sat.gpr";
 with "../../libs/spark_smt/spark_smt.gpr";
 

@@ -7,6 +7,8 @@ follow [Semantic Versioning](https://semver.org/).
 
 ### Added
 
+- `Ore.Integers` reads and prints signed integers, including the minimum.
+
 - `Ore.Characters` provides ASCII predicates and digit values for bases 2–36.
 
 - `Ore.Decimals` parses whole decimal tokens and checks individual digits

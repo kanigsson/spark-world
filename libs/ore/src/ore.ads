@@ -19,6 +19,7 @@
 --                       digit, a byte-wide pair and a minimal-width image.
 --
 --    Ore.Characters  — ASCII classes and digit conversion.
+--    Ore.Integers    — checked signed input and output.
 --    Ore.Decimals     — checked decimal accumulation and token parsing.
 --    Ore.Base64       — encoding and strict decoding of one quartet.
 --    Ore.Records      — delimiter scanning and bounded payload accounting.

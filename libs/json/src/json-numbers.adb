@@ -1,10 +1,9 @@
 with Ore.Characters;
+with Ore.Integers;
 
 --  JSON.Numbers body.
 --
---  To_Integer accumulates on the negative side so that Integer_64'First
---  (whose magnitude exceeds 'Last) is reachable, with the overflow guard
---  spelled as two literal comparisons the prover discharges linearly.
+--  JSON restricts the sign and leading zeros before checked conversion.
 --
 --  To_Float splits the token into an up-to-19-digit mantissa and one
 --  decimal exponent that aggregates the explicit exponent, dropped
@@ -41,61 +40,27 @@ is
 
    procedure To_Integer (Token : in String; Value : out I64; OK : out Boolean)
    is
-      --  Integer_64'First / 10, truncated: V may take one more digit
-      --  exactly when V is above this, or equal to it with a digit <= 8
-      Limit : constant I64 := -922_337_203_685_477_580;
-
-      Pos : Natural := 0;
-      Neg : Boolean := False;
-      V   : I64 := 0;
-      D   : Natural range 0 .. 9;
+      use type Ore.Integers.Read_Status;
+      Skip : constant Natural :=
+        Boolean'Pos (Ore.Integers.Is_Negative (Token));
    begin
       Value := 0;
       OK := False;
-
-      if Token'Length = 0 then
+      if Token'Length <= Skip
+        or else Token (Token'First) = '+'
+        or else (Token (Token'First + Skip) = '0'
+                 and then Token'Length - Skip > 1)
+      then
          return;
       end if;
-      if Cur (Token, Pos) = '-' then
-         Neg := True;
-         Pos := Pos + 1;
-         if Pos >= Token'Length then
-            return;
+      declare
+         R : constant Ore.Integers.Read_Result := Ore.Integers.Read (Token);
+      begin
+         OK := R.Status = Ore.Integers.Ok;
+         if OK then
+            Value := I64 (R.Value);
          end if;
-      end if;
-
-      --  int = 0 / digit1-9 *DIGIT: a leading zero stands alone
-
-      if Cur (Token, Pos) = '0' and then Token'Length - Pos > 1 then
-         return;
-      end if;
-
-      while Pos < Token'Length loop
-         pragma Loop_Invariant (Pos <= Token'Length);
-         pragma Loop_Invariant (V in I64'First .. 0);
-         pragma Loop_Variant (Increases => Pos);
-         if not Is_Digit (Cur (Token, Pos)) then
-            return;
-         end if;
-         D := Digit (Cur (Token, Pos));
-         if V < Limit or else (V = Limit and then D > 8) then
-            return;  --  the next digit would overflow Integer_64
-
-         end if;
-         V := V * 10 - I64 (D);
-         Pos := Pos + 1;
-      end loop;
-
-      if Neg then
-         Value := V;
-      else
-         if V = I64'First then
-            return;  --  9223372036854775808 has no positive Integer_64
-
-         end if;
-         Value := -V;
-      end if;
-      OK := True;
+      end;
    end To_Integer;
 
    --------------

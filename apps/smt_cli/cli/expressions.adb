@@ -1,3 +1,4 @@
+with Ore.Integers;
 with Ada.Containers.Vectors;
 with Ada.Strings.Unbounded; use Ada.Strings.Unbounded;
 with Ada.Strings.Fixed;
@@ -456,7 +457,17 @@ package body Expressions is
                if S'Length > 1 and S (1) = '0' then
                   raise Input_Error with "leading zero in numeral";
                end if;
-               return Integer_Term (1, 1, Long_Long_Integer'Value (S));
+               declare
+                  use type Ore.Integers.Read_Status;
+                  Parsed : constant Ore.Integers.Read_Result :=
+                    Ore.Integers.Read (S);
+               begin
+                  if Parsed.Status /= Ore.Integers.Ok then
+                     raise Input_Error
+                       with "numeric or representation limit exceeded";
+                  end if;
+                  return Integer_Term (1, 1, Parsed.Value);
+               end;
             end if;
             return Apply (S, []);
          end;

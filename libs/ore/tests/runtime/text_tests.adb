@@ -2,6 +2,7 @@ with Ore.Base64;
 with Ore.Characters;
 with Ore.Decimals; use Ore.Decimals;
 with Ore.Images;
+with Ore.Integers;
 with Ore.Records;
 with Test_Checks;  use Test_Checks;
 
@@ -26,6 +27,36 @@ procedure Text_Tests is
          Check (Read (Ore.Images.Decimal (N), N) = (Ok, N));
       end loop;
    end Test_Numbers;
+
+   procedure Test_Signed is
+      package S renames Ore.Integers;
+      use type S.Read_Result;
+      Edge : constant String (Positive'Last - 2 .. Positive'Last) := "-42";
+   begin
+      Check (S.Read ("") = (S.Empty, 0));
+      Check (S.Read ("+") = (S.Empty, 1));
+      Check (S.Read (Edge) = (S.Ok, -42));
+      Check (S.Read ("+003") = (S.Ok, 3));
+      Check (S.Read ("-0") = (S.Ok, 0));
+      Check (S.Read ("--1") = (S.Non_Digit, 1));
+      Check (S.Read ("12x3") = (S.Non_Digit, 2));
+      Check (S.Read ("9223372036854775808") = (S.Too_Large, 18));
+      Check (S.Read ("-9223372036854775809") = (S.Too_Large, 19));
+      Check (S.Image (S.Number'First) = "-9223372036854775808");
+      Check (S.Image (S.Number'Last) = "9223372036854775807");
+      Check (S.Read (S.Image (S.Number'First)) = (S.Ok, S.Number'First));
+      Check (S.Read (S.Image (S.Number'Last)) = (S.Ok, S.Number'Last));
+      for I in S.Number range -1000 .. 1000 loop
+         declare
+            Expected : constant String := I'Image;
+         begin
+            Check
+              (S.Image (I)
+               = Expected ((if I < 0 then 1 else 2) .. Expected'Last));
+            Check (S.Read (S.Image (I)) = (S.Ok, I));
+         end;
+      end loop;
+   end Test_Signed;
 
    procedure Test_Base64 is
       use Ore.Base64;
@@ -153,6 +184,7 @@ begin
       end loop;
    end;
    Test_Numbers;
+   Test_Signed;
    Test_Base64;
    Test_Records;
    Report;

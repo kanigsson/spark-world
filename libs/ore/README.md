@@ -45,6 +45,9 @@ The bit operations keep their separate proof baseline.
 * `Ore.Characters` classifies ASCII bytes. `Value (C, Base)` accepts either
   case for bases 2 through 36 and returns -1 for invalid digits. `Symbol`
   emits lowercase digits unless `Upper` is set.
+* `Ore.Integers.Read` accepts an optional sign and decimal digits across the
+  full Long_Long_Integer range. Failure offsets count bytes from zero,
+  including the sign. `Image` gives a minimal spelling without a plus sign.
 * `Ore.Decimals.Read (Text, Limit)` accepts one or more ASCII digits. It returns
   the natural value or the zero-based offset of the first bad digit or overflow.
   The default limit is Natural'Last. For incremental input, start at zero and

@@ -96,6 +96,7 @@ def protocol():
     checks.ok("usage:" in run("", "--help"))
     for script in [
         ")", "()", "(check-sat)", "(set-logic ALL)", IDL + UF,
+        IDL + "(assert (= 9223372036854775808 0))",
         IDL + "(push -1)", IDL + "(pop 1)", IDL + "(assert true",
         IDL + "(assert |unfinished)", IDL + "(assert 3)",
         IDL + "(declare-const x Int)(declare-const |x| Int)",

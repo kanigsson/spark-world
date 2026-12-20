@@ -11,6 +11,12 @@ better than leaving it to be rediscovered.
 
 ---
 
+## JSON and SMT-LIB — 2026-12-21
+
+JSON needs the full signed 64-bit range. SMT-LIB reads nonnegative numeral
+tokens before processing unary minus. Both keep their token grammar and
+delegate range checks to Ore.Integers.
+
 ## JSON and Git — 2026-12-21
 
 Both recognize hexadecimal digits. JSON also checks decimal digits in
