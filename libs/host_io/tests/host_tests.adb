@@ -1,3 +1,4 @@
+with Test_Locks;
 with Test_Entropy;
 with Test_Changes;
 with Test_Directories;
@@ -49,6 +50,7 @@ begin
    Test_Directories;
    Test_Changes;
    Test_Entropy;
+   Test_Locks;
    Report;
    if Failures = 0 then
       Set_Exit_Status (17);

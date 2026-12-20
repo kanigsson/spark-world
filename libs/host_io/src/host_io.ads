@@ -15,6 +15,8 @@ is
       End_Of_Input,
       Broken_Pipe,
       Stopped,
+      Would_Block,
+      Timed_Out,
       IO_Error);
 
    function Valid_Name (Name : String) return Boolean

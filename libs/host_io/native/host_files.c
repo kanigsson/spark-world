@@ -8,6 +8,7 @@
 #include <limits.h>
 #include <string.h>
 #include <sys/stat.h>
+#include <sys/file.h>
 #include <unistd.h>
 
 _Static_assert(sizeof(int) == 4 && sizeof(long long) == 8, "Ada scalar ABI");
@@ -217,4 +218,35 @@ void host_publish(int fd, const char *name, int length, int *error)
             *error = linkat(AT_FDCWD, source, AT_FDCWD, path, AT_SYMLINK_FOLLOW) == 0
                    ? 0 : errno;
     }
+}
+
+
+void host_lock_open(const char *name, int length, int exclusive, int *fd, int *error)
+{
+    char path[PATH_MAX];
+    *fd = -1;
+    *error = path_bytes(path, name, length);
+    if (*error) return;
+    int flags = (exclusive ? O_RDWR : O_RDONLY) | O_CREAT | O_CLOEXEC
+              | O_NOFOLLOW | O_NONBLOCK | O_NOCTTY;
+    int f = open(path, flags, 0600);
+    if (f < 0) {
+        *error = errno;
+        return;
+    }
+    struct stat st;
+    if (fstat(f, &st) < 0) *error = errno;
+    else if (!S_ISREG(st.st_mode)) *error = EISDIR;
+    if (*error) close(f);
+    else *fd = above_standard(f, error);
+}
+
+void host_lock(int fd, int exclusive, int wait, int *error)
+{
+    int op = (exclusive ? LOCK_EX : LOCK_SH) | (wait ? 0 : LOCK_NB);
+    int result;
+    do {
+        result = flock(fd, op);
+    } while (result < 0 && errno == EINTR);
+    *error = result == 0 ? 0 : errno;
 }

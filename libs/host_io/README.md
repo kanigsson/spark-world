@@ -107,3 +107,12 @@ kernels this can require access to `/proc/self/fd`.
 `Host_IO.Entropy.Fill` reads Linux random bytes. Check the status and
 filled count before use. The OS provides the bytes and their quality.
 SPARK verifies the count, progress and bounds across short reads.
+
+## Advisory locks
+
+`Host_IO.Files.Locks.Acquire` creates a regular lock file if needed.
+It uses Linux advisory locks on a dedicated open file description.
+The default is a nonblocking attempt. Contention returns `Would_Block`
+without an owner. Specify `Wait => True` to wait. Call `Release` exactly
+once on success. Leave the file in place so cooperating callers lock
+the same inode. Replacing the name breaks that coordination.
