@@ -35,6 +35,16 @@ begin
      (S.Finish = (Exited, 19)
       and then Tiny = "ooo"
       and then S.Sent = In_Data'Length);
+   declare
+      Short      : Vector (64);
+      Error_Text : String (9 .. 13) := "#####";
+   begin
+      Append (Short, "-c", R);
+      Append (Short, "printf y; printf no >&2", R);
+      Run ("/bin/sh", Short, "", Tiny, Error_Text, 2000, S);
+      Check (S.Result = Ok and then S.Received = 1 and then Tiny = "yoo");
+      Check (S.Diagnostics = 2 and then Error_Text = "no###");
+   end;
    Append (Slow, "-c", R);
    Append (Slow, "exec 1>&- 2>&-; exec sleep 30", R);
    Run ("/bin/sh", Slow, "", Tiny, Empty, 100, S);

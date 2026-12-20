@@ -66,10 +66,15 @@ is
        and then Last <= Data'Length
        and then (if Truncated then Last = Data'Length),
      Post   =>
-       (Reclaimed (Pipe) or else Side (Pipe) = Reading)
-       and then Last in Last'Old .. Data'Length
-       and then (if Truncated then Last = Data'Length)
-       and then (if Truncated'Old then Truncated)
+       (Static =>
+          (Reclaimed (Pipe) or else Side (Pipe) = Reading)
+          and then Last in Last'Old .. Data'Length
+          and then (if Truncated then Last = Data'Length)
+          and then (if Truncated'Old then Truncated)
+          and then (for all K in Data'Range =>
+                      (if K - Data'First < Last'Old
+                         or else K - Data'First >= Last
+                       then Data (K) = Data'Old (K))))
    is
       Block : String (1 .. 16_384) := [others => ASCII.NUL];
       N     : Natural;
@@ -212,6 +217,19 @@ is
                   Reclaimed (Diagnostics)
                   and then Summary.Diagnostics = 0
                   and then not Summary.Errors_Truncated);
+
+         pragma
+           Loop_Invariant
+             (Static =>
+                (for all K in Output'Range =>
+                   (if K - Output'First >= Summary.Received
+                    then Output (K) = Output'Loop_Entry (K))));
+         pragma
+           Loop_Invariant
+             (Static =>
+                (for all K in Errors'Range =>
+                   (if K - Errors'First >= Summary.Diagnostics
+                    then Errors (K) = Errors'Loop_Entry (K))));
 
          --  Keep the group leader waitable until every pipe is closed.
          --  A descendant may still be holding the output descriptors.
