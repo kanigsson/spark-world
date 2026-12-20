@@ -50,6 +50,12 @@ The bit operations keep their separate proof baseline.
   Pass `Final => False` to `Decode` before the last quartet. It returns an
   empty string on a bad alphabet character, misplaced padding or nonzero
   unused bits. An empty stream needs no calls.
+* `Ore.Records.Scan (Data, Delimiter)` returns the byte count preceding the
+  first delimiter and whether it was present. Consume one extra byte when
+  terminated. Carry unterminated payload across reads and emit it at EOF
+  only if nonempty. Check `Combined_Length` before appending. A negative
+  result means the record exceeds the caller's limit. The proof client
+  `Record_Split` proves that any split preserves the first record.
 
 ### Contracts
 

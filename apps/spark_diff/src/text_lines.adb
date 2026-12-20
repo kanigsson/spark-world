@@ -1,18 +1,13 @@
+with Ore.Records;
+
 package body Text_Lines
   with SPARK_Mode
 is
    function Next_End (Text : String; Before : Natural) return Natural is
-      P : Positive := Before + 1;
+      Part : constant Ore.Records.Fragment :=
+        Ore.Records.Scan (Text (Before + 1 .. Text'Last), ASCII.LF);
    begin
-      while P < Text'Last and then Text (P) /= ASCII.LF loop
-         pragma Loop_Invariant (P in Before + 1 .. Text'Last);
-         pragma
-           Loop_Invariant
-             (for all I in Before + 1 .. P - 1 => Text (I) /= ASCII.LF);
-         pragma Loop_Variant (Increases => P);
-         P := P + 1;
-      end loop;
-      return P;
+      return Before + Part.Count + Boolean'Pos (Part.Terminated);
    end Next_End;
 
    function Line_Count (Text : String) return Natural is

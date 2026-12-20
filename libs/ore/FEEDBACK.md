@@ -11,6 +11,12 @@ better than leaving it to be rediscovered.
 
 ---
 
+## Grep and diff — 2026-12-21
+
+Grep strips a configurable delimiter across input blocks. Diff keeps LF
+in the preceding line. Ore.Records reports the payload size and the
+delimiter separately so neither client needs a second search.
+
 ## Ion and TUI — 2026-12-21
 
 The clipboard streams OSC 52 quartets and the Ion writer emits blob text

@@ -8,10 +8,10 @@ GNATPROVE ?= $(SPARK_WORLD_PROVE)
 
 # GNATprove analyzes generic bodies through the concrete instances in src.
 # Include the sequence engine's two standalone helpers and the actual Ore
-# image implementation in the same receipt. Ore's bit and buffer proofs
+# text implementations in the same receipt. Ore's bit and buffer proofs
 # live in ore.gpr. Its object files are shared by clients on other toolchains.
 DIFF_UNITS := $(notdir $(wildcard src/*.ad[bs]))
-PROOF_SCOPE := --subdirs=spark-diff -u $(DIFF_UNITS) diff_bit_blocks.adb diff_increasing.adb ore.ads ore-images.adb
+PROOF_SCOPE := --subdirs=spark-diff -u $(DIFF_UNITS) diff_bit_blocks.adb diff_increasing.adb ore.ads ore-images.adb ore-decimals.adb ore-records.adb
 
 .PHONY: build test test-contracts prove flow
 build:

@@ -1,6 +1,7 @@
 with Ore.Base64;
 with Ore.Decimals; use Ore.Decimals;
 with Ore.Images;
+with Ore.Records;
 with Test_Checks;  use Test_Checks;
 
 procedure Text_Tests is
@@ -54,9 +55,74 @@ procedure Text_Tests is
          end;
       end loop;
    end Test_Base64;
+
+   procedure Test_Records is
+      use Ore.Records;
+      Edge : constant String (Positive'Last - 1 .. Positive'Last) := "xy";
+      Data : String (1 .. 6);
+      type Boundaries is array (Data'Range) of Natural;
+
+      --  Store the inclusive end of each record, counting its delimiter.
+      procedure Compare (Length, Cuts : Natural) is
+         Expected, Actual : Boundaries := [others => 0];
+         E, A             : Natural := 0;
+         Start            : Positive := 1;
+      begin
+         for I in 1 .. Length loop
+            if Data (I) = ASCII.NUL or else I = Length then
+               E := E + 1;
+               Expected (E) := I;
+            end if;
+         end loop;
+         for Last in 1 .. Length loop
+            if Last = Length or else (Cuts / 2**(Last - 1)) mod 2 = 1 then
+               while Start <= Last loop
+                  declare
+                     Part : constant Fragment :=
+                       Scan (Data (Start .. Last), ASCII.NUL);
+                  begin
+                     Start := Start + Part.Count;
+                     if Part.Terminated then
+                        A := A + 1;
+                        Actual (A) := Start;
+                        Check (Data (Start) = ASCII.NUL);
+                        Start := Start + 1;
+                     end if;
+                  end;
+               end loop;
+            end if;
+         end loop;
+         if Length > 0 and then (A = 0 or else Actual (A) < Length) then
+            A := A + 1;
+            Actual (A) := Length;
+            Check (Data (Length) /= ASCII.NUL);
+         end if;
+         Check (Expected = Actual);
+      end Compare;
+   begin
+      Check (Combined_Length (5, (2, True), 7) = 7);
+      Check (Combined_Length (5, (3, False), 7) = -1);
+      Check (Combined_Length (Natural'Last, (1, False)) = -1);
+      Check (Scan ("", ASCII.LF) = (0, False));
+      Check (Scan (Edge, 'y') = (1, True));
+      Check (Scan (Edge, ASCII.LF) = (2, False));
+      Compare (0, 0);
+      for Length in Data'Range loop
+         for Bits in 0 .. 2**Length - 1 loop
+            for I in 1 .. Length loop
+               Data (I) :=
+                 (if (Bits / 2**(I - 1)) mod 2 = 1 then 'x' else ASCII.NUL);
+            end loop;
+            for Cuts in 0 .. 2**(Length - 1) - 1 loop
+               Compare (Length, Cuts);
+            end loop;
+         end loop;
+      end loop;
+   end Test_Records;
 begin
    Start ("Ore text");
    Test_Numbers;
    Test_Base64;
+   Test_Records;
    Report;
 end Text_Tests;

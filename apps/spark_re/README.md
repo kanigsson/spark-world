@@ -197,9 +197,9 @@ skipped. Because a compiled program is dominated by a per-instruction byte set, 
 rules use a much smaller storage budget than the default instance; that
 instantiation, like all CLI code, is outside the proof run.
 
-The unproved `common/spark_cli` library provides streaming byte-record framing
-with early stop and dynamically growing record storage. It is separately
-consumable; the regex kernel does not depend on it. The CLI is deliberately a
+The `common/spark_cli` library uses [Ore](../../libs/ore/README.md) for
+proved delimiter scanning. Stream reads, early stop and dynamically growing
+record storage are outside proof. The regex kernel is independent of both. The CLI is deliberately a
 named subset, not a drop-in GNU grep or ripgrep replacement.
 
 `common/grep_front` holds what the two CLIs decide rather than what they do:

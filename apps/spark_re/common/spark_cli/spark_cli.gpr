@@ -1,3 +1,5 @@
+with "../../../../libs/ore/ore_lib.gpr";
+
 library project Spark_Cli is
    --  Assertions belong to the checks build, as in the projects that use this
    --  crate. Each mode keeps its own objects and library.

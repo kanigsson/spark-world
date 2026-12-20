@@ -1,3 +1,4 @@
+with Ore.Records;
 with Ada.Strings.Unbounded; use Ada.Strings.Unbounded;
 
 package body Spark_Cli is
@@ -43,18 +44,25 @@ package body Spark_Cli is
          exit when Last < Block'First;
          Filled := Natural (Last);
          Start := 1;
-         for I in 1 .. Filled loop
-            if Text (I) = Delimiter then
-               Emit (Text (Start .. I - 1));
+         while Start <= Filled loop
+            declare
+               Part : constant Ore.Records.Fragment :=
+                 Ore.Records.Scan (Text (Start .. Filled), Delimiter);
+            begin
+               if Ore.Records.Combined_Length (Length (Pending), Part) < 0 then
+                  raise Constraint_Error with "record exceeds String capacity";
+               end if;
+               if not Part.Terminated then
+                  Append (Pending, Text (Start .. Filled));
+                  exit;
+               end if;
+               Emit (Text (Start .. Start + Part.Count - 1));
                if Stop then
                   return;
                end if;
-               Start := I + 1;
-            end if;
+               Start := Start + Part.Count + 1;
+            end;
          end loop;
-         if Start <= Filled then
-            Append (Pending, Text (Start .. Filled));
-         end if;
       end loop;
       if Length (Pending) > 0 then
          Process (To_String (Pending), Stop);

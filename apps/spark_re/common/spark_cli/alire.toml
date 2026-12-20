@@ -8,5 +8,8 @@ licenses = "Apache-2.0 WITH LLVM-exception"
 project-files = ["spark_cli.gpr"]
 [[depends-on]]
 gnat = ">=12 & <2000"
+ore = "*"
+[[pins]]
+ore = { path = "../../../../libs/ore" }
 [configuration]
 disabled = true

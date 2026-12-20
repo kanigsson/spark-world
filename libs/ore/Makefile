@@ -25,7 +25,7 @@ flow:
 
 # Replay the text operations without taking on the separate bit proof.
 TEXT_UNITS := ore.ads ore-images.adb ore-decimals.adb decimal_round_trip.adb \
-              ore-base64.adb base64_round_trip.adb
+              ore-base64.adb base64_round_trip.adb ore-records.adb record_split.adb
 .PHONY: prove-text test-text
 prove-text:
 	$(FSF_PROVE) -P ore.gpr --subdirs=ore-text -u $(TEXT_UNITS) --checks-as-errors=on --timeout=12 -j$(JOBS)

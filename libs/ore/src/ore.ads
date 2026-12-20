@@ -18,6 +18,10 @@
 --                       without the blank 'Image leaves, and hexadecimal as a
 --                       digit, a byte-wide pair and a minimal-width image.
 --
+--    Ore.Decimals     — checked decimal accumulation and token parsing.
+--    Ore.Base64       — encoding and strict decoding of one quartet.
+--    Ore.Records      — delimiter scanning and bounded payload accounting.
+--
 --  DESIGN: no heap allocation, access-based design, tasking or direct OS
 --  services. Every operation is bounded and total on its precondition; nothing
 --  raises to report a full or an empty buffer. An assertion-enabled build may

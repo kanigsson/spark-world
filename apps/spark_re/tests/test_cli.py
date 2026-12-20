@@ -71,6 +71,9 @@ check(['-z', '^a.*b$'], b'a\nb\0abc\0', b'a\nb\0', 0)
 check(['.', '-'], b'\0\r\n', b'\0\r\n', 0)
 check([''], b'', b'', 1)
 check([''], b'\n', b'\n', 0)
+for size in [65535, 65536, 65537]:
+    payload = b'a' * size + b'\0\0end'
+    check(['-z', ''], payload, payload + b'\0', 0)
 check(['a'], b'a' * 150000, b'a' * 150000 + b'\n', 0)
 check(['(a|aa)*b'], b'a' * 10000 + b'\n', b'', 1)
 with tempfile.TemporaryDirectory() as directory:
