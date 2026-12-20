@@ -1,5 +1,4 @@
-
-
+with Ore.Decimals;
 --  Decimal values are defined by the value of their prefix and last digit.
 --  -1 denotes overflow or a non-digit. The empty prefix has value zero.
 
@@ -10,13 +9,7 @@ is
    subtype Offset is Natural range 0 .. Max_Input;
    subtype Decoded is Integer range -1 .. Max_Input;
    function Append_Digit (Value : Decoded; C : Character) return Decoded
-   is (if Value < 0 or else C not in '0' .. '9'
-       then -1
-       else
-         (declare
-            D : constant Natural := Character'Pos (C) - Character'Pos ('0');
-          begin
-            (if Value > (Max_Input - D) / 10 then -1 else 10 * Value + D)));
+   is (Ore.Decimals.Append_Digit (Value, C, Max_Input));
 
    function Value (Text : String) return Decoded
    is (if Text'Length = 0

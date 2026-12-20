@@ -10,4 +10,4 @@ test:
 prove:
 	GNATPROVE=$(GNATPROVE) ./scripts/prove.sh
 flow:
-	$(GNATPROVE) -P git_changes_proof.gpr --mode=flow -j$(JOBS)
+	$(GNATPROVE) -P git_changes_proof.gpr --no-subprojects --mode=flow -j$(JOBS)

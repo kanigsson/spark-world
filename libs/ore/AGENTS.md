@@ -2,8 +2,8 @@
 
 Proved SPARK building blocks for bounded, heap-free systems code: the root
 package `Ore` with the physical types (`Byte`, `Word16/32/64`, `Byte_Array`,
-`Byte_Order`, the capacity ceiling), and four self-contained children —
-`Ore.Byte_Buffers`, `Ore.Bits`, `Ore.Bit_Cursors`, `Ore.Images`.
+`Byte_Order`, the capacity ceiling), and its children —
+`Ore.Byte_Buffers`, `Ore.Bits`, `Ore.Bit_Cursors`, `Ore.Images` and `Ore.Decimals`.
 
 ## Scope is set by clients
 
@@ -93,12 +93,14 @@ open. The patch tool's
 decimal conversion dependency, including its per-digit postcondition, has
 a separate complete receipt in the `apps/spark_diff` proof target.
 
+Use `make prove-text test-text` for the focused FSF checks of text operations.
+These include the actual image implementation and a client round trip.
+
 ## Clients
 
 `inflate` withs `../../libs/ore/ore_lib.gpr` for the bit and buffer layers, and
 is the reason to keep `FEEDBACK.md` honest.
 
 `Ore.Images` has a wider client list and a shallower one: `git_changes`,
-`spark_re`, `spark_diff`, `fuzzy`, `git_view` and `libs/tui`'s demo all with the
-library for that package alone. The unified patch renderer uses its per-digit
+`spark_re`, `spark_diff`, `fuzzy`, `git_view` and `libs/tui`'s demo use it. The unified patch renderer uses its per-digit
 decimal contract to prove that a hunk header recovers both line counts.

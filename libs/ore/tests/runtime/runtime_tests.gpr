@@ -7,7 +7,7 @@ project Runtime_Tests is
    for Object_Dir use "../../obj/runtime_tests";
    for Exec_Dir use "../../obj/runtime_tests";
    for Main use
-        ("byte_buffer_tests.adb", "bit_tests.adb", "bit_cursor_tests.adb");
+        ("text_tests.adb", "byte_buffer_tests.adb", "bit_tests.adb", "bit_cursor_tests.adb");
 
    package Compiler is
       for Default_Switches ("Ada") use ("-gnat2022", "-gnata");

@@ -1,3 +1,5 @@
+with "../../libs/ore/ore_lib.gpr";
+
 --  The proof scope: the SPARK core and the root spec it is a child of. The
 --  rest of the library is outside the claim, and naming the sources keeps it
 --  out of the analysis too, together with what it withs.

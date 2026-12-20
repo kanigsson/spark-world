@@ -28,12 +28,10 @@ repository.
 
 ## The one dependency
 
-`git_changes.gpr` withs `../../libs/ore/ore_lib.gpr`, for `Ore.Images` alone:
-the decimal image the JSON writer, the temp-file namer and the history walk's
-count and line-range arguments need, and the hexadecimal pair the `\u00XX`
-escape needs. Nothing else here uses Ore, and the proved units do not touch
-it -- which is why `git_changes_proof.gpr` names its sources rather than
-withing Ore.
+Both the library and proof projects import `../../libs/ore/ore_lib.gpr`.
+Core.Validation uses Ore.Decimals for complete natural tokens. The JSON
+writer, temp-file names and history arguments use Ore.Images, including
+fixed-width byte escapes in JSON.
 
 That escape is worth keeping in view when changing it. This library emits
 byte-transparent JSON — input byte `16#XX#` becomes U+00XX — because a git

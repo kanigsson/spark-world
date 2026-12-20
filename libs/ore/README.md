@@ -35,6 +35,20 @@ leaves in front of it, one hexadecimal digit, a byte as a fixed-width pair, and
 a minimal-width hexadecimal image — and is here because six programs in the
 repository had each written it.
 
+### Text operations
+
+Use `make test-text` with the pinned FSF compiler on PATH and `make prove-text`
+for the corresponding proof, including the decimal image implementation.
+[Toolchain pins](../../tools/toolchain.mk) apply to these focused checks.
+The bit operations keep their separate proof baseline.
+
+* `Ore.Decimals.Read (Text, Limit)` accepts one or more ASCII digits. It returns
+  the natural value or the zero-based offset of the first bad digit or overflow.
+  The default limit is Natural'Last. For incremental input, start at zero and
+  use `Append_Digit` with the same limit. A negative result records failure.
+
+### Contracts
+
 Each package, in addition to the spec and implementation of a primitive and its
 operations, also contains predicates and lemmas intended to help client code
 prove their own checks. The proof clients under `tests/proof` exist to check

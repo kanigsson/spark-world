@@ -11,6 +11,13 @@ better than leaving it to be rediscovered.
 
 ---
 
+## Git and patch readers — 2026-12-21
+
+Git validates whole decimal tokens up to Natural'Last. The patch reader
+accumulates digits up to its smaller input limit and needs a sticky failure.
+Both now use Ore.Decimals. The round-trip proof covers every limit at least
+as large as the number being printed.
+
 ## `apps/spark_diff` against 0.5.0 — 2026-12-06
 
 The unified patch renderer needs to prove that reading a printed hunk count

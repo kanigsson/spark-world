@@ -1,3 +1,5 @@
+with Ore.Decimals;
+
 package body Git_Changes.Core.Validation
   with SPARK_Mode
 is
@@ -64,27 +66,11 @@ is
    procedure Parse_Natural
      (Value : String; Result : out Natural; Valid : out Boolean)
    is
-      Accum : Natural := 0;
-      Digit : Natural;
+      use Ore.Decimals;
+      Parsed : constant Read_Result := Read (Value);
    begin
-      Result := 0;
-      Valid := False;
-      if Value'Length = 0 then
-         return;
-      end if;
-
-      for J in Value'Range loop
-         if Value (J) not in '0' .. '9' then
-            return;
-         end if;
-         Digit := Character'Pos (Value (J)) - Character'Pos ('0');
-         if Accum > (Natural'Last - Digit) / 10 then
-            return;
-         end if;
-         Accum := Accum * 10 + Digit;
-      end loop;
-      Result := Accum;
-      Valid := True;
+      Valid := Parsed.Status = Ok;
+      Result := (if Valid then Parsed.Value else 0);
    end Parse_Natural;
 
    procedure Checked_Last
