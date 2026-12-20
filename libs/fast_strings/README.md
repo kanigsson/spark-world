@@ -187,3 +187,14 @@ a path, so never use normalization to enforce filesystem confinement.
 The proof compares the forward scan against a recursive component fold.
 Normalization uses space proportional to the input length and may copy
 a growing prefix once per component.
+
+## Literal replacement
+
+`Fast_Strings.Rewriting.Replace_All` consumes each nonempty needle
+left to right, skipping overlapping matches. Replacement bytes are
+never scanned. An empty replacement deletes matches. Pass a writable
+String and inspect the returned `Cursor`. `Consumed` and `Written` are
+counts, independent of slice bounds. The next piece is left entirely
+unconsumed if it does not fit. Bytes beyond the written prefix are
+unchanged. To guarantee progress, provide space for at least one byte
+and one complete replacement.

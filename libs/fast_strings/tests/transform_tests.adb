@@ -1,3 +1,4 @@
+with Test_Rewriting;
 with Test_Checks;        use Test_Checks;
 with Fast_Strings.Paths; use Fast_Strings.Paths;
 
@@ -32,5 +33,6 @@ begin
    Check (Normalize ("a/../..") = "..");
    Check (Normalize ("a/.../.b") = "a/.../.b");
    Check (Normalize (High) = High);
+   Test_Rewriting;
    Report;
 end Transform_Tests;
