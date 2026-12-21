@@ -4,6 +4,7 @@
 #include <stdint.h>
 #include <string.h>
 #include <sys/socket.h>
+#include <netdb.h>
 #include <netinet/in.h>
 #include <sys/un.h>
 
@@ -190,4 +191,46 @@ void host_socket_receive(int fd, char *buffer, int length, struct endpoint *peer
     ssize_t n = recvfrom(fd, buffer, length, MSG_TRUNC, &a.sa, &len);
     *size = n < 0 ? 0 : (int)n;
     *error = n < 0 ? errno : pack(&a.sa, len, peer);
+}
+
+/* Resolver statuses are independent of errno. */
+enum { FOUND, MORE, MISSING, RETRY, FAILED };
+
+void host_resolve(const char *host, const char *service, int hlen, int slen,
+                  int udp, int capacity, struct endpoint *matches,
+                  int *n, int *status)
+{
+    char name[1025], port[256];
+    struct addrinfo hints = {.ai_family = AF_UNSPEC,
+                             .ai_socktype = udp ? SOCK_DGRAM : SOCK_STREAM,
+                             .ai_protocol = udp ? IPPROTO_UDP : IPPROTO_TCP};
+    struct addrinfo *head;
+    *n = 0;
+    if (capacity) memset(matches, 0, capacity * sizeof(*matches));
+    memcpy(name, host, hlen);
+    name[hlen] = 0;
+    memcpy(port, service, slen);
+    port[slen] = 0;
+    int err = getaddrinfo(name, port, &hints, &head);
+    if (err) {
+        *status = err == EAI_AGAIN ? RETRY :
+                  err == EAI_NONAME || err == EAI_SERVICE ? MISSING : FAILED;
+        return;
+    }
+    *status = MISSING;
+    for (struct addrinfo *p = head; p; p = p->ai_next) {
+        if (p->ai_family != AF_INET && p->ai_family != AF_INET6) continue;
+        if (*n == capacity) {
+            *status = MORE;
+            break;
+        }
+        if (pack(p->ai_addr, p->ai_addrlen, &matches[*n])) {
+            *status = FAILED;
+            *n = 0;
+            break;
+        }
+        ++*n;
+        *status = FOUND;
+    }
+    freeaddrinfo(head);
 }
