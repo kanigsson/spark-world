@@ -16,14 +16,7 @@ procedure Test_Streams is
       Buffer               : String (41 .. 44) := [others => '#'];
       N                    : Natural;
       E                    : Flags (7 .. 7);
-      procedure Choose (I : Slot; Item : out Poll_Request) is
-      begin
-         Watch (L, Item);
-      end Choose;
-      procedure Reading_B (I : Slot; Item : out Poll_Request) is
-      begin
-         Watch (B, Reading, Item);
-      end Reading_B;
+      Items                : Requests (E'Range);
    begin
       Listen (L, Where, R, Options => (Reuse_Address => True, others => <>));
       Check (R = Ok and then not Reclaimed (L));
@@ -43,7 +36,8 @@ procedure Test_Streams is
       Clocks.Monotonic (Now, R);
       Connect (A, Target, Deadline (Now, 2000), R);
       Check (R = Ok and then Writable (A));
-      Wait (Choose'Access, 1000, E, R);
+      Watch (L, Items (7));
+      Wait (Items, 1000, E, R);
       Check (R = Ok and then E (7));
       Accept_Connection (L, B, Peer, R);
       Check (R = Ok and then Writable (B));
@@ -58,13 +52,15 @@ procedure Test_Streams is
       Check (R = Ok and then N = 3);
       Shutdown_Write (A, R);
       Check (R = Ok and then not Writable (A));
-      Wait (Reading_B'Access, 1000, E, R);
+      Watch (B, Reading, Items (7));
+      Wait (Items, 1000, E, R);
       Check (R = Ok);
       Read (B, Buffer (41 .. 42), N, R);
       Check (R = Ok and then N = 2 and then Buffer = "a" & ASCII.NUL & "##");
       Read (B, Buffer, N, R);
       Check (R = Ok and then N = 1 and then Buffer = "b" & ASCII.NUL & "##");
-      Wait (Reading_B'Access, 1000, E, R);
+      Watch (B, Reading, Items (7));
+      Wait (Items, 1000, E, R);
       Read (B, Buffer, N, R);
       Check (R = End_Of_Input and then N = 0);
       Write (B, "x", N, R);

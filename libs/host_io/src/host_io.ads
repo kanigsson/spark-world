@@ -31,8 +31,11 @@ is
 
    --  A pipe end can be borrowed for transfer, polling or redirection.
    type Direction is (Reading, Writing);
-   --  A transient selection filled by the caller during Polling.Wait.
-   type Poll_Request is limited private;
+   --  One borrowed selection, consumed by Polling.Wait.
+   type Poll_Request is limited private
+   with Default_Initial_Condition => not Selected (Poll_Request);
+   function Selected (Item : Poll_Request) return Boolean
+   with Global => null;
    type Pipe_End is limited private
    with
      Default_Initial_Condition => Reclaimed (Pipe_End),
@@ -48,6 +51,8 @@ private
       FD  : Integer := -1;
       Way : Direction := Reading;
    end record;
+   function Selected (Item : Poll_Request) return Boolean
+   is (Item.FD >= 0);
    subtype Pipe_FD is Integer range -1 .. Integer'Last;
    package Pipe_Handles is new Host_IO_Owners (Pipe_FD, -1);
    type Pipe_End is limited record

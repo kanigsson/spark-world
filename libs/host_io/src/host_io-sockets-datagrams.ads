@@ -16,7 +16,7 @@ is
      (S : Datagram; Value : out Endpoint; Result : out Status)
    with Global => (In_Out => Byte_IO.Streams), Pre => not Reclaimed (S);
    procedure Watch (S : Datagram; Way : Direction; Item : out Poll_Request)
-   with Global => null, Pre => not Reclaimed (S);
+   with Global => null, Pre => not Reclaimed (S), Post => Selected (Item);
 
    procedure Bind
      (S       : in out Datagram;

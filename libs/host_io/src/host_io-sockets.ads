@@ -105,5 +105,8 @@ private
    with Global => (In_Out => Byte_IO.Streams), Pre => not Handles.Released (H);
    procedure Select_FD
      (H : Handles.Owner; Way : Direction; Item : out Poll_Request)
-   with Global => null, Pre => not Handles.Released (H);
+   with
+     Global => null,
+     Pre    => not Handles.Released (H),
+     Post   => Selected (Item);
 end Host_IO.Sockets;

@@ -28,25 +28,29 @@ is
    type Flags is array (Slot range <>) of Boolean;
    type Standard_Stream is (Standard_Input, Standard_Output, Standard_Error);
    procedure Watch (Stream : Standard_Stream; Item : out Poll_Request)
-   with Global => null;
+   with Global => null, Post => Selected (Item);
    procedure Watch (Pipe : Pipe_End; Item : out Poll_Request)
-   with Global => null, Pre => not Reclaimed (Pipe);
+   with Global => null, Pre => not Reclaimed (Pipe), Post => Selected (Item);
 
-   --  The callback selects one borrowed resource per index. Keep all
-   --  owners open until Wait returns. Hangup and errors are actionable.
+   --  Watch each resource just before waiting and keep it open through
+   --  Wait. Unselected slots are ignored. All selections are cleared on
+   --  return. Hangup and errors also signal readiness.
+   type Requests is array (Slot range <>) of Poll_Request;
    procedure Wait
-     (Choose     :
-        not null access procedure (Index : Slot; Item : out Poll_Request);
+     (Items      : in out Requests;
       Timeout_MS : Natural;
       Events     : out Flags;
       Result     : out Status)
    with
      Global => (In_Out => Byte_IO.Streams),
-     Pre    => Events'Length > 0,
+     Pre    =>
+       Events'Length > 0
+       and then Items'First = Events'First
+       and then Items'Last = Events'Last,
      Post   =>
        Result in Ok | Timed_Out | Interrupted | IO_Error
-       and then (Result = Ok) = (for some E of Events => E);
-
+       and then (Result = Ok) = (for some E of Events => E)
+       and then (for all X of Items => not Selected (X));
    type Ready is record
       Send, Receive, Errors : Boolean;
    end record;

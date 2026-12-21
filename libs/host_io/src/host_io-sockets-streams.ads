@@ -19,7 +19,7 @@ is
      (S : Listener; Value : out Endpoint; Result : out Status)
    with Global => (In_Out => Byte_IO.Streams), Pre => not Reclaimed (S);
    procedure Watch (S : Listener; Item : out Poll_Request)
-   with Global => null, Pre => not Reclaimed (S);
+   with Global => null, Pre => not Reclaimed (S), Post => Selected (Item);
 
    type Stream is limited private
    with
@@ -36,7 +36,7 @@ is
      (S : Stream; Value : out Endpoint; Result : out Status)
    with Global => (In_Out => Byte_IO.Streams), Pre => not Reclaimed (S);
    procedure Watch (S : Stream; Way : Direction; Item : out Poll_Request)
-   with Global => null, Pre => not Reclaimed (S);
+   with Global => null, Pre => not Reclaimed (S), Post => Selected (Item);
 
    function Writable (S : Stream) return Boolean
    with Global => null, Pre => not Reclaimed (S);

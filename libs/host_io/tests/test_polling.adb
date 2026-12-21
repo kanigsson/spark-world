@@ -11,22 +11,7 @@ procedure Test_Polling is
    N           : Natural;
    F           : Files.File;
    Active      : Flags (61 .. 64);
-   procedure Choose (I : Slot; Item : out Poll_Request) is
-   begin
-      case I is
-         when 61     =>
-            Watch (A, Item);
-
-         when 62     =>
-            Watch (B, Item);
-
-         when 63     =>
-            Files.Watch (F, Reading, Item);
-
-         when others =>
-            Watch (Standard_Output, Item);
-      end case;
-   end Choose;
+   Items       : Requests (Active'Range);
 begin
    Check (Deadline (Instant'Last - 2, 3) = Instant'Last);
    Check (Remaining (42, Deadline (42, 350)) = 350);
@@ -34,8 +19,15 @@ begin
    Check (Remaining (0, Instant'Last) = Natural'Last);
    Pipes.Open (A, B, R);
    Files.Open (F, "sample", Files.Read_Only, R);
-   Wait (Choose'Access, 0, Active, R);
+   Watch (A, Items (61));
+   Watch (B, Items (62));
+   Files.Watch (F, Reading, Items (63));
+   Watch (Standard_Output, Items (64));
+   Wait (Items, 0, Active, R);
    Check (R = Ok and then Active = (False, True, True, True));
+   Check (for all Item of Items => not Selected (Item));
+   Wait (Items, 0, Active, R);
+   Check (R = Timed_Out and then (for all E of Active => not E));
    Files.Close (F, R);
    Wait (Empty, A, Empty, 1, E, R);
    Check (R = Timed_Out and then E = None);

@@ -13,14 +13,7 @@ procedure Test_Datagrams is
       R                    : Status;
       Buffer               : String (21 .. 23) := [others => '#'];
       Active               : Flags (1 .. 2);
-      procedure Choose (I : Slot; Item : out Poll_Request) is
-      begin
-         if I = 1 then
-            Watch (A, Reading, Item);
-         else
-            Watch (B, Reading, Item);
-         end if;
-      end Choose;
+      Items                : Requests (Active'Range);
    begin
       Bind (A, Left, R);
       Check (R = Ok);
@@ -34,7 +27,9 @@ procedure Test_Datagrams is
       Check (R = Would_Block and then N = 0 and then Buffer = "###");
       Send_To (A, Target, "abcde", R);
       Check (R = Ok);
-      Wait (Choose'Access, 1000, Active, R);
+      Watch (A, Reading, Items (1));
+      Watch (B, Reading, Items (2));
+      Wait (Items, 1000, Active, R);
       Check (R = Ok and then Active = (False, True));
       Send_To (A, Target, "", R);
       Check (R = Ok);

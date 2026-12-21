@@ -15,8 +15,7 @@ is
    end Watch;
 
    procedure Wait
-     (Choose     :
-        not null access procedure (Index : Slot; Item : out Poll_Request);
+     (Items      : in out Requests;
       Timeout_MS : Natural;
       Events     : out Flags;
       Result     : out Status)
@@ -24,13 +23,12 @@ is
       FDs, Writes, Active : Numbers (Events'Range);
    begin
       for I in Events'Range loop
-         declare
-            Item : Poll_Request;
-         begin
-            Choose (I, Item);
-            FDs (I) := Item.FD;
-            Writes (I) := Direction'Pos (Item.Way);
-         end;
+         FDs (I) := Items (I).FD;
+         Writes (I) := Direction'Pos (Items (I).Way);
+         Items (I).FD := -1;
+         pragma
+           Loop_Invariant
+             (for all K in Events'First .. I => not Selected (Items (K)));
       end loop;
       Poll (FDs, Writes, Timeout_MS, Active, Result);
       Events := [others => False];
