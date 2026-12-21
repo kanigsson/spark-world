@@ -2,7 +2,7 @@ with "../../../libs/text_templates/text_templates.gpr";
 with "../host_io.gpr";
 with "../../../tools/testing/testing.gpr";
 project Tests is
-   for Main use ("host_tests.adb", "exhaustion.adb");
+   for Main use ("host_tests.adb", "exhaustion.adb", "address_probe.adb");
    for Object_Dir use "../obj/tests";
    package Compiler is
       for Default_Switches ("Ada") use ("-gnat2022", "-gnata", "-O2");

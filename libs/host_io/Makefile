@@ -6,6 +6,7 @@ build: check-fsf-compiler
 test: check-fsf-compiler
 	$(GPRBUILD) -P tests/tests.gpr --subdirs=fsf -j$(JOBS)
 	python3 tests/test_host.py
+	python3 tests/test_addresses.py
 
 # Keep the proof summary separate from other clients of Fast_Strings.
 PROOF_FLAGS = -P host_io.gpr --no-subprojects --subdirs=host-io --checks-as-errors=on -j$(JOBS)

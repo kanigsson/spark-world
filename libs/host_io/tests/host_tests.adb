@@ -1,3 +1,4 @@
+with Test_Addresses;
 with Test_Capture;
 with Test_Processes;
 with Test_Polling;
@@ -59,6 +60,7 @@ begin
    Test_Polling;
    Test_Processes;
    Test_Capture;
+   Test_Addresses;
    Report;
    if Failures = 0 then
       Set_Exit_Status (17);

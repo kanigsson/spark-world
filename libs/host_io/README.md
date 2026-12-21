@@ -177,3 +177,13 @@ that limits discovery time and output before decoding a contract.
 [The capture tests](tests/test_capture.adb) also exercise simultaneous
 input and output, early closure and a child that closes its output
 streams before exiting.
+
+## Network addresses
+
+[Network_Addresses](src/network_addresses.ads) is pure SPARK. It parses
+strict dotted decimal IPv4 and IPv6, including `::` and dotted tails,
+and returns network-order bytes. IPv6 output uses eight four-digit
+lowercase groups. Scope identifiers and brackets are outside the literal
+grammar. `Contains` compares the specified number of leading bits and
+rejects mismatched families and out-of-range prefixes. `Parse_Port`
+accepts decimal values from zero through 65535.
