@@ -59,6 +59,11 @@ is
    function Writable (F : File) return Boolean
    is (not Reclaimed (F) and then Access_Mode (F) /= Read_Only);
 
+   procedure Watch (F : File; Way : Direction; Item : out Poll_Request)
+   with
+     Global => null,
+     Pre    => (if Way = Reading then Readable (F) else Writable (F));
+
    --  Append through Target, measured from the start of Buffer.
    procedure Read_Some
      (F      : File;

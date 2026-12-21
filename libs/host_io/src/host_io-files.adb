@@ -3,6 +3,11 @@ with Host_IO.Linux;
 package body Host_IO.Files
   with SPARK_Mode
 is
+   procedure Watch (F : File; Way : Direction; Item : out Poll_Request) is
+   begin
+      Item.FD := Handles.Value (F.Handle);
+      Item.Way := Way;
+   end Watch;
    procedure Raw_Open
      (Path : String; Length, Flags : Integer; FD, Error : out Integer)
    with

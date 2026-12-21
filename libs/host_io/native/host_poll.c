@@ -1,14 +1,20 @@
 #include <poll.h>
 #include <errno.h>
 
-void host_poll(int send, int receive, int errors, int timeout,
-               int *a, int *b, int *c, int *error)
+void host_poll(const int *fds, const int *writes, int count, int timeout,
+               int *active, int *error)
 {
-    struct pollfd p[] = {{send, POLLOUT, 0}, {receive, POLLIN, 0}, {errors, POLLIN, 0}};
-    int n = poll(p, 3, timeout);
+    struct pollfd p[64];
+    if (count < 1 || count > 64) {
+        *error = EINVAL;
+        return;
+    }
+    for (int i = 0; i < count; ++i)
+        p[i] = (struct pollfd){fds[i], writes[i] ? POLLOUT : POLLIN, 0};
+    int n = poll(p, count, timeout);
     *error = n < 0 ? errno : 0;
-    *a = p[0].revents;
-    *b = p[1].revents;
-    *c = p[2].revents;
-    if ((*a | *b | *c) & POLLNVAL) *error = EBADF;
+    for (int i = 0; i < count; ++i) {
+        active[i] = n > 0 && p[i].revents != 0;
+        if (n > 0 && (p[i].revents & POLLNVAL)) *error = EBADF;
+    }
 }

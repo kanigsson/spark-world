@@ -18,6 +18,7 @@ is
       Stopped,
       Would_Block,
       Timed_Out,
+      Interrupted,
       IO_Error);
 
    function Valid_Name (Name : String) return Boolean
@@ -25,6 +26,8 @@ is
 
    --  A pipe end can be borrowed for transfer, polling or redirection.
    type Direction is (Reading, Writing);
+   --  A transient selection filled by the caller during Polling.Wait.
+   type Poll_Request is limited private;
    type Pipe_End is limited private
    with
      Default_Initial_Condition => Reclaimed (Pipe_End),
@@ -36,6 +39,10 @@ is
 private
    pragma Annotate (GNATprove, Hide_Info, "Private_Part");
 
+   type Poll_Request is limited record
+      FD  : Integer := -1;
+      Way : Direction := Reading;
+   end record;
    subtype Pipe_FD is Integer range -1 .. Integer'Last;
    package Pipe_Handles is new Host_IO_Owners (Pipe_FD, -1);
    type Pipe_End is limited record

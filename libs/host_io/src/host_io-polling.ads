@@ -24,6 +24,29 @@ is
        and then (if Now < Until_Time
                  then Instant (Remaining'Result) <= Until_Time - Now);
 
+   subtype Slot is Positive range 1 .. 64;
+   type Flags is array (Slot range <>) of Boolean;
+   type Standard_Stream is (Standard_Input, Standard_Output, Standard_Error);
+   procedure Watch (Stream : Standard_Stream; Item : out Poll_Request)
+   with Global => null;
+   procedure Watch (Pipe : Pipe_End; Item : out Poll_Request)
+   with Global => null, Pre => not Reclaimed (Pipe);
+
+   --  The callback selects one borrowed resource per index. Keep all
+   --  owners open until Wait returns. Hangup and errors are actionable.
+   procedure Wait
+     (Choose     :
+        not null access procedure (Index : Slot; Item : out Poll_Request);
+      Timeout_MS : Natural;
+      Events     : out Flags;
+      Result     : out Status)
+   with
+     Global => (In_Out => Byte_IO.Streams),
+     Pre    => Events'Length > 0,
+     Post   =>
+       Result in Ok | Timed_Out | Interrupted | IO_Error
+       and then (Result = Ok) = (for some E of Events => E);
+
    type Ready is record
       Send, Receive, Errors : Boolean;
    end record;
