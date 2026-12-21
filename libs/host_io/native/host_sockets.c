@@ -127,3 +127,45 @@ void host_socket_bound(int fd, struct endpoint *value, int *error)
     memset(value, 0, sizeof(*value));
     *error = getsockname(fd, &a.sa, &len) < 0 ? errno : pack(&a.sa, len, value);
 }
+
+void host_socket_finish(int fd, int *error)
+{
+    int pending;
+    socklen_t len = sizeof pending;
+    *error = getsockopt(fd, SOL_SOCKET, SO_ERROR, &pending, &len) < 0 ? errno : pending;
+}
+
+void host_socket_accept(int fd, struct endpoint *peer, int *new_fd, int *error)
+{
+    union address a;
+    socklen_t len = sizeof a;
+    *new_fd = -1;
+    memset(peer, 0, sizeof(*peer));
+    int f = accept4(fd, &a.sa, &len, SOCK_CLOEXEC | SOCK_NONBLOCK);
+    if (f < 0) {
+        *error = errno;
+        return;
+    }
+    *error = pack(&a.sa, len, peer);
+    if (*error) close(f);
+    else *new_fd = above_standard(f, error);
+}
+
+void host_socket_read(int fd, char *buf, int size, int *n, int *error)
+{
+    ssize_t r = recv(fd, buf, size, 0);
+    *error = r < 0 ? errno : 0;
+    *n = r < 0 ? 0 : (int)r;
+}
+
+void host_socket_write(int fd, const char *data, int size, int *n, int *error)
+{
+    ssize_t r = send(fd, data, size, MSG_NOSIGNAL);
+    *error = r < 0 ? errno : 0;
+    *n = r < 0 ? 0 : (int)r;
+}
+
+void host_socket_shutdown(int fd, int *error)
+{
+    *error = shutdown(fd, SHUT_WR) < 0 ? errno : 0;
+}
