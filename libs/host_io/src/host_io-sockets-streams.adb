@@ -144,7 +144,15 @@ is
       Pending : Boolean;
       Error   : Integer;
       Ignored : Status;
+      Now     : Polling.Instant;
    begin
+      Clocks.Monotonic (Now, Result);
+      if Result /= Ok then
+         return;
+      elsif Now >= Until_Time then
+         Result := Timed_Out;
+         return;
+      end if;
       Start (S.H, Target, Client, (others => <>), 1, Pending, Result);
       if Pending then
          Await (S.H, Writing, Until_Time, Result);
@@ -203,4 +211,68 @@ is
       Result := Decode (Error);
       S.Can_Write := Result /= Ok;
    end Shutdown_Write;
+
+   procedure Accept_Until
+     (Server     : Listener;
+      S          : in out Stream;
+      Peer       : out Endpoint;
+      Until_Time : Polling.Instant;
+      Result     : out Status) is
+   begin
+      Peer := (others => <>);
+      loop
+         pragma Loop_Invariant (Reclaimed (S));
+         Await (Server.H, Reading, Until_Time, Result);
+         exit when Result /= Ok;
+         Accept_Connection (Server, S, Peer, Result);
+         exit when Result not in Would_Block | Interrupted;
+      end loop;
+   end Accept_Until;
+
+   procedure Read_Exact_Until
+     (S          : Stream;
+      Buffer     : in out String;
+      Until_Time : Polling.Instant;
+      Count      : out Natural;
+      Result     : out Status)
+   is
+      N : Natural;
+   begin
+      Count := 0;
+      Result := Ok;
+      while Count < Buffer'Length loop
+         pragma Loop_Invariant (Count < Buffer'Length);
+         pragma
+           Loop_Invariant
+             (for all K in Buffer'Range =>
+                (if K - Buffer'First >= Count
+                 then Buffer (K) = Buffer'Loop_Entry (K)));
+         Await (S.H, Reading, Until_Time, Result);
+         exit when Result /= Ok;
+         Read (S, Buffer (Buffer'First + Count .. Buffer'Last), N, Result);
+         exit when Result not in Ok | Would_Block | Interrupted;
+         Count := Count + N;
+      end loop;
+   end Read_Exact_Until;
+
+   procedure Write_All_Until
+     (S          : Stream;
+      Data       : String;
+      Until_Time : Polling.Instant;
+      Count      : out Natural;
+      Result     : out Status)
+   is
+      N : Natural;
+   begin
+      Count := 0;
+      Result := Ok;
+      while Count < Data'Length loop
+         pragma Loop_Invariant (Count < Data'Length);
+         Await (S.H, Writing, Until_Time, Result);
+         exit when Result /= Ok;
+         Write (S, Data (Data'First + Count .. Data'Last), N, Result);
+         exit when Result not in Ok | Would_Block | Interrupted;
+         Count := Count + N;
+      end loop;
+   end Write_All_Until;
 end Host_IO.Sockets.Streams;

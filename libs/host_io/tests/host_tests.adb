@@ -1,3 +1,4 @@
+with Test_Deadlines;
 with Test_Resolution;
 with Test_Datagrams;
 with Test_Streams;
@@ -69,6 +70,7 @@ begin
    Test_Streams;
    Test_Datagrams;
    Test_Resolution;
+   Test_Deadlines;
    Report;
    if Failures = 0 then
       Set_Exit_Status (17);

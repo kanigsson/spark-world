@@ -70,7 +70,7 @@ procedure Test_Streams is
       Write (B, "x", N, R);
       Check (R = Ok and then N = 1);
       Close (B, R);
-      Read (A, Buffer, N, R);
+      Read_Exact_Until (A, Buffer (41 .. 41), Deadline (Now, 2000), N, R);
       Check (R = Ok and then N = 1 and then Buffer (41) = 'x');
       Close (A, R);
       Close (L, R);
