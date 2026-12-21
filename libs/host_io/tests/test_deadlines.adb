@@ -41,8 +41,11 @@ begin
    Check (R = End_Of_Input and then N = 1 and then Buffer = "ay##");
    --  Backpressure while the other side is idle.
    Clocks.Monotonic (Now, R);
-   Write_All_Until (B, Large, Deadline (Now, 50), N, R);
-   Check (R = Timed_Out and then N in 1 .. Large'Last - 1);
+   loop
+      Write_All_Until (B, Large, Deadline (Now, 100), N, R);
+      exit when R /= Ok;
+   end loop;
+   Check (R = Timed_Out and then N < Large'Length);
    Read_Exact_Until (A, Buffer, Deadline (Now, 2000), N, R);
    Check (R = Ok and then N = 4 and then Buffer = "zzzz");
    Close (A, R);

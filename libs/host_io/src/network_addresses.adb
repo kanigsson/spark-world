@@ -140,7 +140,8 @@ is
    is (1 => Ore.Characters.Symbol (Character'Pos (C) / 16),
        2 => Ore.Characters.Symbol (Character'Pos (C) mod 16))
    with Post => Pair'Result'Length = 2;
-   function Groups (Data : String; Count : Positive) return String
+   subtype IPv6_Bytes is String (1 .. 16);
+   function Groups (Data : IPv6_Bytes; Count : Positive) return String
    is (if Count = 1
        then Pair (Data (1)) & Pair (Data (2))
        else
@@ -149,8 +150,7 @@ is
          & Pair (Data (2 * Count - 1))
          & Pair (Data (2 * Count)))
    with
-     Pre                =>
-       Data'First = 1 and then Data'Length = 16 and then Count <= 8,
+     Pre                => Count <= 8,
      Post               =>
        Groups'Result'Length = 5 * Count - 1 and then Groups'Result'First = 1,
      Subprogram_Variant => (Decreases => Count);
