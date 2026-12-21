@@ -74,7 +74,12 @@ private
    subtype Descriptor is Integer range -1 .. Integer'Last;
    package Handles is new Host_IO_Owners (Descriptor, -1);
    function Decode (Error : Integer) return Status
-   with Post => (Decode'Result = Ok) = (Error = 0);
+   with
+     Post =>
+       (Decode'Result = Ok) = (Error = 0)
+       and then Decode'Result not in End_Of_Input | Truncated
+       and then (Decode'Result = Interrupted) = (Error = 4)
+       and then (Decode'Result = Would_Block) = (Error = 11);
    procedure Release (H : in out Handles.Owner; Result : out Status)
    with
      Global => (In_Out => Byte_IO.Streams),

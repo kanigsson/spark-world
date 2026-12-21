@@ -1,3 +1,4 @@
+with Test_Datagrams;
 with Test_Streams;
 with Test_Endpoints;
 with Test_Addresses;
@@ -65,6 +66,7 @@ begin
    Test_Addresses;
    Test_Endpoints;
    Test_Streams;
+   Test_Datagrams;
    Report;
    if Failures = 0 then
       Set_Exit_Status (17);

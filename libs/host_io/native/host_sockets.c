@@ -169,3 +169,25 @@ void host_socket_shutdown(int fd, int *error)
 {
     *error = shutdown(fd, SHUT_WR) < 0 ? errno : 0;
 }
+
+void host_socket_send(int fd, const struct endpoint *target,
+                      const char *data, int length, int *error)
+{
+    union address a;
+    socklen_t len;
+    *error = unpack(target, &a, &len);
+    if (*error) return;
+    ssize_t n = sendto(fd, data, length, MSG_NOSIGNAL, &a.sa, len);
+    *error = n < 0 ? errno : n == length ? 0 : EIO;
+}
+
+void host_socket_receive(int fd, char *buffer, int length, struct endpoint *peer,
+                         int *size, int *error)
+{
+    union address a;
+    socklen_t len = sizeof a;
+    memset(peer, 0, sizeof(*peer));
+    ssize_t n = recvfrom(fd, buffer, length, MSG_TRUNC, &a.sa, &len);
+    *size = n < 0 ? 0 : (int)n;
+    *error = n < 0 ? errno : pack(&a.sa, len, peer);
+}
