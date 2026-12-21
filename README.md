@@ -92,7 +92,8 @@ Use `make -C tools/research time OPTIONS="--only forms"` to measure
 - [host_io](libs/host_io/README.md) provides Linux process observations,
   clocks, owned files and directory cursors, buffered lines, metadata,
   bounded traversal, filesystem changes, advisory locks, random bytes,
-  pipe polling and bounded subprocess capture.
+  bounded subprocess capture, mixed polling, IP addresses, host and
+  service lookup, and owned Linux stream and datagram sockets.
 - tui: TUI helpers
 - [source_syntax](libs/source_syntax/README.md): shared lexical highlighting for Ada/SPARK, Python and OCaml
 - unicode_text: A unicode string library

@@ -3,7 +3,9 @@
 Linux services with SPARK contracts. Select the [pinned FSF tools](../../tools/toolchain.mk)
 and run `make test prove test-ownership`. The tests need a temporary
 directory on a filesystem that supports anonymous files. The process tests
-use Python 3 and standard Linux utilities.
+use Python 3 and standard Linux utilities. The socket tests need IPv4
+and IPv6 loopback, Unix sockets, and local entries for `localhost` and the
+`http` service. They use ephemeral ports and a private working directory.
 
 SPARK checks ownership, argument packing, transfer counts, conversion
 arithmetic, traversal and capture bounds against trusted bindings.
@@ -41,9 +43,10 @@ normal Linux path resolution.
 The library reserves descriptors 0 through 2 for borrowed standard streams.
 
 `make prove` also checks a [client](tests/ownership/proper_use.adb)
-that closes files and waits for children. `make test-ownership` verifies
+that polls and closes sockets, closes files and waits for children. `make test-ownership` verifies
 that GNATprove diagnoses leaked resources, invalid pipe direction and
-incorrect lifecycle operations, including a kill without a wait.
+incorrect lifecycle operations, including a kill without a wait
+and writing after a successful socket half-close.
 
 Transfers borrow a live file. Use `Readable` or `Writable` to check its
 mode. `Read_Some` and `Read_Exact` append to a buffer up to a target
@@ -127,11 +130,97 @@ Reading after the last writer closes returns buffered bytes before
 `End_Of_Input`. Writing to a closed reader returns `Broken_Pipe`.
 Close both ends, including after transfer failures. Pipe operations borrow the owner and hide the descriptor.
 
-`Host_IO.Polling.Wait` watches one writer and two readers at once.
+The three-pipe overload of `Host_IO.Polling.Wait` watches one writer
+and two readers at once.
 Pass reclaimed ends for unused slots. A timeout of zero probes immediately.
 Readiness includes hangup, so finish with an actual transfer. Recompute
 the wait after interruption (`Would_Block`) using `Remaining` and a fixed
 monotonic `Deadline`. Both use milliseconds and saturate at their limits.
+
+## Mixed polling
+
+Use the [array overload of Wait](src/host_io-polling.ads) to mix up to
+64 pipes, files, standard streams, listeners, streams and datagrams.
+The flag at each index belongs to the corresponding request. Here
+`Server` is an open listener and `Log` is a writable file.
+
+```ada
+declare
+   Items  : Polling.Requests (1 .. 3);
+   Events : Polling.Flags (Items'Range);
+   Result : Status;
+begin
+   Sockets.Streams.Watch (Server, Items (1));
+   Files.Watch (Log, Writing, Items (2));
+   Polling.Watch (Polling.Standard_Input, Items (3));
+   Polling.Wait (Items, 100, Events, Result);
+   --  On Ok, inspect every flag and perform the indicated operations.
+end;
+```
+
+Fill the slots immediately before the wait. Keep each owner open from
+`Watch` through return from `Wait`. This lifetime rule is the caller's
+responsibility. A request holds a descriptor number internally and the
+OS can reuse that number after a close. Wait ignores unfilled slots
+and clears every selection on return. An error or hangup also wakes
+a descriptor. The wait can return `Interrupted`, `Timed_Out` or
+`IO_Error` with all flags clear.
+
+## Addresses and sockets
+
+[Network_Addresses](src/network_addresses.ads) parses IPv4 decimal
+octets and IPv6 groups, including `::` compression and a final dotted
+IPv4 address. Supply the IPv6 scope separately. `Image` uses decimal
+IPv4 or eight lowercase hexadecimal IPv6 groups. `Contains` compares
+the leading bits of addresses in the same family. SPARK checks the byte
+and index bounds and the mapping from decoded bytes to the address.
+The tests check syntax and round trips against Python's `ipaddress`.
+There is no general proof that parsing inverts formatting.
+
+[Host_IO.Sockets](src/host_io-sockets.ads) constructs Internet endpoints
+from an address, port and optional IPv6 scope. Bind port zero to let the
+OS choose, then query `Local_Address`. IPv6 binds default to IPv6 only.
+`Local` takes a Unix filesystem path of 1 to 107 bytes without NUL.
+The caller manages permissions and removal of the path, including after
+an unsuccessful listen following a successful bind. An unnamed Unix peer
+has an empty path. Abstract namespace addresses are unsupported.
+
+[Host_IO.Resolution.Lookup](src/host_io-resolution.ads) takes a host and
+a TCP or UDP service. Use up to 64 slots. On `Ok` or `No_Space`, take the
+first `Count` entries in resolver order. `No_Space` means some entries
+did not fit. The host limit is 1024 bytes and the service limit is 255.
+Numeric services must fit a port. System lookup is synchronous and can
+block independently of any connection deadline. For strict literal input
+use `Network_Addresses.Parse` and `Parse_Port` directly.
+
+Listeners, streams and datagrams are distinct limited private owners.
+Acquisition failure leaves the destination reclaimed. Close each success
+once, even after I/O failure. Close consumes the owner even on error.
+The Linux bindings handle address layout, socket options, nonblocking
+and close-on-exec flags, the resolver, native readiness and transfers.
+SPARK checks the owner transitions, buffer bounds, counts and deadline
+arithmetic against those trusted calls.
+
+- [Streams](src/host_io-sockets-streams.ads) offers `Listen`, `Connect`
+  and `Accept_Connection`. Only a completed connection yields a stream.
+  `Read` and `Write` perform one nonempty transfer. Expect short counts,
+  `Would_Block` or `Interrupted`. A successful `Shutdown_Write` leaves the
+  read side available. A peer's orderly shutdown yields `End_Of_Input`
+  after queued data has been read.
+- Use `Clocks.Monotonic` and `Polling.Deadline` to supply one absolute
+  millisecond deadline to `Connect`, `Accept_Until`, `Read_Exact_Until`
+  and `Write_All_Until`. Retries share the budget. Check `Count` even
+  after timeout, EOF or error. Only the received prefix changes. Empty
+  exact transfers succeed immediately. A deadline bounds waiting and
+  cannot guarantee real-time scheduling.
+- [Datagrams](src/host_io-sockets-datagrams.ads) offers `Bind`, `Send_To`
+  and `Receive_From`. An empty message succeeds. `Truncated` consumes the
+  whole message and reports the original `Size`, the copied `Count` and
+  the peer. An unsupported sender address can cause an error after data
+  has been copied. Only use the peer on `Ok` or `Truncated`.
+
+See the [stream](tests/test_streams.adb), [deadline](tests/test_deadlines.adb)
+and [datagram](tests/test_datagrams.adb) exchanges for complete examples.
 
 ## Children
 
