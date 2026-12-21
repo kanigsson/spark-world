@@ -12,6 +12,7 @@
 #include <signal.h>
 #include <pthread.h>
 #include <unistd.h>
+#include "host_fd.h"
 
 _Static_assert(sizeof(int) == 4 && sizeof(long long) == 8, "Ada scalar ABI");
 
@@ -23,18 +24,6 @@ static int path_bytes(char out[PATH_MAX], const char *in, int len)
     memcpy(out, in, len);
     out[len] = 0;
     return 0;
-}
-
-static int above_standard(int f, int *error)
-{
-    /* Keep the three borrowed standard descriptor numbers disjoint. */
-    if (f < 3) {
-        int moved = fcntl(f, F_DUPFD_CLOEXEC, 3);
-        if (moved < 0) *error = errno;
-        close(f);
-        f = moved;
-    }
-    return f;
 }
 
 void host_open(const char *name, int length, int mode, int *fd, int *error)

@@ -19,6 +19,11 @@ is
       Would_Block,
       Timed_Out,
       Interrupted,
+      Address_In_Use,
+      Connection_Refused,
+      Connection_Reset,
+      Unreachable,
+      Truncated,
       IO_Error);
 
    function Valid_Name (Name : String) return Boolean

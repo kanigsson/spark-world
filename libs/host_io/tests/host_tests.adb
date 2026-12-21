@@ -1,3 +1,4 @@
+with Test_Endpoints;
 with Test_Addresses;
 with Test_Capture;
 with Test_Processes;
@@ -61,6 +62,7 @@ begin
    Test_Processes;
    Test_Capture;
    Test_Addresses;
+   Test_Endpoints;
    Report;
    if Failures = 0 then
       Set_Exit_Status (17);
