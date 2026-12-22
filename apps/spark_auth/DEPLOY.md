@@ -31,8 +31,9 @@ before public use. The test fixture does not review the app for you.
 
 ## 2. Transfer and test a release
 
-Build with `make bundle` as described in [README.md](README.md). Transfer
-the archive and digest over authenticated SSH. Verify the digest against
+For a source build use `make bundle` as described in [README.md](README.md).
+For a binary release transfer the archive and digest over authenticated
+SSH to a fresh private staging directory. Verify the digest against
 the build machine independently. A digest alongside an archive alone
 does not authenticate it. Never copy a working configuration, test clock,
 runtime directory, development checkout or toolchain into a public web root.
@@ -46,13 +47,14 @@ Caddy 2.6.2 cannot expand the snippet arguments or use the logging
 configuration. The tested Caddy release is listed in README.md. Check your installed build
 with the actual fixtures. Earlier packaged versions may have different
 directives and proxy behavior. The build host additionally needs
-`libmicrohttpd-dev` and `libsodium-dev`.
+`libmicrohttpd-dev` and `libsodium-dev`. Use the filename in the digest
+file. For a local `make bundle` set `archive=spark-auth.tar.gz` instead.
 
 ```sh
 sudo apt-get update
 sudo apt-get install libmicrohttpd12t64 libsodium23 python3 openssl curl file
-sha256sum -c spark-auth.tar.gz.sha256
-tar -xzf spark-auth.tar.gz
+archive=spark-auth-v2-linux-x86_64.tar.gz
+sha256sum -c "$archive.sha256" && tar -xzf "$archive"
 cd spark-auth
 uname -m
 file bin/spark_auth
@@ -67,7 +69,8 @@ python3 tests/load.py
 Run the checks as an ordinary user, with Python assertions enabled. The
 tests use loopback, temporary directories and throwaway secrets. Ensure
 the machine architecture and ABI match and no dependency is missing.
-Rebuild from source if needed. Record login latency, verification latency
+If any command fails, stop before installation. Rebuild from source if
+needed. Record login latency, verification latency
 and peak RSS on this host. Check memory and CPU headroom with all instances
 hashing simultaneously. The example caps each service at 192 MiB. One
 Argon2id operation uses 64 MiB plus overhead. The operating system, Caddy
@@ -379,10 +382,100 @@ removed users and old passwords. Compare grants with the current record
 and reconcile before restoring. Check each file with
 `sudo /usr/local/lib/spark-auth/spark_auth notes /etc/spark-auth/notes.conf --check`.
 
-For upgrades stage and test the new bundle first. Close all affected
-sites, stop their auth units, replace the executable and controller as
-a pair, update the protected snippet with the daemon for the login hint
-and deep links, review global settings and units, run daemon-reload and
-validate all configs. Start the units, restore the protected routes,
-restart Caddy and repeat acceptance. On failure restore the last
-compatible protected release with current grants, or remain closed.
+### Upgrade v1 to v2
+
+The example assumes `notes` is the existing v1 instance. Substitute its
+actual ID and installed paths. Run the commands from the extracted
+`spark-auth/` directory. Stop at any failure.
+
+1. Complete sections 1 and 2, including backups and the staged tests.
+   Identify every instance using the shared executables and every site
+   importing the snippet. Compare the installed files with `deploy/`,
+   including local edits and systemd overrides. The supplied unit template
+   is unchanged from v1. Keep the existing accounts, OS users and socket
+   paths. **Do not run `init` on the existing site.**
+2. Arrange a maintenance window. Replace each affected site block with
+   the 503 block above, validate and restart Caddy as in section 5, and
+   confirm each hostname returns 503 from outside. Leave other sites intact.
+   Stop all affected auth units before replacing the shared files.
+
+   ```sh
+   sudo systemctl stop spark-auth@notes
+   sudo install -m 0755 bin/spark_auth bin/spark-authctl /usr/local/lib/spark-auth/
+   # For an unmodified v1 snippet at the standard path only
+   sudo install -m 0644 deploy/protected.caddy /etc/caddy/protected.caddy
+   ```
+
+3. Use the v2 snippet for both `X-Spark-Path` and `X-Spark-Login`.
+   If the snippet was customized or inlined, merge those changes into the
+   actual configuration. Keep the site's existing import arguments.
+   Review the shared timeouts in section 5. There is no need to replace
+   the global options block to enable v2. If you changed a unit, verify
+   it and run `sudo systemctl daemon-reload`.
+4. Validate each account file and start its instance while the 503 is
+   still in place. Check status, socket access and isolation as in section 4.
+   Existing files use the default session policy. All old sessions expire.
+
+   ```sh
+   sudo /usr/local/lib/spark-auth/spark_auth notes /etc/spark-auth/notes.conf --check
+   sudo systemctl start spark-auth@notes
+   sudo systemctl status spark-auth@notes
+   ```
+
+5. Restore the protected site blocks, validate and restart Caddy as in
+   section 5. Repeat section 6 on the existing site before adding another.
+   Also check a signed-out same-origin API request in browser developer
+   tools. Expect 401 with `X-Spark-Login: /_auth/login`. An application
+   401 must lack this header. Check any manifest and session settings on
+   the intended device.
+
+### Roll back to v1
+
+Close the affected sites with the same 503 procedure. While v2 is still
+installed, run `sudo /usr/local/lib/spark-auth/spark-authctl notes policy --reset`
+for each site with v2 policy options, substituting its ID. This restarts
+that instance and removes the header suffix that v1 cannot read. Stop
+the units. Restore the previous daemon, controller, protected snippet
+and any changed global settings or units. Validate the current account
+files with the restored daemon. Repeat the startup and protected route
+checks above using v1's expected behavior. Keep any site that depends on
+v2 closed. If rollback fails, leave the affected sites closed.
+
+## 9. Add a second site
+
+For example, keep `notes` and add `photos.example.net` with ID `photos`.
+Check the second app against section 1 first. Keep its hostname closed
+while staging. The two sites share installed programs and the Caddy
+snippet. Each needs its own backend, service identity, account file,
+runtime directory and socket paths.
+
+1. Repeat only the site-specific parts of sections 3 and 4 for `photos`.
+   Create `spark-auth-photos`, isolate the `photos` backend, grant Caddy
+   access to both socket groups and provision distinct credentials.
+
+   ```sh
+   ctl=/usr/local/lib/spark-auth/spark-authctl
+   sudo "$ctl" photos init photos.example.net
+   sudo "$ctl" photos add-user alice
+   sudo systemctl enable --now spark-auth@photos
+   sudo systemctl status spark-auth@photos
+   ```
+
+   Check neither backend can access either site's auth sockets or
+   credentials, or the other backend's socket.
+2. Apply [session policy](#session-policy) only to the intended instance
+   if required. Check [app integration](README.md#what-changes-in-v2).
+   Add this block beside the existing site, importing the snippet
+   definition only once in the Caddyfile.
+
+   ```caddyfile
+   photos.example.net {
+       import spark_protected photos /run/spark-auth-photos /run/photos/app.sock
+   }
+   ```
+
+3. Validate and restart Caddy as in section 5 so it picks up the new
+   groups. Run `deploy/check-edge` for **both** hostnames and repeat
+   section 6. Signing in to one site must leave the other signed out.
+   If the new site fails, close its block with a 503 and recheck the
+   first site.

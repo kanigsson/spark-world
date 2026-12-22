@@ -1,14 +1,29 @@
-# spark_auth
+# spark_auth v2
 
 One Linux service per HTTPS site. Caddy keeps the application private until
 the service validates a browser session. Each site owns its own username and
 password list. The same username on two sites has no shared privileges.
 
-**Start with [the deployment runbook](DEPLOY.md)** for a separate server.
-It includes prerequisites, credential management, Caddy, systemd, isolation
-checks, upgrade, emergency shutdown and rollback. The example is for a
-low-impact personal site. It needs an independent review and acceptance on
-your machine before public use.
+**Installing the binary release?** Start with [the deployment runbook](DEPLOY.md).
+The archive includes the daemon, account utility, Caddy and systemd files,
+and server tests. It requires compatible Linux libraries and Caddy. The
+source build and proof steps below are for the build machine.
+
+**Already running v1?** Follow the [upgrade and rollback steps](DEPLOY.md#8-shutdown-backup-and-upgrade)
+before [adding a second site](DEPLOY.md#9-add-a-second-site). Keep the
+first site's account file. Update the daemon, controller and
+`deploy/protected.caddy` together. Restarting the daemon signs everyone
+out of that instance. Review and test each app before public use.
+
+## What changes in v2
+
+| Feature | What to deploy or check |
+| --- | --- |
+| Return to a bookmarked page after login | The new Caddy snippet sends the path to the daemon. No app change is needed. Only [simple paths](PROTOCOL.md#login-destinations) survive, without the query. |
+| Recognize an expired login | Caddy adds `X-Spark-Login` to gateway 401s. Use [API recovery](#api-recovery) in the app to prompt for sign-in. See [browser troubleshooting](DEPLOY.md#7-accounts-and-troubleshooting) for 403s. |
+| Per-site timeouts and persistent cookies | Existing accounts retain the 30-minute idle and 8-hour absolute limits. Persistence is opt-in for a whole site via [session policy](DEPLOY.md#session-policy). |
+| Installable web app | The app must [request its manifest with credentials](#installable-web-apps). Keep icons and the manifest private. Service workers remain blocked. |
+| Longer uploads and responses | The sample global Caddy settings now leave body and write timeouts unset. [Review listener limits](DEPLOY.md#5-put-caddy-in-front) across all sites before changing them. |
 
 ## Application contract
 
@@ -105,13 +120,16 @@ python3 -m venv /tmp/spark-auth-venv
 . /tmp/spark-auth-venv/bin/activate
 python3 -m pip install playwright
 python3 -m playwright install chromium
+# The manifest test needs full Chromium to request install icons.
+export CHROMIUM=$(python3 -c 'from playwright.sync_api import sync_playwright
+with sync_playwright() as p: print(p.chromium.executable_path)')
 make build test flow prove format-check
 make browser-test bench
 make bundle
 ```
 
-Run these as a regular user. Set CHROMIUM to a specific executable if
-needed. The tests create disposable accounts, loopback TLS sites on an
+Run these as a regular user. You can also set CHROMIUM to another full
+Chromium executable. The tests create disposable accounts, loopback TLS sites on an
 ephemeral port and private Unix sockets. No DNS or host configuration
 changes are needed. The clock test links a separate binary with a test
 clock. Only the real daemon and account utility go into the archive.
