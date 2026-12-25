@@ -1,0 +1,13 @@
+with "spark_patterns.gpr";
+
+project Storage is
+   Mode := external ("PATTERNS_BUILD", "release");
+   for Source_Dirs use ("tests/measure", "tests");
+   for Source_Files use ("bench_storage.adb", "benchmark_calls.ads", "benchmark_calls.adb");
+   for Main use ("bench_storage.adb");
+   for Object_Dir use "obj/" & Mode & "-storage";
+   for Exec_Dir use "bin/" & Mode;
+   package Compiler is
+      for Default_Switches ("Ada") use ("-gnat2022", "-O2");
+   end Compiler;
+end Storage;

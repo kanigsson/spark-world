@@ -1,0 +1,11 @@
+with "compatibility.gpr";
+
+project Clients is
+   for Object_Dir use "obj/clients";
+   for Exec_Dir use "bin/clients";
+   for Source_Dirs use ("clients");
+   for Main use ("via_gnat.adb");
+   package Compiler is
+      for Default_Switches ("Ada") use ("-gnat2022", "-gnata", "-O2");
+   end Compiler;
+end Clients;

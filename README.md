@@ -58,6 +58,9 @@ Use `make -C tools/research time OPTIONS="--only forms"` to measure
 - [fast_strings](libs/fast_strings/README.md) provides proved byte search,
   translation tables, ASCII case-insensitive ordering and hashing, lexical
   Unix paths and streaming literal replacement.
+- [spark_patterns](libs/spark_patterns/README.md) implements the
+  `GNAT.Regexp` and `GNAT.Regpat` interfaces in SPARK, including filename
+  globs, ordered search, captures and backreferences.
 - [text_templates](libs/text_templates/README.md) formats positional fields
   with integer and Boolean conversion, padding and escaped braces.
 - [ini_settings](libs/ini_settings/README.md) reads INI sections and typed

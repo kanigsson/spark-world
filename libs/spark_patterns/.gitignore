@@ -1,0 +1,6 @@
+/bin/
+/lib/
+/obj/
+/proof/
+/local.mk
+/lean/*/.work/

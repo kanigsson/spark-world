@@ -1,0 +1,27 @@
+with "sparklib";
+
+library project Spark_Patterns is
+   type Mode_Type is ("release", "checks", "fast");
+   Mode : Mode_Type := external ("PATTERNS_BUILD", "release");
+   for Library_Name use "spark_patterns";
+   for Library_Kind use "static";
+   for Source_Dirs use ("src");
+   for Object_Dir use "obj/" & Mode;
+   for Library_Dir use "lib/" & Mode;
+   package Compiler is
+      case Mode is
+         when "release" =>
+            for Default_Switches ("Ada") use ("-gnat2022", "-O3", "-gnatn2", "-gnatwa");
+         when "fast" =>
+            --  For measured deployments after proof. The explicit API
+            --  exceptions are raised in this profile as well.
+            for Default_Switches ("Ada") use ("-gnat2022", "-O3", "-gnatn2", "-gnatp", "-gnatwa");
+         when "checks" =>
+            for Default_Switches ("Ada") use ("-gnat2022", "-O2", "-gnata", "-g", "-gnatwa");
+      end case;
+   end Compiler;
+   package Prove is
+      for Proof_Dir use "proof";
+      for Proof_Switches ("Ada") use ("--report=all", "--warnings=error", "--checks-as-errors=on");
+   end Prove;
+end Spark_Patterns;
