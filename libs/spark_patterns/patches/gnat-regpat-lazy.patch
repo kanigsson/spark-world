@@ -1,0 +1,88 @@
+diff --git a/gcc/ada/libgnat/s-regpat.adb b/gcc/ada/libgnat/s-regpat.adb
+index f86fde3..adcaab3 100644
+--- a/gcc/ada/libgnat/s-regpat.adb
++++ b/gcc/ada/libgnat/s-regpat.adb
+@@ -2966,16 +2966,13 @@ package body System.Regpat is
+
+             if Next_Char_Known then
+
+-               --  Last position to check
++               --  Count Max from the start of the repetition, including
++               --  the Min characters already consumed. Clip before adding.
+
+-               if Max = Natural'Last then
++               if Max >= Last_In_Data - Save then
+                   Last_Pos := Last_In_Data;
+                else
+-                  Last_Pos := Input_Pos + Max;
+-
+-                  if Last_Pos > Last_In_Data then
+-                     Last_Pos := Last_In_Data;
+-                  end if;
++                  Last_Pos := Save + Max;
+                end if;
+
+                --  Look for the first possible opportunity
+@@ -3015,14 +3012,18 @@ package body System.Regpat is
+                      end if;
+                   end;
+
+-                  --  Input_Pos now points to the new position
++                  --  Retry from this candidate even if the suffix consumes
++                  --  input before failing. Save captures only if present.
++
++                  Old := Input_Pos;
+
+-                  if Match (Get_Next (Program, Scan)) then
++                  if (if Self.Paren_Count = 0 then Match (Next)
++                      else Recurse_Match (Next, 0))
++                  then
+                      return True;
+                   end if;
+
+-                  Old := Input_Pos;
+-                  Input_Pos := Input_Pos + 1;
++                  Input_Pos := Old + 1;
+                end loop;
+
+             --  We do not know what the next character is
+diff --git a/gcc/testsuite/gnat.dg/regpat_lazy.adb b/gcc/testsuite/gnat.dg/regpat_lazy.adb
+new file mode 100644
+index 0000000..4294021
+--- /dev/null
++++ b/gcc/testsuite/gnat.dg/regpat_lazy.adb
+@@ -0,0 +1,34 @@
++-- { dg-do run }
++
++with GNAT.Regpat; use GNAT.Regpat;
++
++procedure Regpat_Lazy is
++   M : Match_Array (0 .. 1);
++begin
++   --  The minimum is part of the maximum, even before a known literal.
++
++   if Match ("^a{1,2}?b$", "aaab")
++     or else Match ("^a{1}?b$", "aab")
++     or else Match ("^a{1,2}?[b]$", "aaab")
++     or else not Match ("^a{1,2}?b$", "ab")
++     or else not Match ("^a{1,2}?b$", "aab")
++   then
++      raise Program_Error;
++   end if;
++
++   --  On failure resume at the next candidate, even if the suffix
++   --  consumed several characters before failing.
++
++   if not Match ("^a*?a$", "aa")
++     or else not Match ("^a*?[a]$", "aa")
++     or else not Match ("^a+?aa$", "aaaa")
++     or else Match ("^a*?ba$", "bba")
++   then
++      raise Program_Error;
++   end if;
++
++   Match (Compile ("^.*?a(b)?$"), "aba", M);
++   if M (0) /= (1, 3) or else M (1) /= No_Match then
++      raise Program_Error;
++   end if;
++end Regpat_Lazy;
