@@ -13,7 +13,8 @@ BIN = clitest.binary('SPARK_MATCHER_TEST', 'bin/test_matcher')
 env = dict(os.environ, LC_ALL='C')
 patterns = ['', '^$', '$', '^', '.', '(a?)*', '((a|)*)*b',
             '(^|a)*b$', '((a?|^)|($|b?))*', 'a{0,250}zzqqxx',
-            'zzqqxxa{0,250}', '(ab|a){1,3}', '[]-]+', '[^a-b]*']
+            'zzqqxxa{0,250}', '(ab|a){1,3}', '[]-]+', '[^a-b]*',
+            '[ab]|[cd]', 'a|[xy]', '([ab]|[0-9])ab', '[ab]|[^ab]']
 
 
 def expression(depth):

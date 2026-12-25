@@ -1,21 +1,17 @@
+with Ada.Containers.Indefinite_Vectors;
 with Ada.Containers.Vectors;
 with Spark_Re;
---  Gitignore rule sets for the recursive walker. Ordinary Ada, deliberately
---  outside the SPARK proof boundary: it reads files and uses dynamic storage.
---
---  Matching itself is delegated to the proved regex engine. Every glob is
---  translated into an equivalent anchored pattern over the whole candidate
---  path, so no second matching implementation exists to disagree with the
---  first. The translation is the only part that has to be trusted.
+--  Gitignore rule sets for the recursive walker. This ordinary Ada
+--  adapter translates globs into anchored patterns for the SPARK
+--  engine. Translation, rule selection, file access and dynamic
+--  storage remain outside the proof.
 
 package Gitignore is
 
-   --  Glob rules are short and expand to small automata, so they use a much
-   --  smaller storage budget than the default instance. A compiled program is
-   --  dominated by a per-instruction byte set and a rule set holds one program
-   --  per rule, which makes the default budget far too large to hold per rule.
-   --  This instantiation is not covered by the library proof run, as is true
-   --  of all command line code.
+   --  Keep a smaller limit for globs. The indefinite vector lets each
+   --  element retain just the instructions its translated pattern needs.
+   --  The symbolic engine proof covers these limits. It does not
+   --  check calls made by this adapter.
    package Glob_Re is new Spark_Re (Max_Nodes => 128, Max_States => 512);
 
    type Decision is (No_Match, Matched, Negated);
@@ -80,7 +76,10 @@ private
 
    package Screen_Vectors is new Ada.Containers.Vectors (Positive, Screen);
    package Code_Vectors is new
-     Ada.Containers.Vectors (Positive, Glob_Re.Program, Glob_Re."=");
+     Ada.Containers.Indefinite_Vectors
+       (Positive,
+        Glob_Re.Program,
+        Glob_Re."=");
    package Index_Vectors is new Ada.Containers.Vectors (Positive, Positive);
 
    type Byte_Screen is array (Character, Character) of Boolean with Pack;
@@ -99,11 +98,8 @@ private
       --  A path ending in an unrecorded pair is beyond every screened rule,
       --  so a whole ignore file is usually dismissed on one lookup.
    end record;
-   --  One rule per index in both vectors. They are kept apart because a
-   --  compiled program is thousands of times the size of the bytes that
-   --  decide whether it is worth running: walking the screens alone keeps
-   --  the traversal's inner loop inside a few kilobytes, while walking
-   --  whole rules would stream the automata past the processor once per
-   --  entry of the tree.
+   --  Both vectors use the same rule indices. Scanning the fixed-size
+   --  screens needs no access to the variable-size programs until a
+   --  rule survives its literal tests.
 
 end Gitignore;

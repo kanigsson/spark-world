@@ -16,5 +16,6 @@ is
       State_Limit,
       Expansion_Limit);
 
-   type Byte_Set is array (Character) of Boolean;
+   type Byte_Set is array (Character) of Boolean with Pack;
+   Empty_Bytes : constant Byte_Set := [others => False];
 end Spark_Re_Common;

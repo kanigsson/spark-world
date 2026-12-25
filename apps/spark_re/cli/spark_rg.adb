@@ -45,8 +45,6 @@ procedure Spark_Rg is
    Path_Args          : array (1 .. Argument_Count) of Natural :=
      [others => 0];
    Path_Count         : Natural := 0;
-   Code               : Regex.Program;
-   Status             : Regex.Compile_Status;
    Any_Selected       : Boolean := False;
    Finished           : Boolean := False;
    Index              : Positive := 1;
@@ -138,7 +136,7 @@ procedure Spark_Rg is
          return False;
    end Looks_Binary;
 
-   procedure Process_Input is
+   procedure Process_Input (Code : Regex.Program) is
       --  What scanning one input produced, buffered rather than written, so
       --  that the work can happen away from the output stream and the result
       --  still reach it in traversal order.
@@ -440,7 +438,7 @@ procedure Spark_Rg is
       --------------------
 
       procedure Run_Sequential is
-         Work : Regex.Matcher (Regex.State_Count (Code));
+         Work : Regex.Matcher (Regex.Workspace_Size (Code));
 
          procedure Visit (Path : String; Stop : out Boolean) is
             Result : Outcome;
@@ -483,7 +481,7 @@ procedure Spark_Rg is
          task Producer;
 
          task body Worker is
-            Work   : Regex.Matcher (Regex.State_Count (Code));
+            Work   : Regex.Matcher (Regex.Workspace_Size (Code));
             Index  : Slot_Index;
             Path   : Unbounded_String;
             Done   : Boolean;
@@ -744,13 +742,19 @@ begin
         To_Unbounded_String (Front.Escape_Literal (To_String (Pattern.Text)));
    end if;
 
-   Regex.Compile (To_String (Pattern.Text), Code, Status);
-   if Status /= Regex.Success then
-      Grep_Diag.Error ("pattern: " & Status'Image);
-      return;
-   end if;
-
-   Process_Input;
+   declare
+      Expr   : constant String := To_String (Pattern.Text);
+      Budget : constant Regex.Program_Size := Regex.Capacity_For (Expr);
+      Code   : Regex.Program (Budget.States, Budget.Classes);
+      Status : Regex.Compile_Status;
+   begin
+      Regex.Compile (Expr, Code, Status);
+      if Status /= Regex.Success then
+         Grep_Diag.Error ("pattern: " & Status'Image);
+         return;
+      end if;
+      Process_Input (Code);
+   end;
    Set_Exit_Status (Front.Exit_Code (Grep_Diag.Had_Error, Any_Selected));
 exception
    when E : others =>

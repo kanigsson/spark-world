@@ -115,7 +115,7 @@ checks as errors, so the run exits 1. *Repaired after the baseline — see below
 **`spark_re` — 1 check.** A loop invariant not preserved by an arbitrary
 iteration, at `spark_re_trees-matching.adb:6257`: `not Accepting (Self,
 Model_States (Self, Text, Whole, Earlier))`. Same error treatment, so this run
-also exits 1.
+also exits 1. *Repaired after the baseline — see below.*
 
 **`inflate` — 2 checks.** An assertion at `inflate-fixed.adb:932`
 (`Encoding_Matches (After, Consumed, Data)`), where the provers reached their
@@ -139,6 +139,17 @@ proves 610 of 610 checks in 29s, and `make flow`, `make test` and
 `make test-contracts` still pass. The same sources also prove 610 of 610 under
 FSF GNATprove 16.1.0 in 49s, so the result does not depend on the development
 toolchain. The baseline table above is left as recorded.
+
+**`spark_re` is now fully proved for the default instance.** The matcher
+carries the absence of an earlier hit through `Run_With` as the named
+predicate `No_Earlier_Match`. In particular it establishes this fact
+for the new offset immediately after `Lemma_Skip_One`. On 2026-12-25
+`make prove` with pinned GNATprove FSF 16.1.0 discharged all 9,329
+checks including 860 flow checks. The separate public client proved
+26 checks and the shared front-end decisions proved 81. The CLI
+adapters and filesystem operations remain outside this proof. See
+[the proof scope](../apps/spark_re/docs/PROOF.md). The original table
+remains as recorded.
 
 ### Proof scope worth knowing
 

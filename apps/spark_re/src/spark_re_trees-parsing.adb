@@ -6,7 +6,13 @@ is
       Expr, Term, Atom : Node_Id := 0;
       Quantified       : Boolean := False;
    end record;
-   type Frame_Array is array (Live_Node) of Frame;
+   --  Flush_Atom leaves only the completed expression and term to
+   --  save across a parenthesized group. Keep the active frame local.
+   type Saved_Frame is record
+      Expr, Term : Node_Id := 0;
+   end record
+   with Pack, Alignment => 4;
+   type Frame_Array is array (Live_Node range <>) of Saved_Frame;
 
    --  Lexical grammar over half-open pattern spans. These definitions read
    --  pattern bytes directly; they never call the parser or its scanners.
@@ -28,9 +34,9 @@ is
        else
          Natural'Min
            (Max_Repetition + 1,
-            10
-            * Decimal_Value (Pattern, First, Last - 1)
-            + Character'Pos (Byte_At (Pattern, Last - 1))
+            (10
+             * Decimal_Value (Pattern, First, Last - 1)
+             + Character'Pos (Byte_At (Pattern, Last - 1)))
             - Character'Pos ('0')))
    with
      Ghost              => Static,
@@ -432,14 +438,17 @@ is
           (Static =>
              (Status = Success) = Class_Valid (Pattern, Pos'Old)
              and then (if Status = Success
-                       then Class_Syntax (Pattern, Pos'Old, Pos, Bytes)));
+                       then
+                         Pos - Pos'Old >= 3
+                         and then Class_Syntax
+                                    (Pattern, Pos'Old, Pos, Bytes)));
       Start   : constant Natural := Pos
       with Ghost => Static;
       Negated : Boolean := False;
       Initial : Boolean := True;
       Lo, Hi  : Character;
    begin
-      Bytes := [others => False];
+      Bytes := Empty_Bytes;
       Status := Success;
       Pos := Pos + 1;
       if Pos < Pattern'Length and then Byte_At (Pattern, Pos) = '^' then
@@ -450,6 +459,7 @@ is
         and then (Initial or else Byte_At (Pattern, Pos) /= ']')
       loop
          pragma Loop_Invariant (Pos in Pos'Loop_Entry .. Pattern'Length);
+         pragma Loop_Invariant (Static => Initial or else Pos - Start >= 2);
          pragma
            Loop_Invariant (Static => Negated = Class_Negated (Pattern, Start));
          pragma
@@ -475,9 +485,7 @@ is
                                        (Pattern, Pos, Initial, B)))));
          pragma Loop_Variant (Decreases => Pattern'Length - Pos);
          declare
-            Before    : constant Natural := Pos
-            with Ghost => Static;
-            Old_Bytes : constant Byte_Set := Bytes
+            Before : constant Natural := Pos
             with Ghost => Static;
          begin
             Scan_Class_Piece (Pattern, Pos, Lo, Hi, Status);
@@ -485,15 +493,7 @@ is
                return;
             end if;
             Initial := False;
-            for B in Lo .. Hi loop
-               pragma
-                 Loop_Invariant
-                   (Static =>
-                      (for all C in Character =>
-                         Bytes (C)
-                         = (Old_Bytes (C) or (C < B and C in Lo .. Hi))));
-               Bytes (B) := True;
-            end loop;
+            Bytes (Lo .. Hi) := [others => True];
             pragma Assert (Static => Class_Piece_End (Pattern, Before) = Pos);
          end;
       end loop;
@@ -502,17 +502,7 @@ is
       else
          Pos := Pos + 1;
          if Negated then
-            for B in Character loop
-               pragma
-                 Loop_Invariant
-                   (Static =>
-                      (for all C in Character =>
-                         Bytes (C)
-                         = (Class_Tail_Has
-                              (Pattern, Class_Body (Pattern, Start), True, C)
-                            /= (C < B))));
-               Bytes (B) := not Bytes (B);
-            end loop;
+            Bytes := not Bytes;
          end if;
       end if;
    end Scan_Class;
@@ -561,23 +551,34 @@ is
       Unlimited : Boolean;
    end record;
 
+   --  The optional lazy suffix belongs to the quantifier token. Only its
+   --  endpoint changes, since matching asks whether any span succeeds.
+   function Quantifier_End (Pattern : String; Pos : Natural) return Natural
+   is (if Pos < Pattern'Length and then Byte_At (Pattern, Pos) = '?'
+       then Pos + 1
+       else Pos)
+   with
+     Ghost => Static,
+     Pre   => Pos <= Pattern'Length,
+     Post  => Quantifier_End'Result in Pos .. Pattern'Length;
+
    function Quantifier_Model
      (Pattern : String; First : Natural) return Quantifier_Value
    is (case Byte_At (Pattern, First) is
-         when '*'    => (First + 1, 0, 0, True),
-         when '+'    => (First + 1, 1, 0, True),
-         when '?'    => (First + 1, 0, 1, False),
+         when '*'    => (Quantifier_End (Pattern, First + 1), 0, 0, True),
+         when '+'    => (Quantifier_End (Pattern, First + 1), 1, 0, True),
+         when '?'    => (Quantifier_End (Pattern, First + 1), 0, 1, False),
          when others =>
            (declare
               Sep : constant Natural := Numeral_End (Pattern, First + 1);
               Low : constant Natural := Numeral_Value (Pattern, First + 1);
             begin
               (if Byte_At (Pattern, Sep) = '}'
-               then (Sep + 1, Low, Low, False)
+               then (Quantifier_End (Pattern, Sep + 1), Low, Low, False)
                elsif Byte_At (Pattern, Sep + 1) = '}'
-               then (Sep + 2, Low, Low, True)
+               then (Quantifier_End (Pattern, Sep + 2), Low, Low, True)
                else
-                 (Numeral_End (Pattern, Sep + 1) + 1,
+                 (Quantifier_End (Pattern, Numeral_End (Pattern, Sep + 1) + 1),
                   Low,
                   Decimal_Value
                     (Pattern, Sep + 1, Numeral_End (Pattern, Sep + 1)),
@@ -607,6 +608,7 @@ is
        and then N.Left = 0
        and then N.Right = 0
        and then N.Kind = Repeat_Node
+       and then N.Slot = 0
        and then (if Status = Success then N.Unlimited or N.Low <= N.High)
    is
       pragma
@@ -624,7 +626,7 @@ is
       with Ghost => Static;
       C     : constant Character := Byte_At (Pattern, Pos);
    begin
-      N := (Kind => Repeat_Node, others => <>);
+      N := (Blank with delta Kind => Repeat_Node);
       Status := Success;
       Pos := Pos + 1;
       case C is
@@ -666,11 +668,14 @@ is
             then
                Status := Syntax_Error;
                pragma Assert (Static => not Quantifier_Valid (Pattern, First));
-            else
-               Pos := Pos + 1;
-               pragma Assert (Static => Quantifier_Valid (Pattern, First));
+               return;
             end if;
+            Pos := Pos + 1;
+            pragma Assert (Static => Quantifier_Valid (Pattern, First));
       end case;
+      if Pos < Pattern'Length and then Byte_At (Pattern, Pos) = '?' then
+         Pos := Pos + 1;
+      end if;
    end Scan_Quantifier;
 
    function Escapable (C : Character) return Boolean
@@ -706,36 +711,40 @@ is
    with Ghost => Static, Pre => First <= Pattern'Length;
 
    function Leaf_Syntax
-     (Pattern : String; First, Last : Natural; N : Node) return Boolean
+     (Pattern : String; First, Last : Natural; N : Node; Set : Byte_Set)
+      return Boolean
    is (Leaf_Valid (Pattern, First)
        and then (case Byte_At (Pattern, First) is
                    when '['    =>
                      N.Kind = Bytes_Node
-                     and then Class_Syntax (Pattern, First, Last, N.Bytes),
+                     and then Class_Syntax (Pattern, First, Last, Set),
                    when '^'    => Last = First + 1 and N.Kind = Start_Node,
                    when '$'    => Last = First + 1 and N.Kind = End_Node,
                    when '.'    =>
                      Last = First + 1
                      and N.Kind = Bytes_Node
-                     and N.Bytes = Byte_Set'(others => True),
+                     and Set = Byte_Set'(others => True),
                    when '\'    =>
                      Last = First + 2
                      and then N.Kind = Bytes_Node
                      and then (for all B in Character =>
-                                 N.Bytes (B)
-                                 = (B = Byte_At (Pattern, First + 1))),
+                                 Set (B) = (B = Byte_At (Pattern, First + 1))),
                    when others =>
                      Last = First + 1
                      and then N.Kind = Bytes_Node
                      and then (for all B in Character =>
-                                 N.Bytes (B)
-                                 = (B = Byte_At (Pattern, First)))))
+                                 Set (B) = (B = Byte_At (Pattern, First)))))
    with Ghost => Static, Pre => First <= Pattern'Length;
+
+   function Leaf_Set (N : Node; Bytes : Byte_Set) return Byte_Set
+   is (if N.Is_Class then Bytes else Single (N.Literal))
+   with Ghost => Static;
 
    procedure Scan_Leaf
      (Pattern : String;
       Pos     : in out Natural;
       N       : out Node;
+      Bytes   : out Byte_Set;
       Status  : out Compile_Status)
    with
      Pre  =>
@@ -754,13 +763,41 @@ is
           (Static =>
              (Status = Success) = Leaf_Valid (Pattern, Pos'Old)
              and then (if Status = Success
-                       then Leaf_Syntax (Pattern, Pos'Old, Pos, N)));
-      C : constant Character := Byte_At (Pattern, Pos);
+                       then
+                         N.Slot = 0
+                         and then (if N.Is_Class
+                                   then
+                                     (if Byte_At (Pattern, Pos'Old) = '['
+                                      then Pos - Pos'Old >= 3
+                                      else Bytes = Byte_Set'[others => True]))
+                         and then Leaf_Syntax
+                                    (Pattern,
+                                     Pos'Old,
+                                     Pos,
+                                     N,
+                                     Leaf_Set (N, Bytes))));
+      C     : constant Character := Byte_At (Pattern, Pos);
+      Start : constant Natural := Pos;
    begin
-      N := (Kind => Bytes_Node, others => <>);
+      Bytes := Empty_Bytes;
+      N := (Blank with delta Kind => Bytes_Node);
       Status := Success;
       if C = '[' then
-         Scan_Class (Pattern, Pos, N.Bytes, Status);
+         N.Is_Class := True;
+         Scan_Class (Pattern, Pos, Bytes, Status);
+         --  Try the final class byte as a singleton. Keep the first
+         --  and last raw bytes as hints for an interval. Neither hint
+         --  is trusted, especially with negation, escapes and ranges.
+         if Status = Success and then Pos >= 2 then
+            N.Literal := Byte_At (Pattern, Pos - 2);
+            if Start + 1 < Pattern'Length then
+               N.Low := Character'Pos (Byte_At (Pattern, Start + 1));
+            end if;
+            if Bytes = Single (N.Literal) then
+               N.Is_Class := False;
+            end if;
+            pragma Assert (Static => Leaf_Set (N, Bytes) = Bytes);
+         end if;
       else
          Pos := Pos + 1;
          case C is
@@ -771,7 +808,9 @@ is
                N.Kind := End_Node;
 
             when '.'    =>
-               N.Bytes := [others => True];
+               N.Is_Class := True;
+               N.Literal := Character'Last;
+               Bytes := [others => True];
 
             when '\'    =>
                if Pos >= Pattern'Length
@@ -779,12 +818,12 @@ is
                then
                   Status := Syntax_Error;
                else
-                  N.Bytes (Byte_At (Pattern, Pos)) := True;
+                  N.Literal := Byte_At (Pattern, Pos);
                   Pos := Pos + 1;
                end if;
 
             when others =>
-               N.Bytes (C) := True;
+               N.Literal := C;
          end case;
       end if;
    end Scan_Leaf;
@@ -810,7 +849,12 @@ is
       Level       : Grammar_Level) return Boolean
    is (case Level is
          when Atom_Grammar   =>
-           Leaf_Syntax (Pattern, First, Last, Nodes (Id))
+           Leaf_Syntax
+             (Pattern,
+              First,
+              Last,
+              Get (Nodes, Id),
+              Alphabet (Nodes, Get (Nodes, Id)))
            or else (Last - First >= 2
                     and then Byte_At (Pattern, First) = '('
                     and then Byte_At (Pattern, Last - 1) = ')'
@@ -823,13 +867,13 @@ is
                                 Expr_Grammar)),
          when Factor_Grammar =>
            Grammar (Pattern, Nodes, Id, First, Last, Atom_Grammar)
-           or else (Nodes (Id).Kind = Repeat_Node
+           or else (Get (Nodes, Id).Kind = Repeat_Node
                     and then Last - First >= 2
                     and then (for some Middle in First + 1 .. Last - 1 =>
                                 Grammar
                                   (Pattern,
                                    Nodes,
-                                   Nodes (Id).Left,
+                                   Get (Nodes, Id).Left,
                                    First,
                                    Middle,
                                    Atom_Grammar)
@@ -837,44 +881,44 @@ is
                                            (Pattern,
                                             Middle,
                                             Last,
-                                            Nodes (Id)))),
+                                            Get (Nodes, Id)))),
          when Term_Grammar   =>
-           (First = Last and Nodes (Id).Kind = Empty_Node)
+           (First = Last and Get (Nodes, Id).Kind = Empty_Node)
            or else Grammar (Pattern, Nodes, Id, First, Last, Factor_Grammar)
-           or else (Nodes (Id).Kind = Concat_Node
+           or else (Get (Nodes, Id).Kind = Concat_Node
                     and then First < Last
                     and then (for some Middle in First .. Last - 1 =>
                                 Grammar
                                   (Pattern,
                                    Nodes,
-                                   Nodes (Id).Left,
+                                   Get (Nodes, Id).Left,
                                    First,
                                    Middle,
                                    Term_Grammar)
                                 and then Grammar
                                            (Pattern,
                                             Nodes,
-                                            Nodes (Id).Right,
+                                            Get (Nodes, Id).Right,
                                             Middle,
                                             Last,
                                             Factor_Grammar))),
          when Expr_Grammar   =>
            Grammar (Pattern, Nodes, Id, First, Last, Term_Grammar)
-           or else (Nodes (Id).Kind = Alt_Node
+           or else (Get (Nodes, Id).Kind = Alt_Node
                     and then First < Last
                     and then (for some Bar in First .. Last - 1 =>
                                 Byte_At (Pattern, Bar) = '|'
                                 and then Grammar
                                            (Pattern,
                                             Nodes,
-                                            Nodes (Id).Left,
+                                            Get (Nodes, Id).Left,
                                             First,
                                             Bar,
                                             Expr_Grammar)
                                 and then Grammar
                                            (Pattern,
                                             Nodes,
-                                            Nodes (Id).Right,
+                                            Get (Nodes, Id).Right,
                                             Bar + 1,
                                             Last,
                                             Term_Grammar))));
@@ -942,6 +986,72 @@ is
    function Pattern_Valid (Pattern : String) return Boolean
    is (Syntax_Continuation (Pattern, 0, 0, No_Atom));
 
+   --  A tree with L leaves and Q unary nodes has L - 1 binary nodes.
+   --  Count 2*L + Q, including a leaf for each empty alternative. A
+   --  quantified atom contributes one unary node even with a lazy suffix.
+   --  Grouping affects the peak number of open groups independently.
+   type Demand is record
+      Weight, Peak : Natural;
+   end record;
+
+   function Charge (Rest : Demand; Extra, Depth : Natural) return Demand
+   is ((Rest.Weight + Extra, Natural'Max (Depth, Rest.Peak)))
+   with
+     Ghost => Static,
+     Pre   => Rest.Weight <= 2 * Max_Pattern_Length and then Extra <= 2;
+
+   function Remaining
+     (Pattern : String; Pos, Depth : Natural; Kind : Pending_Kind)
+      return Demand
+   is (if Pos = Pattern'Length
+       then ((if Kind = No_Atom then 2 else 0), Depth)
+       else
+         (case Byte_At (Pattern, Pos) is
+            when '('                   =>
+              Remaining (Pattern, Pos + 1, Depth + 1, No_Atom),
+            when ')'                   =>
+              Charge
+                (Remaining (Pattern, Pos + 1, Depth - 1, Plain_Atom),
+                 (if Kind = No_Atom then 2 else 0),
+                 Depth),
+            when '|'                   =>
+              Charge
+                (Remaining (Pattern, Pos + 1, Depth, No_Atom),
+                 (if Kind = No_Atom then 2 else 0),
+                 Depth),
+            when '*' | '+' | '?' | '{' =>
+              Charge
+                (Remaining
+                   (Pattern,
+                    Quantifier_Model (Pattern, Pos).Last,
+                    Depth,
+                    Repeated_Atom),
+                 1,
+                 Depth),
+            when others                =>
+              Charge
+                (Remaining
+                   (Pattern, Leaf_End (Pattern, Pos), Depth, Plain_Atom),
+                 2,
+                 Depth)))
+   with
+     Ghost              => Static,
+     Pre                =>
+       Pattern'Length <= Max_Pattern_Length
+       and then Depth <= Pos
+       and then Pos <= Pattern'Length
+       and then Syntax_Continuation (Pattern, Pos, Depth, Kind),
+     Post               =>
+       Remaining'Result.Peak in Depth .. Pattern'Length
+       and then Remaining'Result.Weight <= 2 * ((Pattern'Length - Pos) + 1),
+     Subprogram_Variant => (Decreases => Pattern'Length - Pos);
+
+   function Parser_Requirement (Pattern : String) return Positive
+   is (declare
+         Need : constant Demand := Remaining (Pattern, 0, 0, No_Atom);
+       begin
+         Integer'Max (Need.Weight - 1, Need.Peak + 1));
+
    --  A deterministic lexical walk records only top-level separators. Tokens
    --  inside classes and escapes are indivisible; nested groups do not change
    --  the outer separator positions. This is a byte model, not a tree parser.
@@ -968,6 +1078,15 @@ is
      Ghost => Static,
      Pre   => Pos < Pattern'Length,
      Post  => Token_End'Result in Pos + 1 .. Pattern'Length;
+
+   function Outer_Equal (L, R : Walk_State) return Boolean
+   is (L.Has_Bar = R.Has_Bar
+       and then L.Bar = R.Bar
+       and then L.Has_Atom = R.Has_Atom
+       and then L.Atom = R.Atom
+       and then L.Has_Quant = R.Has_Quant
+       and then L.Quant = R.Quant)
+   with Ghost => Static;
 
    function Walk_Step (Pattern : String; S : Walk_State) return Walk_State
    is ((Cursor    => Token_End (Pattern, S.Cursor),
@@ -1018,6 +1137,7 @@ is
      Pre   => Walk_Valid (S) and then S.Cursor < Pattern'Length,
      Post  =>
        Walk_Valid (Walk_Step'Result)
+       and then (if S.Depth > 0 then Outer_Equal (Walk_Step'Result, S))
        and then Walk_Step'Result.Cursor = Token_End (Pattern, S.Cursor);
 
    function Walk
@@ -1056,15 +1176,6 @@ is
          Lemma_Walk_Join (Pattern, Middle, Last, Walk_Step (Pattern, S));
       end if;
    end Lemma_Walk_Join;
-
-   function Outer_Equal (L, R : Walk_State) return Boolean
-   is (L.Has_Bar = R.Has_Bar
-       and then L.Bar = R.Bar
-       and then L.Has_Atom = R.Has_Atom
-       and then L.Atom = R.Atom
-       and then L.Has_Quant = R.Has_Quant
-       and then L.Quant = R.Quant)
-   with Ghost => Static;
 
    function Bar_Equal (L, R : Walk_State) return Boolean
    is (L.Has_Bar = R.Has_Bar and then L.Bar = R.Bar)
@@ -1112,7 +1223,13 @@ is
    begin
       case Level is
          when Atom_Grammar   =>
-            if Leaf_Syntax (Pattern, First, Last, Nodes (Id)) then
+            if Leaf_Syntax
+                 (Pattern,
+                  First,
+                  Last,
+                  Get (Nodes, Id),
+                  Alphabet (Nodes, Get (Nodes, Id)))
+            then
                pragma Assert (Token_End (Pattern, First) = Last);
                pragma
                  Assert (Walk (Pattern, Last, S) = Walk_Step (Pattern, S));
@@ -1141,16 +1258,17 @@ is
                   if Grammar
                        (Pattern,
                         Nodes,
-                        Nodes (Id).Left,
+                        Get (Nodes, Id).Left,
                         First,
                         Cut,
                         Atom_Grammar)
-                    and then Quantifier_Syntax (Pattern, Cut, Last, Nodes (Id))
+                    and then Quantifier_Syntax
+                               (Pattern, Cut, Last, Get (Nodes, Id))
                   then
                      Lemma_Grammar_Walk
                        (Pattern,
                         Nodes,
-                        Nodes (Id).Left,
+                        Get (Nodes, Id).Left,
                         First,
                         Cut,
                         Atom_Grammar,
@@ -1168,6 +1286,10 @@ is
                             then
                               Walk (Pattern, Last, S).Has_Atom
                               and then Walk (Pattern, Last, S).Atom = First);
+                     pragma
+                       Assert
+                         (if S.Depth > 0
+                            then Outer_Equal (Walk (Pattern, Last, S), S));
                      return;
                   end if;
                   pragma
@@ -1176,17 +1298,17 @@ is
                          not (Grammar
                                 (Pattern,
                                  Nodes,
-                                 Nodes (Id).Left,
+                                 Get (Nodes, Id).Left,
                                  First,
                                  K,
                                  Atom_Grammar)
                               and then Quantifier_Syntax
-                                         (Pattern, K, Last, Nodes (Id))));
+                                         (Pattern, K, Last, Get (Nodes, Id))));
                end loop;
             end if;
 
          when Term_Grammar   =>
-            if First = Last and then Nodes (Id).Kind = Empty_Node then
+            if First = Last and then Get (Nodes, Id).Kind = Empty_Node then
                null;
             elsif Grammar (Pattern, Nodes, Id, First, Last, Factor_Grammar)
             then
@@ -1197,14 +1319,14 @@ is
                   if Grammar
                        (Pattern,
                         Nodes,
-                        Nodes (Id).Left,
+                        Get (Nodes, Id).Left,
                         First,
                         Cut,
                         Term_Grammar)
                     and then Grammar
                                (Pattern,
                                 Nodes,
-                                Nodes (Id).Right,
+                                Get (Nodes, Id).Right,
                                 Cut,
                                 Last,
                                 Factor_Grammar)
@@ -1212,7 +1334,7 @@ is
                      Lemma_Grammar_Walk
                        (Pattern,
                         Nodes,
-                        Nodes (Id).Left,
+                        Get (Nodes, Id).Left,
                         First,
                         Cut,
                         Term_Grammar,
@@ -1221,7 +1343,7 @@ is
                      Lemma_Grammar_Walk
                        (Pattern,
                         Nodes,
-                        Nodes (Id).Right,
+                        Get (Nodes, Id).Right,
                         Cut,
                         Last,
                         Factor_Grammar,
@@ -1229,6 +1351,10 @@ is
                      Lemma_Walk_Join (Pattern, Cut, Last, S);
                      pragma Assert (Walk (Pattern, Last, S).Cursor = Last);
                      pragma Assert (Walk (Pattern, Last, S).Depth = S.Depth);
+                     pragma
+                       Assert
+                         (if S.Depth > 0
+                            then Outer_Equal (Walk (Pattern, Last, S), S));
                      return;
                   end if;
                   pragma
@@ -1237,14 +1363,14 @@ is
                          not (Grammar
                                 (Pattern,
                                  Nodes,
-                                 Nodes (Id).Left,
+                                 Get (Nodes, Id).Left,
                                  First,
                                  K,
                                  Term_Grammar)
                               and then Grammar
                                          (Pattern,
                                           Nodes,
-                                          Nodes (Id).Right,
+                                          Get (Nodes, Id).Right,
                                           K,
                                           Last,
                                           Factor_Grammar)));
@@ -1261,14 +1387,14 @@ is
                     and then Grammar
                                (Pattern,
                                 Nodes,
-                                Nodes (Id).Left,
+                                Get (Nodes, Id).Left,
                                 First,
                                 Cut,
                                 Expr_Grammar)
                     and then Grammar
                                (Pattern,
                                 Nodes,
-                                Nodes (Id).Right,
+                                Get (Nodes, Id).Right,
                                 Cut + 1,
                                 Last,
                                 Term_Grammar)
@@ -1276,7 +1402,7 @@ is
                      Lemma_Grammar_Walk
                        (Pattern,
                         Nodes,
-                        Nodes (Id).Left,
+                        Get (Nodes, Id).Left,
                         First,
                         Cut,
                         Expr_Grammar,
@@ -1285,7 +1411,7 @@ is
                      Lemma_Grammar_Walk
                        (Pattern,
                         Nodes,
-                        Nodes (Id).Right,
+                        Get (Nodes, Id).Right,
                         Cut + 1,
                         Last,
                         Term_Grammar,
@@ -1293,6 +1419,10 @@ is
                      Lemma_Walk_Join (Pattern, Cut, Last, S);
                      pragma Assert (Walk (Pattern, Last, S).Cursor = Last);
                      pragma Assert (Walk (Pattern, Last, S).Depth = S.Depth);
+                     pragma
+                       Assert
+                         (if S.Depth > 0
+                            then Outer_Equal (Walk (Pattern, Last, S), S));
                      return;
                   end if;
                   pragma
@@ -1302,14 +1432,14 @@ is
                               and then Grammar
                                          (Pattern,
                                           Nodes,
-                                          Nodes (Id).Left,
+                                          Get (Nodes, Id).Left,
                                           First,
                                           K,
                                           Expr_Grammar)
                               and then Grammar
                                          (Pattern,
                                           Nodes,
-                                          Nodes (Id).Right,
+                                          Get (Nodes, Id).Right,
                                           K + 1,
                                           Last,
                                           Term_Grammar)));
@@ -1609,7 +1739,7 @@ is
      Ghost              => Static,
      Pre                =>
        Tree_Valid (Nodes)
-       and then Nodes (Id).Kind = Repeat_Node
+       and then Get (Nodes, Id).Kind = Repeat_Node
        and then Start <= Stop
        and then Stop <= Pattern'Length
        and then First <= Last
@@ -1618,7 +1748,12 @@ is
        and then High <= Max_Repetition
        and then (Unlimited or else Low <= High)
        and then Grammar
-                  (Pattern, Nodes, Nodes (Id).Left, Start, Stop, Atom_Grammar),
+                  (Pattern,
+                   Nodes,
+                   Get (Nodes, Id).Left,
+                   Start,
+                   Stop,
+                   Atom_Grammar),
      Post               =>
        Repeated_Matches (Nodes, Id, Text, First, Last, Low, High, Unlimited)
        = Repeat_Denotes
@@ -1637,7 +1772,7 @@ is
             Lemma_Denotation
               (Pattern,
                Nodes,
-               Nodes (Id).Left,
+               Get (Nodes, Id).Left,
                Start,
                Stop,
                Atom_Grammar,
@@ -1659,7 +1794,7 @@ is
             pragma
               Loop_Invariant
                 (for all K in First .. Middle =>
-                   Matches (Nodes, Nodes (Id).Left, Text, First, K)
+                   Matches (Nodes, Get (Nodes, Id).Left, Text, First, K)
                    = Denotes
                        (Pattern, Start, Stop, Atom_Grammar, Text, First, K)
                    and then Repeated_Matches
@@ -1689,7 +1824,7 @@ is
             Lemma_Denotation
               (Pattern,
                Nodes,
-               Nodes (Id).Left,
+               Get (Nodes, Id).Left,
                Start,
                Stop,
                Atom_Grammar,
@@ -1711,7 +1846,7 @@ is
             pragma
               Loop_Invariant
                 (for all K in First + 1 .. Middle =>
-                   Matches (Nodes, Nodes (Id).Left, Text, First, K)
+                   Matches (Nodes, Get (Nodes, Id).Left, Text, First, K)
                    = Denotes
                        (Pattern, Start, Stop, Atom_Grammar, Text, First, K)
                    and then Repeated_Matches
@@ -1732,7 +1867,7 @@ is
             Lemma_Denotation
               (Pattern,
                Nodes,
-               Nodes (Id).Left,
+               Get (Nodes, Id).Left,
                Start,
                Stop,
                Atom_Grammar,
@@ -1754,7 +1889,7 @@ is
             pragma
               Loop_Invariant
                 (for all K in First .. Middle =>
-                   Matches (Nodes, Nodes (Id).Left, Text, First, K)
+                   Matches (Nodes, Get (Nodes, Id).Left, Text, First, K)
                    = Denotes
                        (Pattern, Start, Stop, Atom_Grammar, Text, First, K)
                    and then Repeated_Matches
@@ -1788,7 +1923,13 @@ is
       Lemma_Grammar_Walk (Pattern, Nodes, Id, Start, Stop, Level, S);
       case Level is
          when Atom_Grammar   =>
-            if not Leaf_Syntax (Pattern, Start, Stop, Nodes (Id)) then
+            if not Leaf_Syntax
+                     (Pattern,
+                      Start,
+                      Stop,
+                      Get (Nodes, Id),
+                      Alphabet (Nodes, Get (Nodes, Id)))
+            then
                Lemma_Denotation
                  (Pattern,
                   Nodes,
@@ -1824,16 +1965,17 @@ is
                   if Grammar
                        (Pattern,
                         Nodes,
-                        Nodes (Id).Left,
+                        Get (Nodes, Id).Left,
                         Start,
                         Cut,
                         Atom_Grammar)
-                    and then Quantifier_Syntax (Pattern, Cut, Stop, Nodes (Id))
+                    and then Quantifier_Syntax
+                               (Pattern, Cut, Stop, Get (Nodes, Id))
                   then
                      Lemma_Grammar_Walk
                        (Pattern,
                         Nodes,
-                        Nodes (Id).Left,
+                        Get (Nodes, Id).Left,
                         Start,
                         Cut,
                         Atom_Grammar,
@@ -1853,9 +1995,9 @@ is
                         Text,
                         First,
                         Last,
-                        Nodes (Id).Low,
-                        Nodes (Id).High,
-                        Nodes (Id).Unlimited);
+                        Get (Nodes, Id).Low,
+                        Get (Nodes, Id).High,
+                        Get (Nodes, Id).Unlimited);
                      pragma
                        Assert
                          (Matches (Nodes, Id, Text, First, Last)
@@ -1875,12 +2017,12 @@ is
                          not (Grammar
                                 (Pattern,
                                  Nodes,
-                                 Nodes (Id).Left,
+                                 Get (Nodes, Id).Left,
                                  Start,
                                  K,
                                  Atom_Grammar)
                               and then Quantifier_Syntax
-                                         (Pattern, K, Stop, Nodes (Id))));
+                                         (Pattern, K, Stop, Get (Nodes, Id))));
                end loop;
             end if;
             pragma
@@ -1889,7 +2031,7 @@ is
                    = Denotes (Pattern, Start, Stop, Level, Text, First, Last));
 
          when Term_Grammar   =>
-            if Start = Stop and then Nodes (Id).Kind = Empty_Node then
+            if Start = Stop and then Get (Nodes, Id).Kind = Empty_Node then
                null;
             elsif Grammar (Pattern, Nodes, Id, Start, Stop, Factor_Grammar)
             then
@@ -1910,14 +2052,14 @@ is
                   if Grammar
                        (Pattern,
                         Nodes,
-                        Nodes (Id).Left,
+                        Get (Nodes, Id).Left,
                         Start,
                         Cut,
                         Term_Grammar)
                     and then Grammar
                                (Pattern,
                                 Nodes,
-                                Nodes (Id).Right,
+                                Get (Nodes, Id).Right,
                                 Cut,
                                 Stop,
                                 Factor_Grammar)
@@ -1925,7 +2067,7 @@ is
                      Lemma_Grammar_Walk
                        (Pattern,
                         Nodes,
-                        Nodes (Id).Left,
+                        Get (Nodes, Id).Left,
                         Start,
                         Cut,
                         Term_Grammar,
@@ -1934,7 +2076,7 @@ is
                      Lemma_Grammar_Walk
                        (Pattern,
                         Nodes,
-                        Nodes (Id).Right,
+                        Get (Nodes, Id).Right,
                         Cut,
                         Stop,
                         Factor_Grammar,
@@ -1949,7 +2091,7 @@ is
                         Lemma_Denotation
                           (Pattern,
                            Nodes,
-                           Nodes (Id).Left,
+                           Get (Nodes, Id).Left,
                            Start,
                            Cut,
                            Term_Grammar,
@@ -1959,7 +2101,7 @@ is
                         Lemma_Denotation
                           (Pattern,
                            Nodes,
-                           Nodes (Id).Right,
+                           Get (Nodes, Id).Right,
                            Cut,
                            Stop,
                            Factor_Grammar,
@@ -1969,7 +2111,8 @@ is
                         pragma
                           Loop_Invariant
                             (for all K in First .. Middle =>
-                               Matches (Nodes, Nodes (Id).Left, Text, First, K)
+                               Matches
+                                 (Nodes, Get (Nodes, Id).Left, Text, First, K)
                                = Denotes
                                    (Pattern,
                                     Start,
@@ -1980,7 +2123,7 @@ is
                                     K)
                                and then Matches
                                           (Nodes,
-                                           Nodes (Id).Right,
+                                           Get (Nodes, Id).Right,
                                            Text,
                                            K,
                                            Last)
@@ -2012,14 +2155,14 @@ is
                          not (Grammar
                                 (Pattern,
                                  Nodes,
-                                 Nodes (Id).Left,
+                                 Get (Nodes, Id).Left,
                                  Start,
                                  K,
                                  Term_Grammar)
                               and then Grammar
                                          (Pattern,
                                           Nodes,
-                                          Nodes (Id).Right,
+                                          Get (Nodes, Id).Right,
                                           K,
                                           Stop,
                                           Factor_Grammar)));
@@ -2050,14 +2193,14 @@ is
                     and then Grammar
                                (Pattern,
                                 Nodes,
-                                Nodes (Id).Left,
+                                Get (Nodes, Id).Left,
                                 Start,
                                 Cut,
                                 Expr_Grammar)
                     and then Grammar
                                (Pattern,
                                 Nodes,
-                                Nodes (Id).Right,
+                                Get (Nodes, Id).Right,
                                 Cut + 1,
                                 Stop,
                                 Term_Grammar)
@@ -2065,7 +2208,7 @@ is
                      Lemma_Grammar_Walk
                        (Pattern,
                         Nodes,
-                        Nodes (Id).Left,
+                        Get (Nodes, Id).Left,
                         Start,
                         Cut,
                         Expr_Grammar,
@@ -2074,7 +2217,7 @@ is
                      Lemma_Grammar_Walk
                        (Pattern,
                         Nodes,
-                        Nodes (Id).Right,
+                        Get (Nodes, Id).Right,
                         Cut + 1,
                         Stop,
                         Term_Grammar,
@@ -2088,7 +2231,7 @@ is
                      Lemma_Denotation
                        (Pattern,
                         Nodes,
-                        Nodes (Id).Left,
+                        Get (Nodes, Id).Left,
                         Start,
                         Cut,
                         Expr_Grammar,
@@ -2098,7 +2241,7 @@ is
                      Lemma_Denotation
                        (Pattern,
                         Nodes,
-                        Nodes (Id).Right,
+                        Get (Nodes, Id).Right,
                         Cut + 1,
                         Stop,
                         Term_Grammar,
@@ -2125,14 +2268,14 @@ is
                               and then Grammar
                                          (Pattern,
                                           Nodes,
-                                          Nodes (Id).Left,
+                                          Get (Nodes, Id).Left,
                                           Start,
                                           K,
                                           Expr_Grammar)
                               and then Grammar
                                          (Pattern,
                                           Nodes,
-                                          Nodes (Id).Right,
+                                          Get (Nodes, Id).Right,
                                           K + 1,
                                           Stop,
                                           Term_Grammar)));
@@ -2242,7 +2385,13 @@ is
    begin
       case Level is
          when Atom_Grammar   =>
-            if not Leaf_Syntax (Pattern, First, Last, Nodes (Id)) then
+            if not Leaf_Syntax
+                     (Pattern,
+                      First,
+                      Last,
+                      Get (Nodes, Id),
+                      Alphabet (Nodes, Get (Nodes, Id)))
+            then
                pragma
                  Assert
                    (Can_Follow (Pattern, Last - 1, Depth + 1, Expr_Grammar));
@@ -2267,12 +2416,12 @@ is
                   if Grammar
                        (Pattern,
                         Nodes,
-                        Nodes (Id).Left,
+                        Get (Nodes, Id).Left,
                         First,
                         Middle,
                         Atom_Grammar)
                     and then Quantifier_Syntax
-                               (Pattern, Middle, Last, Nodes (Id))
+                               (Pattern, Middle, Last, Get (Nodes, Id))
                   then
                      pragma
                        Assert
@@ -2280,7 +2429,7 @@ is
                      Lemma_Grammar_Continuation
                        (Pattern,
                         Nodes,
-                        Nodes (Id).Left,
+                        Get (Nodes, Id).Left,
                         First,
                         Middle,
                         Depth,
@@ -2293,17 +2442,17 @@ is
                          not (Grammar
                                 (Pattern,
                                  Nodes,
-                                 Nodes (Id).Left,
+                                 Get (Nodes, Id).Left,
                                  First,
                                  K,
                                  Atom_Grammar)
                               and then Quantifier_Syntax
-                                         (Pattern, K, Last, Nodes (Id))));
+                                         (Pattern, K, Last, Get (Nodes, Id))));
                end loop;
             end if;
 
          when Term_Grammar   =>
-            if First = Last and then Nodes (Id).Kind = Empty_Node then
+            if First = Last and then Get (Nodes, Id).Kind = Empty_Node then
                null;
             elsif Grammar (Pattern, Nodes, Id, First, Last, Factor_Grammar)
             then
@@ -2314,14 +2463,14 @@ is
                   if Grammar
                        (Pattern,
                         Nodes,
-                        Nodes (Id).Left,
+                        Get (Nodes, Id).Left,
                         First,
                         Middle,
                         Term_Grammar)
                     and then Grammar
                                (Pattern,
                                 Nodes,
-                                Nodes (Id).Right,
+                                Get (Nodes, Id).Right,
                                 Middle,
                                 Last,
                                 Factor_Grammar)
@@ -2329,7 +2478,7 @@ is
                      Lemma_Grammar_Continuation
                        (Pattern,
                         Nodes,
-                        Nodes (Id).Right,
+                        Get (Nodes, Id).Right,
                         Middle,
                         Last,
                         Depth,
@@ -2337,7 +2486,7 @@ is
                      Lemma_Grammar_Continuation
                        (Pattern,
                         Nodes,
-                        Nodes (Id).Left,
+                        Get (Nodes, Id).Left,
                         First,
                         Middle,
                         Depth,
@@ -2350,14 +2499,14 @@ is
                          not (Grammar
                                 (Pattern,
                                  Nodes,
-                                 Nodes (Id).Left,
+                                 Get (Nodes, Id).Left,
                                  First,
                                  K,
                                  Term_Grammar)
                               and then Grammar
                                          (Pattern,
                                           Nodes,
-                                          Nodes (Id).Right,
+                                          Get (Nodes, Id).Right,
                                           K,
                                           Last,
                                           Factor_Grammar)));
@@ -2374,14 +2523,14 @@ is
                     and then Grammar
                                (Pattern,
                                 Nodes,
-                                Nodes (Id).Left,
+                                Get (Nodes, Id).Left,
                                 First,
                                 Bar,
                                 Expr_Grammar)
                     and then Grammar
                                (Pattern,
                                 Nodes,
-                                Nodes (Id).Right,
+                                Get (Nodes, Id).Right,
                                 Bar + 1,
                                 Last,
                                 Term_Grammar)
@@ -2389,7 +2538,7 @@ is
                      Lemma_Grammar_Continuation
                        (Pattern,
                         Nodes,
-                        Nodes (Id).Right,
+                        Get (Nodes, Id).Right,
                         Bar + 1,
                         Last,
                         Depth,
@@ -2399,7 +2548,7 @@ is
                      Lemma_Grammar_Continuation
                        (Pattern,
                         Nodes,
-                        Nodes (Id).Left,
+                        Get (Nodes, Id).Left,
                         First,
                         Bar,
                         Depth,
@@ -2413,14 +2562,14 @@ is
                               and then Grammar
                                          (Pattern,
                                           Nodes,
-                                          Nodes (Id).Left,
+                                          Get (Nodes, Id).Left,
                                           First,
                                           K,
                                           Expr_Grammar)
                               and then Grammar
                                          (Pattern,
                                           Nodes,
-                                          Nodes (Id).Right,
+                                          Get (Nodes, Id).Right,
                                           K + 1,
                                           Last,
                                           Term_Grammar)));
@@ -2442,26 +2591,15 @@ is
       Limit         : Node_Id;
       Id            : Live_Node;
       First, Last   : Natural;
-      Level         : Grammar_Level)
-   with
-     Ghost              => Static,
-     Pre                =>
-       Tree_Valid (Before)
-       and then Tree_Valid (After)
-       and then Id <= Limit
-       and then First <= Last
-       and then Last <= Pattern'Length
-       and then (for all K in 1 .. Limit => Before (K) = After (K)),
-     Post               =>
-       Grammar (Pattern, Before, Id, First, Last, Level)
-       = Grammar (Pattern, After, Id, First, Last, Level),
-     Subprogram_Variant =>
-       (Decreases => Id, Decreases => Last - First, Decreases => Level)
-   is
+      Level         : Grammar_Level) is
    begin
-      pragma Assert (Before (Id) = After (Id));
+      pragma Assert (Get (Before, Id) = Get (After, Id));
       case Level is
          when Atom_Grammar   =>
+            pragma
+              Assert
+                (Alphabet (Before, Get (Before, Id))
+                   = Alphabet (After, Get (After, Id)));
             if Last - First >= 2 then
                Lemma_Grammar_Frame
                  (Pattern,
@@ -2481,7 +2619,8 @@ is
          when Factor_Grammar =>
             Lemma_Grammar_Frame
               (Pattern, Before, After, Limit, Id, First, Last, Atom_Grammar);
-            if Before (Id).Kind = Repeat_Node and then Last - First >= 2 then
+            if Get (Before, Id).Kind = Repeat_Node and then Last - First >= 2
+            then
                for Middle in First + 1 .. Last - 1 loop
                   pragma
                     Loop_Invariant
@@ -2489,14 +2628,14 @@ is
                          Grammar
                            (Pattern,
                             Before,
-                            Before (Id).Left,
+                            Get (Before, Id).Left,
                             First,
                             K,
                             Atom_Grammar)
                          = Grammar
                              (Pattern,
                               After,
-                              After (Id).Left,
+                              Get (After, Id).Left,
                               First,
                               K,
                               Atom_Grammar));
@@ -2505,7 +2644,7 @@ is
                      Before,
                      After,
                      Limit,
-                     Before (Id).Left,
+                     Get (Before, Id).Left,
                      First,
                      Middle,
                      Atom_Grammar);
@@ -2519,7 +2658,7 @@ is
          when Term_Grammar   =>
             Lemma_Grammar_Frame
               (Pattern, Before, After, Limit, Id, First, Last, Factor_Grammar);
-            if Before (Id).Kind = Concat_Node and then First < Last then
+            if Get (Before, Id).Kind = Concat_Node and then First < Last then
                for Middle in First .. Last - 1 loop
                   pragma
                     Loop_Invariant
@@ -2527,28 +2666,28 @@ is
                          Grammar
                            (Pattern,
                             Before,
-                            Before (Id).Left,
+                            Get (Before, Id).Left,
                             First,
                             K,
                             Term_Grammar)
                          = Grammar
                              (Pattern,
                               After,
-                              After (Id).Left,
+                              Get (After, Id).Left,
                               First,
                               K,
                               Term_Grammar)
                          and Grammar
                                (Pattern,
                                 Before,
-                                Before (Id).Right,
+                                Get (Before, Id).Right,
                                 K,
                                 Last,
                                 Factor_Grammar)
                              = Grammar
                                  (Pattern,
                                   After,
-                                  After (Id).Right,
+                                  Get (After, Id).Right,
                                   K,
                                   Last,
                                   Factor_Grammar));
@@ -2557,7 +2696,7 @@ is
                      Before,
                      After,
                      Limit,
-                     Before (Id).Left,
+                     Get (Before, Id).Left,
                      First,
                      Middle,
                      Term_Grammar);
@@ -2566,7 +2705,7 @@ is
                      Before,
                      After,
                      Limit,
-                     Before (Id).Right,
+                     Get (Before, Id).Right,
                      Middle,
                      Last,
                      Factor_Grammar);
@@ -2580,7 +2719,7 @@ is
          when Expr_Grammar   =>
             Lemma_Grammar_Frame
               (Pattern, Before, After, Limit, Id, First, Last, Term_Grammar);
-            if Before (Id).Kind = Alt_Node and then First < Last then
+            if Get (Before, Id).Kind = Alt_Node and then First < Last then
                for Bar in First .. Last - 1 loop
                   pragma
                     Loop_Invariant
@@ -2588,14 +2727,14 @@ is
                          Grammar
                            (Pattern,
                             Before,
-                            Before (Id).Left,
+                            Get (Before, Id).Left,
                             First,
                             K,
                             Expr_Grammar)
                          = Grammar
                              (Pattern,
                               After,
-                              After (Id).Left,
+                              Get (After, Id).Left,
                               First,
                               K,
                               Expr_Grammar));
@@ -2605,14 +2744,14 @@ is
                          Grammar
                            (Pattern,
                             Before,
-                            Before (Id).Right,
+                            Get (Before, Id).Right,
                             K + 1,
                             Last,
                             Term_Grammar)
                          = Grammar
                              (Pattern,
                               After,
-                              After (Id).Right,
+                              Get (After, Id).Right,
                               K + 1,
                               Last,
                               Term_Grammar));
@@ -2621,7 +2760,7 @@ is
                      Before,
                      After,
                      Limit,
-                     Before (Id).Left,
+                     Get (Before, Id).Left,
                      First,
                      Bar,
                      Expr_Grammar);
@@ -2630,7 +2769,7 @@ is
                      Before,
                      After,
                      Limit,
-                     Before (Id).Right,
+                     Get (Before, Id).Right,
                      Bar + 1,
                      Last,
                      Term_Grammar);
@@ -2643,8 +2782,33 @@ is
       end case;
    end Lemma_Grammar_Frame;
 
+   --  During parsing the tree is a forest. Each separate root accounts
+   --  for one binary join still to be made, except the final root.
+   Budget : constant Long_Long_Integer := Long_Long_Integer (Max_Nodes) + 1
+   with Ghost => Static;
+   function Roots (F : Frame) return Long_Long_Integer
+   is ((Boolean'Pos (F.Expr /= 0) + Boolean'Pos (F.Term /= 0))
+       + Boolean'Pos (F.Atom /= 0))
+   with Ghost => Static;
+
+   function Weight (Used : Node_Id; F : Frame) return Long_Long_Integer
+   is (Long_Long_Integer (Used) + Roots (F))
+   with Ghost => Static;
+
+   function Empty_Cost (F : Frame) return Long_Long_Integer
+   is (if F.Atom = 0 and then F.Term = 0 then 2 else 0)
+   with Ghost => Static;
+
+   function Fits (Rest : Demand; Prefix : Long_Long_Integer) return Boolean
+   is (Rest.Peak < Max_Nodes
+       and then Prefix <= Budget - Long_Long_Integer (Rest.Weight))
+   with Ghost => Static;
+
    type Frame_Span is record
       First, Term_First, Term_Last : Natural := 0;
+      --  Number of roots in suspended parent frames.
+      Below                        :
+        Long_Long_Integer range 0 .. 2 * Long_Long_Integer (Integer'Last) := 0;
    end record;
    type Frame_Spans is array (Live_Node) of Frame_Span;
 
@@ -2709,7 +2873,7 @@ is
        and then F.Expr <= Limit
        and then F.Term <= Limit
        and then F.Atom <= Limit
-       and then (for all K in 1 .. Limit => Before (K) = After (K))
+       and then (for all K in 1 .. Limit => Same_Node (Before, After, K))
        and then Frame_Syntax (Pattern, Before, F, S, Last),
      Post  => Frame_Syntax (Pattern, After, F, S, Last)
    is
@@ -2749,19 +2913,57 @@ is
       end if;
    end Lemma_Frame_Syntax_Frame;
 
+   --  Adding a scanned leaf preserves its byte-span certificate.
+   --  Isolate the transfer to the stored node from the stack invariants.
+   procedure Lemma_Leaf_Grammar
+     (Pattern     : String;
+      Nodes       : Tree;
+      Id          : Live_Node;
+      First, Last : Natural;
+      Scanned     : Node;
+      Bytes       : Byte_Set)
+   with
+     Ghost => Static,
+     Pre   =>
+       Tree_Valid (Nodes)
+       and then First <= Last
+       and then Last <= Pattern'Length
+       and then Get (Nodes, Id) = Scanned
+       and then Alphabet (Nodes, Scanned) = Leaf_Set (Scanned, Bytes)
+       and then Leaf_Syntax
+                  (Pattern, First, Last, Scanned, Leaf_Set (Scanned, Bytes)),
+     Post  => Grammar (Pattern, Nodes, Id, First, Last, Atom_Grammar)
+   is
+   begin
+      pragma
+        Assert (Alphabet (Nodes, Get (Nodes, Id)) = Leaf_Set (Scanned, Bytes));
+      pragma
+        Assert
+          (Leaf_Syntax
+             (Pattern,
+              First,
+              Last,
+              Get (Nodes, Id),
+              Alphabet (Nodes, Get (Nodes, Id))));
+   end Lemma_Leaf_Grammar;
+
    procedure Parse
      (Pattern : String;
       Nodes   : out Tree;
       Root    : out Node_Id;
       Status  : out Compile_Status)
    is
-      Used   : Node_Id := 0;
-      Frames : Frame_Array := [others => <>];
-      Top    : Live_Node := 1;
-      Pos    : Natural := 0;
-      Cursor : Natural := 0
+      Used       : Node_Id := 0;
+      Last_Frame : constant Live_Node :=
+        Natural'Min
+          (Max_Nodes, 1 + Natural'Min (Pattern'Length, Max_Pattern_Length));
+      Saved      : Frame_Array (1 .. Last_Frame - 1) := [others => <>];
+      Current    : Frame;
+      Top        : Live_Node range 1 .. Last_Frame := 1;
+      Pos        : Natural := 0;
+      Cursor     : Natural := 0
       with Ghost => Static;
-      Spans  : Frame_Spans := [others => <>]
+      Spans      : Frame_Spans := [others => <>]
       with Ghost => Static;
 
       function Peek return Character
@@ -2769,19 +2971,50 @@ is
           then Pattern (Pattern'First + Pos)
           else Character'Val (0));
 
+      function Frame_At (F : Live_Node) return Frame
+      is (if F = Top
+          then Current
+          else (Saved (F).Expr, Saved (F).Term, 0, False))
+      with Ghost => Static, Pre => F <= Top;
+
       function Frames_Valid return Boolean
-      is (for all F in Live_Node =>
-            Frames (F).Expr <= Used
-            and Frames (F).Term <= Used
-            and Frames (F).Atom <= Used)
+      is (Current.Expr <= Used
+          and then Current.Term <= Used
+          and then Current.Atom <= Used
+          and then (for all F in 1 .. Top - 1 =>
+                      Saved (F).Expr <= Used and Saved (F).Term <= Used))
       with Ghost => Static;
+
+      --  A byte leaf increases both Used and the number of roots.
+      --  Joining two roots preserves their sum. Thus at most half
+      --  the final weight can be byte tests, including all classes.
+      function Leaves_Fit return Boolean
+      is (Status /= Success
+          or else 2 * Long_Long_Integer (Byte_Nodes (Nodes, Used))
+                  <= Spans (Top).Below + Weight (Used, Current))
+      with Ghost => Static;
+
+      --  A suspended frame ends immediately before its child group.
+      function Frame_End (F : Natural) return Natural
+      is (if F = Top then Cursor else Spans (F + 1).First - 1)
+      with
+        Ghost => Static,
+        Pre   =>
+          F in 1 .. Top and then (if F < Top then Spans (F + 1).First > 0);
 
       function Frames_Syntax
         (T : Tree; Include_Top : Boolean := True) return Boolean
       is ((for all F in 1 .. Top =>
              Spans (F).First <= Cursor
+             and then Spans (F).Below <= 2 * Long_Long_Integer (F - 1)
+             and then (if F = 1
+                       then Spans (F).Below = 0
+                       else
+                         Spans (F).Below
+                         = Spans (F - 1).Below + Roots (Frame_At (F - 1)))
              and then (if F < Top
-                       then Frames (F).Atom = 0 and not Frames (F).Quantified)
+                       then
+                         Frame_At (F).Atom = 0 and not Frame_At (F).Quantified)
              and then (if F = 1
                        then Spans (F).First = 0
                        else
@@ -2790,53 +3023,112 @@ is
                                   = '('))
           and then (for all F in 1 .. (if Include_Top then Top else Top - 1) =>
                       Frame_Syntax
-                        (Pattern,
-                         T,
-                         Frames (F),
-                         Spans (F),
-                         (if F = Top
-                          then Cursor
-                          else Spans (F + 1).First - 1))))
+                        (Pattern, T, Frame_At (F), Spans (F), Frame_End (F))))
       with Ghost => Static, Pre => Tree_Valid (T) and Cursor <= Pattern'Length;
 
       procedure Preserve_Frames (Before : Tree; Limit : Node_Id)
       with
+        Always_Terminates,
         Ghost => Static,
         Pre   =>
           Tree_Valid (Before)
           and then Tree_Valid (Nodes)
           and then Cursor <= Pattern'Length
           and then (for all F in 1 .. Top =>
-                      Frames (F).Expr <= Limit
-                      and Frames (F).Term <= Limit
-                      and Frames (F).Atom <= Limit)
-          and then (for all K in 1 .. Limit => Before (K) = Nodes (K))
+                      Frame_At (F).Expr <= Limit
+                      and Frame_At (F).Term <= Limit
+                      and Frame_At (F).Atom <= Limit)
+          and then (for all K in 1 .. Limit => Same_Node (Before, Nodes, K))
           and then Frames_Syntax (Before),
         Post  => Frames_Syntax (Nodes)
       is
+         pragma
+           Annotate
+             (GNATprove, Hide_Info, "Expression_Function_Body", Same_Node);
       begin
          for F in 1 .. Top loop
             pragma
               Loop_Invariant
                 (for all K in 1 .. F - 1 =>
                    Frame_Syntax
-                     (Pattern,
-                      Nodes,
-                      Frames (K),
-                      Spans (K),
-                      (if K = Top then Cursor else Spans (K + 1).First - 1)));
+                     (Pattern, Nodes, Frame_At (K), Spans (K), Frame_End (K)));
             Lemma_Frame_Syntax_Frame
               (Pattern,
                Before,
                Nodes,
                Limit,
-               Frames (F),
+               Frame_At (F),
                Spans (F),
-               (if F = Top then Cursor else Spans (F + 1).First - 1));
+               Frame_End (F));
          end loop;
       end Preserve_Frames;
 
-      procedure Add (N : Node; Id : out Node_Id) is
+      function Same_Requirement return Boolean
+      is (if Pattern_Valid (Pattern)
+          then
+            (Parser_Requirement (Pattern) <= Max_Nodes)
+            = (Status = Success
+               and then Fits
+                          (Remaining
+                             (Pattern, Cursor, Top - 1, Pending (Current)),
+                           Spans (Top).Below + Weight (Used, Current))))
+      with
+        Ghost => Static,
+        Pre   =>
+          Pattern'Length <= Max_Pattern_Length
+          and then Top - 1 <= Cursor
+          and then Cursor <= Pattern'Length
+          and then (if Status = Success and then Pattern_Valid (Pattern)
+                    then
+                      Syntax_Continuation
+                        (Pattern, Cursor, Top - 1, Pending (Current)));
+
+      --  Every successful token extends the grammar derivation at
+      --  the current cursor. On failure the remaining demand still
+      --  distinguishes a node limit from a syntax error.
+      function Token_Valid return Boolean
+      is (Frames_Valid
+          and then Top - 1 <= Cursor
+          and then (if Pattern_Valid (Pattern)
+                    then
+                      Status /= Syntax_Error
+                      and then (if Status = Success
+                                then
+                                  Syntax_Continuation
+                                    (Pattern,
+                                     Cursor,
+                                     Top - 1,
+                                     Pending (Current))))
+          and then (if Status = Success then Frames_Syntax (Nodes))
+          and then Same_Requirement)
+      with
+        Ghost => Static,
+        Pre   =>
+          Tree_Valid (Nodes)
+          and then Cursor <= Pattern'Length
+          and then Pattern'Length <= Max_Pattern_Length;
+
+      --  In a partial buffer index a bracket class by its ending
+      --  offset divided by three. Successive ends are separated by
+      --  at least three bytes. With the full node budget use the new
+      --  node's id. Neither allocation can overwrite an earlier class.
+      function Bound (Count : Node_Id; Position : Natural) return Natural
+      is (if Nodes.Capacity = Max_Nodes then Count else Position / 3)
+      with Ghost => Static;
+      function Slots_Fit (Position : Natural) return Boolean
+      is (for all I in 1 .. Used =>
+            Get (Nodes, I).Slot <= Bound (Used, Position))
+      with Ghost => Static;
+
+      function Room (Needed : Natural) return Boolean
+      is ((Nodes.Capacity = Max_Nodes and then Pattern'Length >= Max_Nodes / 2)
+          or else Needed <= Nodes.Capacity - Used)
+      with Ghost => Static;
+
+      procedure Add
+        (N : Node; Id : out Node_Id; Bytes : Byte_Set := Empty_Bytes)
+      with Inline_Always, Always_Terminates
+      is
          pragma
            Precondition
              (Static =>
@@ -2845,7 +3137,17 @@ is
                 and then Cursor <= Pattern'Length
                 and then (if Status = Success
                           then
-                            Node_Valid (N, Used)
+                            Room (1)
+                            and then Slots_Fit (Cursor)
+                            and then (if N.Slot /= 0
+                                      then
+                                        N.Slot in Nodes.Classes'Range
+                                        and then N.Slot > Bound (Used, Cursor)
+                                        and then Cursor <= Pos
+                                        and then Used < Max_Nodes
+                                        and then N.Slot
+                                                 <= Bound (Used + 1, Pos))
+                            and then Node_Valid (N, Used)
                             and then Frames_Syntax (Nodes)));
          pragma
            Postcondition
@@ -2854,17 +3156,29 @@ is
                 and then Frames_Valid
                 and then (if Status = Success then Frames_Syntax (Nodes))
                 and then Used >= Used'Old
+                and then Used - Used'Old <= 1
+                and then (if Status /= Success then Used = Used'Old)
                 and then Id <= Used
                 and then (if Status = Success
                           then
                             Id = Used
                             and Used = Used'Old + 1
-                            and Nodes (Id) = N)
+                            and Get (Nodes, Id) = N
+                            and Slots_Fit (if N.Slot = 0 then Cursor else Pos)
+                            and (if N.Slot /= 0
+                                 then Class_Bytes (Nodes, N) = Bytes)
+                            and Byte_Nodes (Nodes, Used)
+                                = Byte_Nodes (Nodes'Old, Used'Old)
+                                  + Boolean'Pos (N.Kind = Bytes_Node))
                 and then (for all K in 1 .. Used'Old =>
-                            Nodes (K) = Nodes'Old (K))
+                            Get (Nodes, K) = Get (Nodes'Old, K))
                 and then (if Status'Old /= Success then Status = Status'Old)
                 and then (if Status'Old = Success
-                          then Status in Success | Node_Limit));
+                          then Status in Success | Node_Limit)
+                and then (if Status'Old = Success and then Status = Node_Limit
+                          then
+                            Pattern'Length >= Max_Nodes / 2
+                            and then Used = Max_Nodes));
          Before : constant Tree := Nodes
          with Ghost => Static;
          Limit  : constant Node_Id := Used
@@ -2878,52 +3192,80 @@ is
             Status := Node_Limit;
             return;
          end if;
+         pragma Assert (Static => Frames_Syntax (Before));
          Used := Used + 1;
-         Nodes (Used) := N;
+         if N.Slot /= 0 then
+            Nodes.Classes (N.Slot) := Bytes;
+         end if;
+         Nodes.Data (Used) := N;
+         pragma
+           Assert
+             (Static =>
+                (for all K in 1 .. Limit => Same_Node (Before, Nodes, K)));
          Preserve_Frames (Before, Limit);
+         Lemma_Byte_Nodes (Before, Nodes, Limit, Limit);
          Id := Used;
       end Add;
 
-      procedure Flush_Atom is
+      procedure Flush_Atom with Inline_Always, Always_Terminates is
          pragma
            Precondition
              (Static =>
                 Tree_Valid (Nodes)
                 and then Frames_Valid
                 and then Cursor <= Pattern'Length
-                and then (if Status = Success then Frames_Syntax (Nodes)));
+                and then (if Status = Success
+                          then
+                            Room (1)
+                            and then Slots_Fit (Cursor)
+                            and then Frames_Syntax (Nodes)));
          pragma
            Postcondition
              (Static =>
                 Tree_Valid (Nodes)
                 and then Frames_Valid
+                and then (if Status = Success then Slots_Fit (Cursor))
                 and then Used >= Used'Old
+                and then (if Status = Success then Used - Used'Old <= 1)
+                and then (if Status = Success
+                          then
+                            Byte_Nodes (Nodes, Used)
+                            = Byte_Nodes (Nodes'Old, Used'Old))
+                and then (if Status = Success and then Current.Term = 0
+                          then Used = Used'Old)
                 and then (if Status'Old /= Success then Status = Status'Old)
                 and then (if Status'Old = Success
                           then Status in Success | Node_Limit)
-                and then Frames (Top).Atom = 0
-                and then not Frames (Top).Quantified
-                and then Frames (Top).Expr = Frames'Old (Top).Expr
+                and then (if Status'Old = Success and then Status = Node_Limit
+                          then Pattern'Length >= Max_Nodes / 2)
+                and then Current.Atom = 0
+                and then not Current.Quantified
+                and then Current.Expr = Current'Old.Expr
                 and then Spans (Top).First = Spans'Old (Top).First
+                and then Spans (Top).Below = Spans'Old (Top).Below
+                and then (if Status = Success
+                          then
+                            Weight (Used, Current)
+                            = Weight (Used'Old, Current'Old))
+                and then (if Status'Old = Success and then Status = Node_Limit
+                          then Weight (Used'Old, Current'Old) > Budget)
                 and then Spans (Top).Term_First = Spans'Old (Top).Term_First
                 and then Spans (Top).Term_Last = Cursor
-                and then (for all F in Live_Node =>
-                            (if F /= Top
-                             then
-                               Frames (F) = Frames'Old (F)
-                               and Spans (F) = Spans'Old (F)))
+                and then (for all F in 1 .. Last_Frame =>
+                            (if F /= Top then Spans (F) = Spans'Old (F)))
                 and then (if Status = Success then Frames_Syntax (Nodes)));
          Id : Node_Id;
       begin
-         if Frames (Top).Atom /= 0 then
-            if Frames (Top).Term = 0 then
-               Frames (Top).Term := Frames (Top).Atom;
+         if Current.Atom /= 0 then
+            if Current.Term = 0 then
+               Current.Term := Current.Atom;
             else
                Add
-                 ((Kind   => Concat_Node,
-                   Left   => Frames (Top).Term,
-                   Right  => Frames (Top).Atom,
-                   others => <>),
+                 ((Blank
+                   with delta
+                     Kind  => Concat_Node,
+                     Left  => Current.Term,
+                     Right => Current.Atom),
                   Id);
                pragma
                  Assert
@@ -2937,68 +3279,90 @@ is
                             Spans (Top).Term_First,
                             Cursor,
                             Term_Grammar)));
-               Frames (Top).Term := Id;
+               Current.Term := Id;
             end if;
          end if;
-         Frames (Top).Atom := 0;
-         Frames (Top).Quantified := False;
+         Current.Atom := 0;
+         Current.Quantified := False;
          Spans (Top).Term_Last := Cursor;
       end Flush_Atom;
 
-      procedure Flush_Term is
+      procedure Flush_Term with Always_Terminates is
          pragma
            Precondition
              (Static =>
                 Tree_Valid (Nodes)
                 and then Frames_Valid
                 and then Cursor <= Pattern'Length
-                and then (if Status = Success then Frames_Syntax (Nodes)));
+                and then (if Status = Success
+                          then
+                            Room (2)
+                            and then Slots_Fit (Cursor)
+                            and then Frames_Syntax (Nodes)));
          pragma
            Postcondition
              (Static =>
-                Tree_Valid (Nodes)
+                (if Leaves_Fit'Old then Leaves_Fit)
+                and then Tree_Valid (Nodes)
                 and then Frames_Valid
+                and then (if Status = Success then Slots_Fit (Cursor))
                 and then Used >= Used'Old
+                and then (if Status = Success then Used - Used'Old <= 2)
+                and then (if Status = Success
+                          then
+                            Byte_Nodes (Nodes, Used)
+                            = Byte_Nodes (Nodes'Old, Used'Old))
                 and then (if Status'Old /= Success then Status = Status'Old)
                 and then (if Status'Old = Success
                           then Status in Success | Node_Limit)
+                and then (if Status'Old = Success and then Status = Node_Limit
+                          then Pattern'Length >= Max_Nodes / 2)
                 and then Spans (Top).First = Spans'Old (Top).First
-                and then (for all F in Live_Node =>
-                            (if F /= Top
-                             then
-                               Frames (F) = Frames'Old (F)
-                               and Spans (F) = Spans'Old (F)))
-                and then Frames (Top).Atom = 0
-                and then Frames (Top).Term = 0
-                and then not Frames (Top).Quantified
+                and then Spans (Top).Below = Spans'Old (Top).Below
                 and then (if Status = Success
                           then
-                            Frames (Top).Expr /= 0
+                            Weight (Used, Current)
+                            = Weight (Used'Old, Current'Old)
+                              + Empty_Cost (Current'Old))
+                and then (if Status'Old = Success and then Status = Node_Limit
+                          then
+                            Weight (Used'Old, Current'Old)
+                            + Empty_Cost (Current'Old)
+                            > Budget)
+                and then (for all F in 1 .. Last_Frame =>
+                            (if F /= Top then Spans (F) = Spans'Old (F)))
+                and then Current.Atom = 0
+                and then Current.Term = 0
+                and then not Current.Quantified
+                and then (if Status = Success
+                          then
+                            Current.Expr /= 0
                             and then Frames_Syntax (Nodes, False)
                             and then Grammar
                                        (Pattern,
                                         Nodes,
-                                        Frames (Top).Expr,
+                                        Current.Expr,
                                         Spans (Top).First,
                                         Cursor,
                                         Expr_Grammar)));
          Id : Node_Id;
       begin
          Flush_Atom;
-         if Frames (Top).Term = 0 then
-            Add ((Kind => Empty_Node, others => <>), Id);
-            Frames (Top).Term := Id;
+         if Current.Term = 0 then
+            Add (Blank, Id);
+            Current.Term := Id;
          end if;
          pragma
            Assert (Static => (if Status = Success then Frames_Syntax (Nodes)));
-         if Frames (Top).Expr = 0 then
-            Frames (Top).Expr := Frames (Top).Term;
+         if Current.Expr = 0 then
+            Current.Expr := Current.Term;
          else
             Add
-              ((Kind   => Alt_Node,
-                Left   => Frames (Top).Expr,
-                Right  => Frames (Top).Term,
-                others => <>),
+              ((Blank
+                with delta
+                  Kind  => Alt_Node,
+                  Left  => Current.Expr,
+                  Right => Current.Term),
                Id);
             pragma
               Assert
@@ -3012,13 +3376,14 @@ is
                          Spans (Top).First,
                          Cursor,
                          Expr_Grammar)));
-            Frames (Top).Expr := Id;
+            Current.Expr := Id;
          end if;
-         Frames (Top).Term := 0;
+         Current.Term := 0;
       end Flush_Term;
 
    begin
-      Nodes := [others => <>];
+      Nodes.Data := [others => Blank];
+      Nodes.Classes := [others => Empty_Bytes];
       Root := 0;
       Status := Success;
       if Pattern'Length > Max_Pattern_Length then
@@ -3026,36 +3391,27 @@ is
          return;
       end if;
       pragma Assert (Static => Frames_Syntax (Nodes));
-      while Pos < Pattern'Length and then Status = Success loop
+      --  Check the same invariants after the last successful token,
+      --  before closing the root frame. This includes the empty input.
+      while Status = Success loop
          pragma Loop_Invariant (Pos in Pos'Loop_Entry .. Pattern'Length);
-         pragma Loop_Invariant (Static => Tree_Valid (Nodes) and Frames_Valid);
+         pragma Loop_Invariant (Static => Tree_Valid (Nodes));
          pragma Loop_Invariant (Static => Cursor = Pos);
-         pragma Loop_Invariant (Static => Top - 1 <= Cursor);
+         pragma Loop_Invariant (Static => Slots_Fit (Cursor));
+         pragma Loop_Invariant (Static => Used <= 2 * Pos);
+         pragma Loop_Invariant (Static => Token_Valid);
          pragma
            Loop_Invariant
-             (Static => Status in Success | Syntax_Error | Node_Limit);
-         pragma
-           Loop_Invariant
-             (Static =>
-                (if Pattern_Valid (Pattern)
-                 then
-                   Status /= Syntax_Error
-                   and then (if Status = Success
-                             then
-                               Syntax_Continuation
-                                 (Pattern,
-                                  Cursor,
-                                  Top - 1,
-                                  Pending (Frames (Top))))));
-         pragma
-           Loop_Invariant
-             (Static => (if Status = Success then Frames_Syntax (Nodes)));
+             (Static => (if Current.Atom = 0 then Current.Term = 0));
+         pragma Loop_Invariant (Static => Leaves_Fit);
          pragma Loop_Variant (Decreases => Pattern'Length - Pos);
+         exit when Pos = Pattern'Length;
          declare
             C            : constant Character := Peek;
             N            : Node;
             Id           : Node_Id;
             Token_Status : Compile_Status;
+            Bytes        : Byte_Set;
          begin
             pragma Assert (Static => C = Byte_At (Pattern, Cursor));
             Pos := Pos + 1;
@@ -3065,24 +3421,69 @@ is
                   if Top = Max_Nodes then
                      Status := Node_Limit;
                   else
+                     Saved (Top) := (Current.Expr, Current.Term);
                      Top := Top + 1;
-                     Frames (Top) := (others => <>);
-                     Spans (Top) := (Pos, Pos, Pos);
+                     Current := (others => <>);
+                     Spans (Top) :=
+                       (Pos,
+                        Pos,
+                        Pos,
+                        Spans (Top - 1).Below + Roots (Frame_At (Top - 1)));
                   end if;
 
                   Cursor := Pos;
-                  pragma
-                    Assert
-                      (Static =>
-                         (if Status = Success then Frames_Syntax (Nodes)));
+                  pragma Assert (Static => Token_Valid);
 
                when ')'                   =>
                   if Top = 1 then
                      Status := Syntax_Error;
                   else
+                     --  Closing a group charges an empty final term
+                     --  only if the frame has no pending atom.
+                     pragma
+                       Assert
+                         (Static =>
+                            (if Pattern_Valid (Pattern)
+                             then
+                               Remaining
+                                 (Pattern, Cursor, Top - 1, Pending (Current))
+                               = Charge
+                                   (Remaining
+                                      (Pattern, Pos, Top - 2, Plain_Atom),
+                                    Natural (Empty_Cost (Current)),
+                                    Top - 1)));
                      Flush_Term;
-                     Id := Frames (Top).Expr;
+                     --  The child has paid for its last term. Its one
+                     --  remaining root becomes an atom in the parent.
+                     pragma
+                       Assert
+                         (Static =>
+                            (if Pattern_Valid (Pattern)
+                             then
+                               (Parser_Requirement (Pattern) <= Max_Nodes)
+                               = (Status = Success
+                                  and then Fits
+                                             (Remaining
+                                                (Pattern,
+                                                 Pos,
+                                                 Top - 2,
+                                                 Plain_Atom),
+                                              Spans (Top).Below
+                                              + Weight (Used, Current)))));
+                     Id := Current.Expr;
+                     pragma
+                       Assert
+                         (Static =>
+                            (if Status = Success
+                             then
+                               Spans (Top).Below + Weight (Used, Current)
+                               = Spans (Top - 1).Below
+                                 + Weight
+                                     (Used,
+                                      (Frame_At (Top - 1)
+                                       with delta Atom => Id))));
                      Top := Top - 1;
+                     Current := (Saved (Top).Expr, Saved (Top).Term, 0, False);
                      pragma
                        Assert
                          (Static =>
@@ -3095,14 +3496,11 @@ is
                                   Spans (Top).Term_Last,
                                   Pos,
                                   Atom_Grammar)));
-                     Frames (Top).Atom := Id;
+                     Current.Atom := Id;
                   end if;
 
                   Cursor := Pos;
-                  pragma
-                    Assert
-                      (Static =>
-                         (if Status = Success then Frames_Syntax (Nodes)));
+                  pragma Assert (Static => Token_Valid);
 
                when '|'                   =>
                   Flush_Term;
@@ -3110,18 +3508,41 @@ is
                   Spans (Top).Term_Last := Pos;
 
                   Cursor := Pos;
-                  pragma
-                    Assert
-                      (Static =>
-                         (if Status = Success then Frames_Syntax (Nodes)));
+                  pragma Assert (Static => Token_Valid);
 
                when '*' | '+' | '?' | '{' =>
-                  if Frames (Top).Atom = 0 or else Frames (Top).Quantified then
+                  if Current.Atom = 0 or else Current.Quantified then
                      Status := Syntax_Error;
                   else
                      Pos := Pos - 1;
                      Scan_Quantifier (Pattern, Pos, N, Status);
-                     N.Left := Frames (Top).Atom;
+                     pragma
+                       Assert
+                         (Static =>
+                            (if Pattern_Valid (Pattern)
+                             then
+                               Status = Success
+                               and then Syntax_Continuation
+                                          (Pattern,
+                                           Pos,
+                                           Top - 1,
+                                           Repeated_Atom)));
+                     --  A postfix token moves one node from the suffix
+                     --  demand to the prefix. Attaching it replaces an
+                     --  existing atom, so the root count is unchanged.
+                     pragma
+                       Assert
+                         (Static =>
+                            (if Pattern_Valid (Pattern)
+                             then
+                               (Parser_Requirement (Pattern) <= Max_Nodes)
+                               = Fits
+                                   (Remaining
+                                      (Pattern, Pos, Top - 1, Repeated_Atom),
+                                    (Spans (Top).Below
+                                     + Weight (Used, Current))
+                                    + 1)));
+                     N.Left := Current.Atom;
                      Add (N, Id);
                      pragma
                        Assert
@@ -3135,15 +3556,12 @@ is
                                   Spans (Top).Term_Last,
                                   Pos,
                                   Factor_Grammar)));
-                     Frames (Top).Atom := Id;
-                     Frames (Top).Quantified := True;
+                     Current.Atom := Id;
+                     Current.Quantified := True;
                   end if;
 
                   Cursor := Pos;
-                  pragma
-                    Assert
-                      (Static =>
-                         (if Status = Success then Frames_Syntax (Nodes)));
+                  pragma Assert (Static => Token_Valid);
 
                when '}' | ']'             =>
                   Status := Syntax_Error;
@@ -3151,61 +3569,73 @@ is
                when others                =>
                   Flush_Atom;
                   Pos := Pos - 1;
-                  Scan_Leaf (Pattern, Pos, N, Token_Status);
+                  Scan_Leaf (Pattern, Pos, N, Bytes, Token_Status);
+                  pragma
+                    Assert
+                      (Static =>
+                         (if Pattern_Valid (Pattern)
+                          then
+                            Token_Status = Success
+                            and then Syntax_Continuation
+                                       (Pattern, Pos, Top - 1, Plain_Atom)));
                   if Token_Status /= Success then
                      Status := Token_Status;
                   end if;
-                  Add (N, Id);
                   pragma
                     Assert
                       (Static =>
                          (if Status = Success
                           then
-                            Grammar
-                              (Pattern,
-                               Nodes,
-                               Id,
-                               Cursor,
-                               Pos,
-                               Atom_Grammar)));
-                  Frames (Top).Atom := Id;
-                  Cursor := Pos;
+                            Leaf_Syntax
+                              (Pattern, Cursor, Pos, N, Leaf_Set (N, Bytes))));
+                  if Status = Success
+                    and then N.Is_Class
+                    and then C = '['
+                    and then Used < Max_Nodes
+                  then
+                     if Nodes.Capacity = Max_Nodes then
+                        N.Slot := Used + 1;
+                     else
+                        pragma Assert (Static => Pos - Cursor >= 3);
+                        pragma Assert (Static => Pos / 3 > Cursor / 3);
+                        pragma Assert (Static => Pos / 3 <= Nodes.Masks);
+                        N.Slot := Pos / 3;
+                     end if;
+                  end if;
                   pragma
                     Assert
                       (Static =>
-                         (if Status = Success then Frames_Syntax (Nodes)));
-
+                         (if Status = Success
+                            and then Used < Max_Nodes
+                            and then N.Is_Class
+                            and then N.Slot = 0
+                          then Bytes = Byte_Set'[others => True]));
+                  Add (N, Id, Bytes);
+                  if Status = Success then
+                     pragma
+                       Assert
+                         (Static => Alphabet (Nodes, N) = Leaf_Set (N, Bytes));
+                     Lemma_Leaf_Grammar
+                       (Pattern, Nodes, Id, Cursor, Pos, N, Bytes);
+                  end if;
+                  Current.Atom := Id;
+                  Cursor := Pos;
+                  pragma Assert (Static => Token_Valid);
             end case;
-            Cursor := Pos;
-            pragma Assert (Static => Top - 1 <= Cursor);
-            pragma
-              Assert
-                (Static =>
-                   (if Pattern_Valid (Pattern)
-                    then
-                      Status /= Syntax_Error
-                      and then (if Status = Success
-                                then
-                                  Syntax_Continuation
-                                    (Pattern,
-                                     Cursor,
-                                     Top - 1,
-                                     Pending (Frames (Top))))));
-            pragma
-              Assert
-                (Static => (if Status = Success then Frames_Syntax (Nodes)));
          end;
       end loop;
-      pragma
-        Assert (Static => (if Status = Success then Frames_Syntax (Nodes)));
       if Status = Success then
          if Top /= 1 then
             Status := Syntax_Error;
          else
             Flush_Term;
             pragma Assert (Static => Spans (1).First = 0);
-            Root := Frames (1).Expr;
+            Root := Current.Expr;
             pragma Assert (Root <= Used);
+            if Status = Success then
+               pragma Assert (Static => Leaves_Fit);
+               Lemma_Byte_Nodes (Nodes, Nodes, Root, Used);
+            end if;
 
          end if;
       end if;

@@ -336,10 +336,12 @@ package body Gitignore is
       declare
          New_Screen : Screen :=
            (Negated => Negated, Dir_Only => Dir_Only, others => <>);
-         New_Code   : Glob_Re.Program;
+         Expr       : constant String := To_Regex (Pattern (First .. Last));
+         Budget     : constant Glob_Re.Program_Size :=
+           Glob_Re.Capacity_For (Expr);
+         New_Code   : Glob_Re.Program (Budget.States, Budget.Classes);
       begin
-         Glob_Re.Compile
-           (To_Regex (Pattern (First .. Last)), New_Code, Status);
+         Glob_Re.Compile (Expr, New_Code, Status);
          if Status = Glob_Re.Success then
             Required_Literals
               (Pattern (First .. Last), New_Screen.Head, New_Screen.Tail);

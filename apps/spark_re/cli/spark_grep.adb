@@ -25,8 +25,6 @@ procedure Spark_Grep is
    End_Options  : Boolean := False;
    File_Args    : array (1 .. Argument_Count) of Natural := [others => 0];
    File_Count   : Natural := 0;
-   Code         : Regex.Program;
-   Status       : Regex.Compile_Status;
    Any_Selected : Boolean := False;
    Index        : Positive := 1;
 
@@ -60,8 +58,8 @@ procedure Spark_Grep is
       end if;
    end Take_Pattern;
 
-   procedure Process_Input is
-      Work : Regex.Matcher (Regex.State_Count (Code));
+   procedure Process_Input (Code : Regex.Program) is
+      Work : Regex.Matcher (Regex.Workspace_Size (Code));
       procedure Filter (Name : String; Standard : Boolean) is
          File           : Files.File_Type;
          Line, Selected : Natural := 0;
@@ -211,12 +209,19 @@ begin
       Pattern.Text :=
         To_Unbounded_String (Front.Escape_Literal (To_String (Pattern.Text)));
    end if;
-   Regex.Compile (To_String (Pattern.Text), Code, Status);
-   if Status /= Regex.Success then
-      Grep_Diag.Error ("pattern: " & Status'Image);
-      return;
-   end if;
-   Process_Input;
+   declare
+      Expr   : constant String := To_String (Pattern.Text);
+      Budget : constant Regex.Program_Size := Regex.Capacity_For (Expr);
+      Code   : Regex.Program (Budget.States, Budget.Classes);
+      Status : Regex.Compile_Status;
+   begin
+      Regex.Compile (Expr, Code, Status);
+      if Status /= Regex.Success then
+         Grep_Diag.Error ("pattern: " & Status'Image);
+         return;
+      end if;
+      Process_Input (Code);
+   end;
    Set_Exit_Status (Front.Exit_Code (Grep_Diag.Had_Error, Any_Selected));
 exception
    when E : others =>

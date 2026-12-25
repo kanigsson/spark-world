@@ -1,6 +1,109 @@
 # Simulator measurements
 
-## Recursive search: traversal, ignore rules and parallelism
+## Comparing the three Ada engines
+
+Run `make bench` in `apps/spark_re` for a local comparison. The
+[driver](../tests/bench_regex.adb) reads the current kernel sources once
+and checks that every engine gives the same result on every record.
+[Regex_Workloads](../tests/regex_workloads.adb) defines the patterns,
+including the equivalent whole-record expressions for `GNAT.Regexp`.
+The two Regpat timing controls for `^a{1,2}?b$` and `^a*?a$` use greedy
+repetition. A wrong answer would invalidate a speed comparison. The
+correctness tests exercise the lazy forms directly in spark_re.
+
+The timing columns are median microseconds per batch of `records` or
+per compilation. Each trial doubles its iteration count until it lasts
+at least 10 ms and then measures five samples. A search has a precompiled
+pattern and includes scanning and counting all hits. `reuse` initializes
+one workspace before timing. `once` calls `Search` for each record.
+`build-sized` includes `Capacity_For` and compilation, `known` compiles
+into a pre-sized object, and `default` reuses an object with the full
+budget. The Regexp compilation trial includes finalization.
+
+The last four columns measure the objects themselves in bytes. `code`
+is a sized SPARK program, `work` a separate reusable matcher, `pat` a
+Regpat pattern, and `dfa-handle` only the Regexp handle. The handle
+points to additional heap storage. None of these four columns measures
+temporary stack use.
+
+To reproduce the source workload below after changing `src/`, first
+build the driver, then run it on the frozen input. These commands
+assume the working directory is `apps/spark_re`.
+
+```sh
+gprbuild -P tools.gpr -j4 bench_regex.adb
+input=$(mktemp)
+rev=47dfb07d4008984c734c0d32bbc82571d6c2f20e
+git -C ../.. ls-tree -r --name-only "$rev" apps/spark_re/src |
+  while read -r file; do git -C ../.. show "$rev:$file"; done > "$input"
+sha256sum "$input"
+bin/bench_regex "$input"
+```
+
+This gives 10,629 records totalling 373,427 bytes excluding LF.
+The SHA-256 of the file with delimiters is
+`c553874b3939d58752c1fd1bf5751bf15314b8f5298ef482316fc6a80017c5f8`.
+
+## Frozen comparison on 25 December 2026
+
+GNAT Pro 28.0w (20261213-162), Ada 2022, `-O2` and runtime checks,
+Linux x86-64 on a Ryzen 9 3950X. Seven launches per version on CPU 12,
+alternating the order. Concurrent proof jobs excluded CPUs 12 and 28,
+which share a physical core. All engines agreed on every timed record.
+
+These are milliseconds for one pass per source expression, adding
+per-expression medians. The 20 passes cover 212,580 record searches.
+The second row removes `.*(Alphabet|Pattern)`, which took 403 ms on
+Regpat. The baseline used the same driver inputs and a reusable matcher.
+
+| Source searches | Baseline `47dfb07d` | Reusable | One-shot | GNAT.Regpat | GNAT.Regexp |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| All 20 | 134.00 | 12.65 | 12.70 | 687.15 | 18.88 |
+| Other 19 | 116.40 | 12.20 | 12.24 | 284.26 | 17.85 |
+
+Of the 44 cases including 24 microbenchmarks, reusable matching took
+less time than Regpat in 42, Regexp in 32 and both in 30. One-shot
+matching had the same counts. Regpat won on the trailing literal
+`needle` and the unanchored end of `^a{1,128}b`. Regexp did especially
+well on short records and repeated delimited fields. These counts
+weight the cases equally. The driver deliberately probes several
+different repetition strategies.
+
+Compilation tells a different story. Median microseconds across the 44
+cases were 0.272 for Regpat, 0.511 for a previously sized program,
+0.781 with default capacity, 0.919 including sizing and 34.207 for
+Regexp. Regpat compiled faster on all 44 cases. Sizing saves space and
+needs another pass over the pattern.
+
+### Measured storage in bytes
+
+A separate probe measured the deepest modified byte on a fresh painted
+stack and wrapped allocator calls. The table uses per-case medians
+across the same 44 cases. Retained storage includes the sized program
+and any reusable workspace or live heap requests. The combined column
+adds retained and stack bytes for each case before taking its median.
+
+| Engine | Retained | Additional match stack | Combined |
+| --- | ---: | ---: | ---: |
+| Reusable | 132 | 720 | 862 |
+| One-shot | 84 | 704 | 814 |
+| GNAT.Regpat | 96 | 1,320 | 1,388 |
+| GNAT.Regexp | 1,446 | 232 | 1,678 |
+
+No match made a measured heap or secondary stack request. Inputs,
+reserved but untouched stack, allocator metadata and executable code
+are excluded. These are observations on individual matches. They
+give neither a worst-case stack bound nor total process memory.
+For many retained patterns, the program sizes matter separately.
+A bare `Program` reserves 24,624 bytes. Sizing produced 60–220 bytes
+on these cases, before any workspace.
+
+## Earlier experiments
+
+The following results record earlier implementations and their own
+workloads. They include optimizations that were subsequently replaced.
+
+### Recursive search: traversal, ignore rules and parallelism
 
 These measurements are about `spark-rg`'s front end rather than the simulator.
 The corpus is a checkout of the SPARK 2014 sources, 1.8 GB on disk excluding
@@ -57,14 +160,14 @@ scans at a near-constant 390 MB/s whatever the pattern, against ripgrep's
 3.5 GB/s on a literal and 0.9 GB/s on `e`, which no literal prefilter can
 accelerate. The literal cases differ by 9 to 13 times and `e` by 2.2, so the gap
 on realistic patterns is the SIMD literal prefilter rather than the speed of the
-automaton. That is the measurement behind the Tier 2 ordering in `ROADMAP.md`.
+automaton. The current matcher uses byte and literal prefix filters.
 
 Nothing here touches the library. The changes are confined to the command line
 code, which has always been outside the SPARK proof boundary: a compiled
 `Program` is read-only, every matching entry point has `Global => null`, and
 each worker declares its own `Matcher`, so the crew shares no mutable state.
 
-## Workspace reuse across records
+### Workspace reuse across records
 
 Compared with `e283872` using the same GNAT Pro 27 release toolchain on x86-64
 Linux. Each invocation uses `-hc`, including startup, compilation and I/O.
@@ -126,10 +229,9 @@ python3 tests/bench_workspace.py --before /path/to/before --after bin \
 ```
 
 The JSON includes every sample, corpus sizes and hashes, and executable hashes.
-`PROOF.md` records the 3,942-check baseline (one timeout), the fully proved
-4,037-check result, flow analysis, and both test modes.
+See [PROOF.md](PROOF.md) for the current workspace contract.
 
-## Start-byte skipping
+### Start-byte skipping
 
 The start-byte filter and skip loop were compared with the committed sparse-set
 baseline `355f448`, using the same release toolchain and sequential methodology
@@ -159,7 +261,7 @@ and summaries add fixed storage
 to each compiled program, and their construction adds work at compile time.
 These measurements are not a general throughput guarantee.
 
-## Generation-stamped sparse sets
+### Generation-stamped sparse sets
 
 The generation-stamped simulator was compared with commit `4c84e82`, using
 release builds from the same GNAT Pro 27 toolchain on x86-64 Linux. Each case

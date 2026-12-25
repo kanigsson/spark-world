@@ -6,7 +6,9 @@ with Spark_Cli;
 
 procedure Test_Matcher is
    use type Regex.Compile_Status;
-   P         : Regex.Program;
+   Budget    : constant Regex.Program_Size :=
+     Regex.Capacity_For (Argument (3));
+   P         : Regex.Program (Budget.States, Budget.Classes);
    Status    : Regex.Compile_Status;
    Whole     : constant Boolean := Argument (1) = "whole";
    Delimiter : constant Character :=
@@ -18,7 +20,7 @@ begin
       raise Program_Error with "test pattern did not compile";
    end if;
    declare
-      Work : Regex.Matcher (Regex.State_Count (P));
+      Work : Regex.Matcher (Regex.Workspace_Size (P));
       procedure Record_Line (Text : String; Stop : out Boolean) is
          Search_Result, Whole_Result, Again : Boolean;
       begin

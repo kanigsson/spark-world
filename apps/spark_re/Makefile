@@ -5,7 +5,7 @@ include ../../tools/project.mk
 #  Pinned: this project proves clean under the pinned prover, so it states
 #  which prover that is rather than trusting PATH. See tools/toolchain.mk.
 GNATPROVE ?= $(SPARK_WORLD_PROVE)
-.PHONY: build test test-contracts flow prove prove-front
+.PHONY: build test test-contracts bench flow prove prove-generic prove-client prove-front
 build:
 	$(GPRBUILD) -P tools.gpr -j$(JOBS)
 test: build
@@ -24,15 +24,31 @@ test-contracts:
 	SPARK_GREP=bin/checks/spark-grep python3 tests/test_cli.py
 	SPARK_RG=bin/checks/spark-rg python3 tests/test_rg.py
 	SPARK_MATCHER_TEST=bin/checks/test_matcher python3 tests/test_matcher.py
+#  Use release code for all three engines. Only the benchmark loads files.
+bench:
+	$(GPRBUILD) -P tools.gpr -j$(JOBS) bench_regex.adb
+	bin/bench_regex src/*.ad?
 flow:
 	$(GNATPROVE) -P spark_re.gpr --mode=flow -j$(JOBS)
 prove:
 	$(GNATPROVE) -P spark_re.gpr --level=4 --counterexamples=off -j$(JOBS)
 
-#  The shared CLI front end, proved away from the library's run: level 2
-#  discharges all of it in seconds, and keeping it separate means a clean
-#  result here is not buried inside a run that the library's one open check
-#  makes fail. The crate depends on nothing, which is what keeps this run to
-#  its own units and lets an unproved check be an error here.
+#  A separate instantiation checks the kernel with symbolic storage
+#  limits. Keep the proof reports independent of the default instance.
+#  Set both tools.gpr timeouts explicitly. Otherwise the imported
+#  ore project can supply its 180-second timeout even for a unit run.
+prove-generic:
+	$(GNATPROVE) -P tools.gpr --subdirs=generic -u verify_budgets.ads proof_budgets.adb \
+	  --level=4 --timeout=60 --counterexamples=off --warnings=error --checks-as-errors=on -j$(JOBS)
+
+#  Check a complete call sequence using only the public interface.
+#  Keep a separate object directory so reports for other tools.gpr
+#  dependencies cannot contribute stale checks to this unit-only run.
+prove-client:
+	$(GNATPROVE) -P tools.gpr --subdirs=client -u verify_client.adb \
+	  --level=2 --timeout=10 --warnings=error --checks-as-errors=on -j$(JOBS)
+
+#  Shared front-end decisions have no dependency on the regex engine.
+#  Level 2 discharges their contracts in a few seconds.
 prove-front:
 	$(GNATPROVE) -P common/grep_front/grep_front.gpr --level=2 -j$(JOBS)
