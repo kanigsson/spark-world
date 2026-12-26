@@ -1,0 +1,93 @@
+# shx
+
+A single-file terminal editor for Linux, with Helix-style selection followed
+by action. From the repository root, run
+
+```sh
+make -C apps/shx
+apps/shx/bin/shx /tmp/example.adb
+```
+
+Type `i` to insert text and Escape to return to normal mode. Try `gg`, `x`,
+`y`, `p` to duplicate the first complete line and `u` to undo. Type `:wq`
+and press Enter to save and exit.
+
+## Keys
+
+| Keys | Action |
+| --- | --- |
+| `h j k l`, arrows | Move left, down, up, right |
+| `w e b` | Select a word with trailing space, through a word end, or back to a word start |
+| `gg ge gh gl` | First line, last line, line start, line end |
+| `v`, Escape | Toggle selection extension, return to normal mode |
+| `x % ;` | Select line including newline, select all, collapse at head |
+| `i a`, `I A` | Insert before or after selection, at line start or end |
+| `o O` | Open a line below or above |
+| `d c r` | Delete, change, or replace each selected character with the next key |
+| `y p P` | Yank to the editor register, paste after or before |
+| `u U` | Undo or redo one change, grouping a whole insert session |
+| `/`, `n N` | Search literal text with wraparound, next or previous match |
+| `:w :q :wq` | Write, quit if saved, write and quit |
+| `:stash :q!` | Quit keeping a recovery draft, or quit discarding it |
+
+Motions accept counts, e.g. `3j`, `2x`, `42gg`. The gold cell marks the
+selection head and turns green in insert mode. The bottom rows show mode,
+`[+]` for changes, line and display column, filename, prompts and errors.
+
+Enter copies leading indentation. Tab inserts a tab, displayed at four-column
+stops. In terminals supporting bracketed paste, pasted text is one insertion
+at the cursor, without automatic indentation. The decoder handles text, tabs
+and newlines. Other control sequences may be dropped. On terminals without
+bracketed paste, enter insert mode before pasting plain text.
+
+## Saving and recovery
+
+The original changes only on an explicit write. A private draft under
+`$XDG_STATE_HOME/shx/` (default `~/.local/state/shx/`) stores a fingerprint
+of the opened file, selection and unsaved text. Its name is derived from the
+absolute filename. A lock prevents another shx session using the same state
+directory from sharing that draft.
+
+With pending edits, shx aims to replace the draft every half second and
+checks again on orderly termination. A sudden kill can lose recent changes.
+On reopening the same path, press `r` to restore, `d` to discard, or `q` to
+leave the draft untouched. Undo after restoring returns to the version on disk.
+If the file changed since the draft was made, inspect both versions before
+writing. A subsequent save replaces the version you opened.
+
+Writes stage a complete file in the destination directory, sync it and rename
+it into place. An existing document must belong to you and be writable. shx
+checks its bytes against the last open or save and refuses a detected conflict.
+Use `:stash` to keep your edits in that case. Independent writers can race the
+last check. A new file uses no-replace publication and private permissions.
+Replacement preserves ordinary permission bits and group, but changes inode
+and does not copy extended attributes or ACLs. A kill may leave a staging file.
+Directory entries are not synced, so power-loss durability is outside scope.
+
+## Current limits
+
+- One buffer, one selection, one internal register. Undo and redo each keep
+  up to 128 snapshots within a 16 MiB text budget. Search accepts 256 characters.
+- Up to 262,144 Unicode scalar values, UTF-8 without NUL, uniform LF or CRLF,
+  with or without a final newline. Only regular files with one link or new
+  paths are supported. Final symlinks are refused.
+- Motions use scalar positions. Combining characters and controls are shown
+  as placeholders. Non-ASCII word characters share one class. Long lines
+  scroll horizontally. The viewport uses at most 120 rows by 300 columns.
+- [Source_Syntax](../../libs/source_syntax/README.md) supplies lexical
+  highlighting, including Ada/SPARK. Each displayed revision rebuilds the
+  line index and token colors. There is no language server.
+
+## Verification
+
+Run `make test`, `make test-contracts`, `make flow`, `make prove` and
+`make format-check` here. The PTY tests drive the executable, including
+reopening a draft after SIGKILL and checking external write conflicts.
+
+The SPARK core proves exact replacement of a half-open range including
+unchanged prefix and suffix, rejection without mutation, line boundaries,
+selection bounds and anchor preservation on extension, edit range planning,
+post-edit cursor placement, and that returned search hits match. Proof also
+covers safety and termination in these units. Key interpretation, full motion
+semantics, history, storage, terminal presentation and recovery behavior rely
+on tests. See [AGENTS.md](AGENTS.md) for the boundary.

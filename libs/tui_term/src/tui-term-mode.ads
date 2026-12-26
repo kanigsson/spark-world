@@ -41,6 +41,9 @@ package Tui.Term.Mode is
    --  A no-op on an inactive Session; Finalize undoes it like everything else.
    procedure Enable_Mouse (S : in out Session);
 
+   --  Request bracketed paste markers until this session ends.
+   procedure Enable_Paste (S : in out Session);
+
    --  The terminal's current size in cells, queried from the kernel
    --  (TIOCGWINSZ) on the given descriptor. Size.Rows/Cols are 0 when the
    --  query fails or the descriptor is not a tty (see Tui.Term.Is_Known).
@@ -57,6 +60,7 @@ private
    type Session is new Ada.Finalization.Limited_Controlled with record
       Is_Active : Boolean := False;
       Mouse_On  : Boolean := False;
+      Paste_On  : Boolean := False;
       Saved     : Termios_Blob := (others => 0);
    end record;
 

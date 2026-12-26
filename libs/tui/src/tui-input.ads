@@ -60,6 +60,8 @@ is
       F10,
       F11,
       F12,
+      Paste_Start,
+      Paste_End,
       Mouse_Press,
       Mouse_Release,
       Mouse_Motion, --  button down / up / drag
@@ -224,6 +226,8 @@ private
          when 21     => F10,
          when 23     => F11,
          when 24     => F12,
+         when 200    => Paste_Start,
+         when 201    => Paste_End,
          when others => Unknown);
 
    function Simple_Model (B : Byte; Alt : Boolean) return Key_Event

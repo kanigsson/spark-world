@@ -133,6 +133,11 @@ begin
    Decode ((1 => 16#FF#), False, E, N);
    Check (N = 1 and then E.Kind = Unknown, "0xFF -> Unknown");
 
+   Decode ([16#1B#, C ('['), C ('2'), C ('0'), C ('0'), C ('~')], False, E, N);
+   Check (N = 1 and then E.Kind = Paste_Start, "start bracketed paste");
+   Decode ([16#1B#, C ('['), C ('2'), C ('0'), C ('1'), C ('~')], False, E, N);
+   Check (N = 1 and then E.Kind = Paste_End, "end bracketed paste");
+
    Decode ((16#F0#, 16#9F#, 16#98#, 16#80#), False, E, N);
    Check
      (N = 1 and then E.Kind = Char and then E.Code = 16#1F600#,

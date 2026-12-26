@@ -1,0 +1,220 @@
+"""Drive the real terminal, filesystem, edit history and recovery path."""
+
+import fcntl
+import os
+from pathlib import Path
+import pty
+import select
+import signal
+import struct
+import subprocess
+import sys
+import tempfile
+import termios
+import time
+import unittest
+
+SHX = Path(__file__).resolve().parents[1] / "bin/shx"
+ESC = b"\x1b"
+WRITE = b":wq\r"
+
+
+class Session:
+    def __init__(self, path):
+        self.master, slave = pty.openpty()
+        self.resize(12, 72)
+        self.process = subprocess.Popen(
+            [SHX, path], stdin=slave, stdout=slave, stderr=slave,
+            env=dict(os.environ, XDG_STATE_HOME=str(path.parent)),
+        )
+        os.close(slave)
+        self.output = b""
+
+    def resize(self, rows, cols):
+        fcntl.ioctl(self.master, termios.TIOCSWINSZ, struct.pack("HHHH", rows, cols, 0, 0))
+
+    def expect(self, text):
+        deadline = time.monotonic() + 4
+        data = b""
+        while text not in data and time.monotonic() < deadline:
+            if select.select([self.master], [], [], 0.1)[0]:
+                try:
+                    data += os.read(self.master, 65536)
+                except OSError:
+                    break
+        self.output += data
+        if text not in data:
+            raise AssertionError((text, self.output[-800:]))
+        return data
+
+    def send(self, keys):
+        os.write(self.master, keys)
+
+    def finish(self, keys=WRITE):
+        self.send(keys)
+        self.expect(b"\x1b[?1049l")
+        assert self.process.wait(timeout=3) == 0, self.output[-500:]
+
+    def kill(self):
+        self.process.kill()
+        self.process.wait(timeout=3)
+
+    def close(self):
+        if self.process.poll() is None:
+            self.kill()
+        os.close(self.master)
+
+
+class TestEditor(unittest.TestCase):
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.root = Path(tmp.name)
+        self.path = self.root / "example.adb"
+
+    def start(self, content=None, ready=b"NORMAL"):
+        if content is not None:
+            self.path.write_bytes(content)
+        s = Session(self.path)
+        self.addCleanup(s.close)
+        s.expect(ready)
+        return s
+
+    def snapshots(self):
+        return list((self.root / "shx").glob("*.recover"))
+
+    def test_edit(self):
+        for before, keys, after in [
+            ("abc", b"\x1b[200~:q!\n  text\x1b[201~", ":q!\n  textabc"),
+            ("abc", b"i\x1b[200~hi\n  :wq\x1b[201~" + ESC + b"u", "abc"),
+            ("abc", b"vlcHi" + ESC, "Hic"),
+            ("abc", b"llvhd", "a"),
+            ("abc", b"vllrZ", "ZZZ"),
+            ("abc", b"%d", ""),
+            ("", b"ia\tb\rc\x7fd" + ESC, "a\tb\nd"),
+            ("one two three", b"wd", "two three"),
+            ("one two three", b"2wd", "three"),
+            ("one two three", b"wwd", "one three"),
+            ("one two three", b"ed", " two three"),
+            ("one two three", b"glbd", "one two "),
+            ("one\ntwo\nthree\n", b"2xd", "three\n"),
+            ("one\ntwo\nthree\n", b"xxd", "three\n"),
+            ("a\nb\n", b"xyjp", "a\nb\na\n"),
+            ("a\nb", b"xyjp", "a\nb\na\n"),
+            ("a\nb\nc", b"3ggrX", "a\nb\nX"),
+            ("  a\nb", b"ohello" + ESC, "  a\n  hello\nb"),
+            ("  a\nb", b"Ob" + ESC, "  b\n  a\nb"),
+            ("abcdef\nx\n123456", b"4ljjrQ", "abcdef\nx\n1234Q6"),
+            ("abc", b"i123" + ESC + b"u", "abc"),
+            ("abc", b"i123" + ESC + b"uU", "123abc"),
+            ("abc", b"%cde" + ESC + b"uU", "de"),
+            ("abc", b"duiX" + ESC + b"U", "Xabc"),
+            ("a b a b", b"/b\rncz" + ESC, "a b a z"),
+            ("αβ界", b"lci" + ESC, "αi界"),
+            ("a\r\nb\r\n", b"oj" + ESC, "a\r\nj\r\nb\r\n"),
+            ("a", b"a" + "É界🙂".encode() + ESC, "aÉ界🙂"),
+        ]:
+            with self.subTest(before=before, keys=keys):
+                s = self.start(before.encode())
+                s.finish(keys + WRITE)
+                self.assertEqual(self.path.read_bytes(), after.encode())
+
+    def test_capacity(self):
+        content = b"a" * 262144
+        s = self.start(content)
+        s.send(b"ib")
+        s.expect(b"Buffer full")
+        s.finish(ESC + WRITE)
+        self.assertEqual(self.path.read_bytes(), content)
+
+    def test_stash_new_file(self):
+        self.start().finish(b"ihello" + ESC + b":stash\r")
+        self.assertFalse(self.path.exists())
+        self.start(ready=b"Recovery").finish(b"r" + WRITE)
+        self.assertEqual(self.path.read_bytes(), b"hello")
+
+    def test_new_file_conflict(self):
+        s = self.start()
+        self.path.write_bytes(b"created elsewhere")
+        s.send(b"idraft" + ESC + WRITE)
+        s.expect(b"save refused")
+        s.finish(b":stash\r")
+        self.assertEqual(self.path.read_bytes(), b"created elsewhere")
+        self.assertTrue(self.snapshots())
+
+    def test_save_point(self):
+        s = self.start(b"abc")
+        s.send(b"rX:w\ru:q\r")
+        s.expect(b"Unsaved changes")
+        s.finish(b"U:q\r")
+        self.assertEqual(self.path.read_bytes(), b"Xbc")
+        self.assertFalse(self.snapshots())
+
+    def test_no_overwrite_on_quit(self):
+        s = self.start(b"before")
+        s.send(b"%cafter" + ESC + b":q\r")
+        s.expect(b"Unsaved changes")
+        s.finish(b":q!\r")
+        self.assertEqual(self.path.read_bytes(), b"before")
+        self.assertFalse(self.snapshots())
+
+    def test_recovery(self):
+        s = self.start(b"abc")
+        s.send(b"ixyz")
+        s.expect(b"INSERT")
+        for _ in range(80):
+            if self.snapshots():
+                break
+            time.sleep(0.05)
+        s.kill()
+        self.assertEqual(self.path.read_bytes(), b"abc")
+        snapshot, = self.snapshots()
+        self.assertEqual(snapshot.stat().st_mode & 0o777, 0o600)
+        self.start(ready=b"Recovery").finish(b"q")
+        self.start(ready=b"Recovery").finish(b"rrZ" + WRITE)
+        self.assertEqual(self.path.read_bytes(), b"xyzZbc")
+        self.assertFalse(self.snapshots())
+
+    def test_external_change(self):
+        s = self.start(b"before")
+        self.path.write_bytes(b"other")
+        s.send(b"ix" + ESC + WRITE)
+        s.expect(b"save refused")
+        s.process.terminate()
+        self.assertEqual(s.process.wait(timeout=3), 0)
+        self.assertEqual(self.path.read_bytes(), b"other")
+        self.start(ready=b"Disk changed").finish(b"d:q\r")
+        self.assertFalse(self.snapshots())
+
+    def test_new_file(self):
+        self.start().finish(b"ihello" + ESC + WRITE)
+        self.assertEqual(self.path.read_bytes(), b"hello")
+        self.path.chmod(0o750)
+        self.start().finish(b"rH" + WRITE)
+        self.assertEqual(self.path.stat().st_mode & 0o777, 0o750)
+
+    def test_refusals(self):
+        for data in [b"a\0b", b"\xff", b"a\r\nb\n", b"a" * 262145]:
+            self.path.write_bytes(data)
+            s = self.start(ready=b"shx:")
+            self.assertNotEqual(s.process.wait(timeout=3), 0)
+            self.assertEqual(self.path.read_bytes(), data)
+        self.path.unlink()
+        self.path.symlink_to("other")
+        self.start(ready=b"shx:")
+
+    def test_syntax_resize_and_lock(self):
+        s = self.start(b"procedure A is\n" + b"null;\n" * 70)
+        self.assertIn(b"38;5;141m", s.output)
+        self.start(ready=b"already open")
+        s.resize(6, 28)
+        s.process.send_signal(signal.SIGWINCH)
+        s.expect(b"\x1b[6;1H")
+        s.finish(b"70ggrX" + WRITE)
+        self.assertIn(b"Xull;", self.path.read_bytes())
+
+
+if __name__ == "__main__":
+    if sys.argv[1:] and not sys.argv[1].startswith("-"):
+        SHX = Path(sys.argv.pop(1)).resolve()
+    unittest.main()

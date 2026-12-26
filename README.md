@@ -42,6 +42,7 @@ Use `make -C tools/research time OPTIONS="--only forms"` to measure
 - [spark-impact](apps/spark_impact/README.md) selects affected spark-world components in dependency order, explains each selection and can run their Make targets.
 - apps/fuzzy: A fuzzy matcher that can be used as a replacement for fzf
 - apps/git_view: a git history viewer
+- [shx](apps/shx/README.md) is a Helix-style terminal editor with a SPARK editing core and recovery drafts.
 - [spark-review](apps/spark_review/README.md) is a pager-style Git diff viewer with proved histogram comparison and syntax highlighting.
 - [repo](apps/repo/README.md) searches changed lines and edits versioned byte ranges.
 - apps/spark_re: A regex implementation with tools spark-rg and spark-grep

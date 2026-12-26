@@ -119,6 +119,14 @@ package body Tui.Term.Mode is
       Output.Put (ESC & "[?1006h");   --  ... encoded as SGR sequences
    end Enable_Mouse;
 
+   procedure Enable_Paste (S : in out Session) is
+   begin
+      if S.Is_Active and then not S.Paste_On then
+         S.Paste_On := True;
+         Output.Put (ESC & "[?2004h");
+      end if;
+   end Enable_Paste;
+
    overriding
    procedure Finalize (S : in out Session) is
    begin
@@ -128,6 +136,9 @@ package body Tui.Term.Mode is
       S.Is_Active := False;   --  idempotent: a second Finalize is a no-op
 
       --  Undo in the reverse order, then hand the original mode back.
+      if S.Paste_On then
+         Output.Put (ESC & "[?2004l");
+      end if;
       if S.Mouse_On then
          S.Mouse_On := False;
          Output.Put (ESC & "[?1006l");

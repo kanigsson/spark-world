@@ -24,6 +24,11 @@ SS3 sequences (`ESC O x` — application-mode F1–F4 / arrows), SGR mouse repor
 1-based screen position and modifiers; the driver must have asked the terminal
 for them), and `ESC <byte>` as an Alt-modified key.
 
+Bracketed paste markers emit `Paste_Start` and `Paste_End` for CSI 200~
+and CSI 201~. The host enables reporting with `Tui.Term.Mode.Enable_Paste`.
+Payload events still go through the normal decoder. Hosts should treat
+them as text and keep them out of command dispatch.
+
 ### The two design decisions worth knowing
 
 1. **Byte-at-a-time.** `Feed` consumes exactly one byte and emits at most one

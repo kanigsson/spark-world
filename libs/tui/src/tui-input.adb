@@ -83,6 +83,12 @@ is
          when 24     =>
             return F12;
 
+         when 200    =>
+            return Paste_Start;
+
+         when 201    =>
+            return Paste_End;
+
          when others =>
             return Unknown;
       end case;
