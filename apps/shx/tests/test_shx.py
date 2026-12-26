@@ -109,6 +109,13 @@ class TestEditor(unittest.TestCase):
             ("abc", b"i123" + ESC + b"uU", "123abc"),
             ("abc", b"%cde" + ESC + b"uU", "de"),
             ("abc", b"duiX" + ESC + b"U", "Xabc"),
+            ("a b a b", b"/b\rNcz" + ESC, "a b a z"),
+            ("a b a b", b"/b\rnncz" + ESC, "a z a b"),
+            ("abc", b"l/xyz\rrQ", "aQc"),
+            ("abc", b"llvhdurX", "aXX"),
+            ("abc", b"lI." + ESC + b"urX", "Xbc"),
+            ("abc", b"lvA." + ESC + b"urX", "aXX"),
+            ("abc", b"\x1b[200~:q!\x1b[201~u", "abc"),
             ("a b a b", b"/b\rncz" + ESC, "a b a z"),
             ("αβ界", b"lci" + ESC, "αi界"),
             ("a\r\nb\r\n", b"oj" + ESC, "a\r\nj\r\nb\r\n"),
@@ -119,10 +126,43 @@ class TestEditor(unittest.TestCase):
                 s.finish(keys + WRITE)
                 self.assertEqual(self.path.read_bytes(), after.encode())
 
+    def test_history_eviction(self):
+        # 130 replacements fill the entry budget. Large documents instead
+        # hit the text budget after sixteen complete snapshots.
+        for count, retained, size in [(130, 128, 4), (18, 16, 262144)]:
+            with self.subTest(size=size):
+                s = self.start(b"_" * size)
+                chars = bytes(65 + i % 26 for i in range(count))
+                s.finish(b"".join(b"r" + bytes([c]) for c in chars)
+                         + b"u" * count + WRITE)
+                self.assertEqual(self.path.read_bytes(),
+                                 bytes([chars[count - retained - 1]]) + b"_" * (size - 1))
+
+    def test_draft_text_and_selection(self):
+        original = "ab界🙂\r\n".encode()
+        self.start(original).finish(b"rX3lvhh:stash\r")
+        snapshot, = self.snapshots()
+        self.assertEqual(snapshot.read_bytes()[64:], " 4 2\nXb界🙂\r\n".encode())
+        self.start(ready=b"Recovery").finish(b"r;rZ" + WRITE)
+        self.assertEqual(self.path.read_bytes(), "XZ界🙂\r\n".encode())
+
+    def test_corrupt_draft(self):
+        self.start(b"disk").finish(b"ix" + ESC + b":stash\r")
+        snapshot, = self.snapshots()
+        prefix = snapshot.read_bytes()[:64]
+        for data in (b" 0 1\nx", b" 999999999 1\nx", b" 1 3\nx", b" 1 1\n\xff"):
+            snapshot.write_bytes(prefix + data)
+            s = self.start(ready=b"Recovery")
+            s.send(b"r")
+            s.expect(b"RECOVERY")
+            s.finish(b"q")
+            self.assertEqual(snapshot.read_bytes(), prefix + data)
+            self.assertEqual(self.path.read_bytes(), b"disk")
+
     def test_capacity(self):
         content = b"a" * 262144
         s = self.start(content)
-        s.send(b"ib")
+        s.send(b"262144geib")
         s.expect(b"Buffer full")
         s.finish(ESC + WRITE)
         self.assertEqual(self.path.read_bytes(), content)

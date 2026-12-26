@@ -75,8 +75,8 @@ Directory entries are not synced, so power-loss durability is outside scope.
   as placeholders. Non-ASCII word characters share one class. Long lines
   scroll horizontally. The viewport uses at most 120 rows by 300 columns.
 - [Source_Syntax](../../libs/source_syntax/README.md) supplies lexical
-  highlighting, including Ada/SPARK. Each displayed revision rebuilds the
-  line index and token colors. There is no language server.
+  highlighting, including Ada/SPARK. Repainting rebuilds the display index.
+  Token colors are cached by revision. There is no language server.
 
 ## Verification
 
@@ -84,10 +84,20 @@ Run `make test`, `make test-contracts`, `make flow`, `make prove` and
 `make format-check` here. The PTY tests drive the executable, including
 reopening a draft after SIGKILL and checking external write conflicts.
 
-The SPARK core proves exact replacement of a half-open range including
-unchanged prefix and suffix, rejection without mutation, line boundaries,
-selection bounds and anchor preservation on extension, edit range planning,
-post-edit cursor placement, and that returned search hits match. Proof also
-covers safety and termination in these units. Key interpretation, full motion
-semantics, history, storage, terminal presentation and recovery behavior rely
-on tests. See [AGENTS.md](AGENTS.md) for the boundary.
+The SPARK proof starts with a decoded key. [Editor.Transition](src/editor.ads)
+specifies the resulting text, selection, mode, prompts, paste state, history,
+register, revision and I/O request. The key table and single-step motion
+rules are executable specifications of shx's Helix-style behavior. The proof
+covers counted motions, nearest literal hits and misses in both directions,
+exact edit contents, buffer limits, insert grouping, undo and redo, and
+eviction under both history limits.
+
+The proof also covers state changes given file operation results, UTF-8 and
+line-ending conversion, draft contents and validation, cursor visibility and
+the value of every cell in the in-memory frame given syntax colors. Encoding
+and decoding each have a contract for their direction. The PTY suite checks
+round trips through real files.
+
+The app proof uses the shared TUI contracts. Syntax classification, I/O
+dispatch, paths and fingerprints, filesystem and terminal operations, and
+timer and signal handling remain outside it. See [AGENTS.md](AGENTS.md).

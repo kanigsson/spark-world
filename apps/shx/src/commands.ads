@@ -23,9 +23,53 @@ is
       Indent_From  : Position := 1;
       Indent_Count : Length := 0;
    end record;
+   function Indentation (B : Text; A, Limit : Position) return Length
+   with
+     Pre  => A <= Limit,
+     Post =>
+       A + Indentation'Result <= Limit
+       and then (for all I in A .. A + Indentation'Result - 1 =>
+                   B (I) in ' ' | HT)
+       and then (A + Indentation'Result = Limit
+                 or else B (A + Indentation'Result) not in ' ' | HT);
+
    function Plan
      (B : Text; N : Length; S : Selection; Op : Action; Linewise : Boolean)
       return Splice
+   is (declare
+         P      : constant Position := S.Head;
+         Lo     : constant Position := First (S);
+         Hi     : constant Position := Integer'Min (Last (S), N) + 1;
+         A      : constant Position :=
+           (if Op in Open_Above | Open_Below | New_Line
+            then Start (B, P)
+            else 1);
+         At_Pos : constant Position :=
+           (case Op is
+              when Insert | Cut | Change | Substitute => Lo,
+              when Append                             => Hi,
+              when Paste_Before                       =>
+                (if Linewise then Start (B, Lo) else Lo),
+              when Paste_After                        =>
+                (if Linewise
+                 then Integer'Min (N + 1, Finish (B, N, Last (S)) + 1)
+                 else Hi),
+              when Erase_Left                         =>
+                Integer'Max (1, P - 1),
+              when Open_Above                         => A,
+              when Open_Below                         => Finish (B, N, P),
+              when others                             => P);
+       begin
+         (At_Pos,
+          (case Op is
+             when Cut | Change | Substitute => Hi,
+             when Erase_Left                => P,
+             when Erase_Right               => Integer'Min (P + 1, N + 1),
+             when others                    => At_Pos),
+          A,
+          (if Op in Open_Above | Open_Below | New_Line
+           then Indentation (B, A, (if Op = New_Line then P else N + 1))
+           else 0)))
    with
      Pre  => Last (S) <= N + 1,
      Post =>
@@ -61,6 +105,35 @@ is
                  then After'Result = (others => From + Size - 1)
                  else After'Result = (others => From + Size));
 
+   function Match
+     (B : Text; N : Length; Pattern : Wide_Wide_String; P : Position)
+      return Boolean
+   is (P + Pattern'Length - 1 <= N
+       and then B (P .. P + Pattern'Length - 1) = Pattern)
+   with Pre => Pattern'Length in 1 .. Max;
+
+   --  Two inclusive intervals, in traversal order. Empty intervals have
+   --  Lo > Hi. A hit is the nearest in the requested direction.
+   function Nearest
+     (B        : Text;
+      N        : Length;
+      Pattern  : Wide_Wide_String;
+      Lo, Hi   : Natural;
+      Backward : Boolean) return Length
+   with
+     Pre  => Pattern'Length in 1 .. Max and Lo in 1 .. Max + 1 and Hi <= N,
+     Post =>
+       (if Nearest'Result = 0
+        then (for all I in Lo .. Hi => not Match (B, N, Pattern, I))
+        else
+          Nearest'Result in Lo .. Hi
+          and then Match (B, N, Pattern, Nearest'Result)
+          and then (for all I in Lo .. Hi =>
+                      (if (if Backward
+                           then I > Nearest'Result
+                           else I < Nearest'Result)
+                       then not Match (B, N, Pattern, I))));
+
    --  Literal, wrapping search. Return zero on a miss.
    function Find
      (B        : Text;
@@ -71,8 +144,20 @@ is
    with
      Pre  => From <= N + 1 and Pattern'Length in 1 .. Max,
      Post =>
-       Find'Result = 0
-       or else (Find'Result + Pattern'Length - 1 <= N
-                and then B (Find'Result .. Find'Result + Pattern'Length - 1)
-                         = Pattern);
+       (declare
+          Hit : constant Length :=
+            (if Backward
+             then Nearest (B, N, Pattern, 1, From - 1, True)
+             else
+               Nearest (B, N, Pattern, Integer'Min (N, From) + 1, N, False));
+        begin
+          Find'Result
+          = (if Hit /= 0
+             then Hit
+             elsif Backward
+             then Nearest (B, N, Pattern, From, N, True)
+             else Nearest (B, N, Pattern, 1, Integer'Min (N, From), False)))
+       and then (Find'Result = 0
+                 or else (Find'Result <= N
+                          and then Match (B, N, Pattern, Find'Result)));
 end Commands;

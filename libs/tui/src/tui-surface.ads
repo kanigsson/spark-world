@@ -92,12 +92,14 @@ is
    --  The guard used throughout the contracts below.
 
    function Get (S : Surface; R : Row_Index; C : Col_Index) return Cell
-   with Pre => In_Bounds (S, R, C);
+   with Global => null, Pre => In_Bounds (S, R, C);
 
    procedure Set (S : in out Surface; R : Row_Index; C : Col_Index; To : Cell)
    with
-     Pre  => In_Bounds (S, R, C),
-     Post =>
+     Global => null,
+     Always_Terminates,
+     Pre    => In_Bounds (S, R, C),
+     Post   =>
        Get (S, R, C) = To
        --  Frame condition: Set touches exactly one cell. This is the
        --  property the diff relies on, and the reason every mutator

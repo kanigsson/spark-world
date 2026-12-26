@@ -1,63 +1,19 @@
 package body Commands
   with SPARK_Mode
 is
-   function Plan
-     (B : Text; N : Length; S : Selection; Op : Action; Linewise : Boolean)
-      return Splice
-   is
-      Lo   : constant Position := First (S);
-      Hi   : constant Position := Integer'Min (Last (S), N) + 1;
-      P    : Position := S.Head;
-      A, Q : Position;
+   function Indentation (B : Text; A, Limit : Position) return Length is
+      Q : Position := A;
    begin
-      case Op is
-         when Insert                             =>
-            P := Lo;
-
-         when Append                             =>
-            P := Hi;
-
-         when Cut | Change | Substitute          =>
-            return (Lo, Hi, others => <>);
-
-         when Type_Char                          =>
-            null;
-
-         when Erase_Left                         =>
-            return (Integer'Max (1, P - 1), P, others => <>);
-
-         when Erase_Right                        =>
-            return (P, Integer'Min (N + 1, P + 1), others => <>);
-
-         when Paste_Before                       =>
-            P := (if Linewise then Start (B, Lo) else Lo);
-
-         when Paste_After                        =>
-            P :=
-              (if Linewise
-               then Integer'Min (N + 1, Finish (B, N, Last (S)) + 1)
-               else Hi);
-
-         when Open_Above | Open_Below | New_Line =>
-            A := Start (B, P);
-            Q := A;
-            while Q <= N
-              and then (Op /= New_Line or Q < P)
-              and then B (Q) in ' ' | HT
-            loop
-               Q := Q + 1;
-               pragma Loop_Invariant (Q in A .. N + 1);
-               pragma Loop_Variant (Increases => Q);
-            end loop;
-            if Op = Open_Above then
-               P := A;
-            elsif Op = Open_Below then
-               P := Finish (B, N, P);
-            end if;
-            return (P, P, A, Q - A);
-      end case;
-      return (P, P, others => <>);
-   end Plan;
+      while Q < Limit and then B (Q) in ' ' | HT loop
+         Q := Q + 1;
+         pragma Loop_Invariant (Q in A .. Limit);
+         pragma
+           Loop_Invariant
+             (Static => (for all I in A .. Q - 1 => B (I) in ' ' | HT));
+         pragma Loop_Variant (Increases => Q);
+      end loop;
+      return Q - A;
+   end Indentation;
 
    function After
      (Op : Action; From : Position; Size : Length; Add_Break : Boolean)
@@ -72,6 +28,37 @@ is
       end if;
    end After;
 
+   function Nearest
+     (B        : Text;
+      N        : Length;
+      Pattern  : Wide_Wide_String;
+      Lo, Hi   : Natural;
+      Backward : Boolean) return Length is
+   begin
+      if Backward then
+         for I in reverse Lo .. Hi loop
+            if Match (B, N, Pattern, I) then
+               return I;
+            end if;
+            pragma
+              Loop_Invariant
+                (Static =>
+                   (for all J in I .. Hi => not Match (B, N, Pattern, J)));
+         end loop;
+      else
+         for I in Lo .. Hi loop
+            if Match (B, N, Pattern, I) then
+               return I;
+            end if;
+            pragma
+              Loop_Invariant
+                (Static =>
+                   (for all J in Lo .. I => not Match (B, N, Pattern, J)));
+         end loop;
+      end if;
+      return 0;
+   end Nearest;
+
    function Find
      (B        : Text;
       N        : Length;
@@ -79,21 +66,19 @@ is
       Pattern  : Wide_Wide_String;
       Backward : Boolean) return Natural
    is
-      P : Position := From;
+      Hit : Length;
    begin
-      for I in 1 .. N loop
-         pragma Loop_Invariant (P <= N + 1);
-         if Backward then
-            P := (if P = 1 then N else P - 1);
-         else
-            P := (if P >= N then 1 else P + 1);
+      if Backward then
+         Hit := Nearest (B, N, Pattern, 1, From - 1, True);
+         if Hit = 0 then
+            Hit := Nearest (B, N, Pattern, From, N, True);
          end if;
-         if P + Pattern'Length - 1 <= N
-           and then B (P .. P + Pattern'Length - 1) = Pattern
-         then
-            return P;
+      else
+         Hit := Nearest (B, N, Pattern, Integer'Min (N, From) + 1, N, False);
+         if Hit = 0 then
+            Hit := Nearest (B, N, Pattern, 1, Integer'Min (N, From), False);
          end if;
-      end loop;
-      return 0;
+      end if;
+      return Hit;
    end Find;
 end Commands;

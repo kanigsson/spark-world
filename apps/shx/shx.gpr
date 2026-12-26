@@ -23,5 +23,7 @@ project Shx is
    end Compiler;
    package Prove is
       for Proof_Switches ("Ada") use ("--level=2", "--timeout=4", "--report=statistics");
+      -- Split the event relation by command before asking the solvers.
+      for Proof_Switches ("editor.adb") use ("--level=2", "--timeout=4", "--proof=per_path");
    end Prove;
 end Shx;

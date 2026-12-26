@@ -14,5 +14,7 @@ test-contracts:
 	python3 tests/test_shx.py bin/contracts/shx
 
 # Isolate proof summaries from prior runs of the shared libraries.
+# Reject implicit assumptions about calls across that boundary.
 flow prove:
-	$(GNATPROVE) -P shx.gpr --no-subprojects --subdirs=shx-proof --checks-as-errors=on --mode=$@ -j$(JOBS)
+	$(GNATPROVE) -P shx.gpr --no-subprojects --subdirs=shx-proof \
+		--warnings=error --checks-as-errors=on --mode=$@ -j$(JOBS)

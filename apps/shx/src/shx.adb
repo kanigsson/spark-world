@@ -2,8 +2,7 @@ with Ada.Command_Line; use Ada.Command_Line;
 with Ada.Text_IO;
 with Ada.Real_Time;    use Ada.Real_Time;
 with Ada.Exceptions;
-with Editor;
-with Screen;
+with Host;
 with Storage;
 with Tui.Input;
 with Tui.Surface;      use Tui.Surface;
@@ -44,7 +43,7 @@ procedure Shx with SPARK_Mode => Off is
             Changes     : Diff.Change_Array (1 .. Diff.Cell_Count (Frame));
             Count       : Natural;
          begin
-            Screen.Paint (Frame, Name, Failed);
+            Host.Paint (Frame, Name, Failed);
             Output.New_Frame;
             Output.Blit (Frame);
             Prev := Frame;
@@ -59,10 +58,10 @@ procedure Shx with SPARK_Mode => Off is
                   exit Sizes when Result = Input.End_Of_Input;
                   exit when Result = Input.Timed_Out;
                   Redraw := True;
-                  Editor.Handle (Event, Quit);
+                  Host.Handle (Event, Quit);
                   exit Sizes when Quit;
                end loop;
-               if not Editor.Pending then
+               if not Host.Pending then
                   Due := Time_Last;
                   Failed := False;
                elsif Due = Time_Last then
@@ -70,7 +69,7 @@ procedure Shx with SPARK_Mode => Off is
                elsif Clock >= Due then
                   Redraw := Redraw or Failed;
                   begin
-                     Editor.Checkpoint;
+                     Host.Checkpoint;
                      Failed := False;
                      Due := Time_Last;
                   exception
@@ -81,7 +80,7 @@ procedure Shx with SPARK_Mode => Off is
                   end;
                end if;
                if Redraw then
-                  Screen.Paint (Frame, Name, Failed);
+                  Host.Paint (Frame, Name, Failed);
                   Diff.Compute (Prev, Frame, Changes, Count);
                   if Count > 0 then
                      Output.Apply (Changes, Count, Frame);
@@ -91,7 +90,7 @@ procedure Shx with SPARK_Mode => Off is
             end loop;
          end;
       end loop Sizes;
-      Editor.Checkpoint;
+      Host.Checkpoint;
    end Run;
 begin
    if Argument_Count /= 1 or else Argument (1) = "--help" then
@@ -102,7 +101,7 @@ begin
       end if;
       return;
    end if;
-   Editor.Open (Argument (1));
+   Host.Open (Argument (1));
    Run (Argument (1));
 exception
    when E : others =>

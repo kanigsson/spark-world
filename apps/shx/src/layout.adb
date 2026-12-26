@@ -1,0 +1,44 @@
+package body Layout
+  with SPARK_Mode
+is
+   procedure Build (D : Document; L : in out Locations) is
+   begin
+      L (1) := (1, 0);
+      for I in 1 .. D.N loop
+         L (I + 1) := Next (L (I), D.B (I));
+         pragma Loop_Invariant (L (1) = (1, 0));
+         pragma
+           Loop_Invariant (L (I + 1).Line <= I + 1 and L (I + 1).X <= 4 * I);
+         pragma
+           Loop_Invariant
+             (Static =>
+                (for all J in 1 .. I =>
+                   L (J).Line <= J
+                   and then L (J).X <= 4 * (J - 1)
+                   and then L (J + 1) = Next (L (J), D.B (J))));
+      end loop;
+   end Build;
+   function Locate
+     (L : Locations; N : Length; Line : Positive; X : Natural) return Position
+   is
+      Lo  : Position := 1;
+      Hi  : Position := N + 1;
+      Mid : Position;
+   begin
+      while Lo < Hi loop
+         pragma
+           Loop_Invariant
+             (Lo <= Hi and Hi <= N + 1 and Before (L (Lo), Line, X));
+         pragma
+           Loop_Invariant (Hi > N or else not Before (L (Hi + 1), Line, X));
+         pragma Loop_Variant (Decreases => Hi - Lo);
+         Mid := (Lo + Hi + 1) / 2;
+         if Before (L (Mid), Line, X) then
+            Lo := Mid;
+         else
+            Hi := Mid - 1;
+         end if;
+      end loop;
+      return Lo;
+   end Locate;
+end Layout;
