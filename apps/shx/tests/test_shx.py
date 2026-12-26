@@ -16,6 +16,8 @@ import unittest
 
 SHX = Path(__file__).resolve().parents[1] / "bin/shx"
 ESC = b"\x1b"
+PAGE_UP = ESC + b"[5~"
+PAGE_DOWN = ESC + b"[6~"
 WRITE = b":wq\r"
 
 
@@ -102,6 +104,10 @@ class TestEditor(unittest.TestCase):
             ("a\nb\n", b"xyjp", "a\nb\na\n"),
             ("a\nb", b"xyjp", "a\nb\na\n"),
             ("a\nb\nc", b"3ggrX", "a\nb\nX"),
+            ("a\nb\nc", b"262144" + PAGE_DOWN + b"rX", "a\nb\nX"),
+            ("a\nb\nc", b"i!" + PAGE_DOWN + b"?" + ESC, "!a\nb\nc?"),
+            ("a\nb\nc", b"i!" + PAGE_DOWN + b"?" + ESC + b"u", "a\nb\nc"),
+            ("a\nb\nc", b"gev" + PAGE_UP + b"d", ""),
             ("  a\nb", b"ohello" + ESC, "  a\n  hello\nb"),
             ("  a\nb", b"Ob" + ESC, "  b\n  a\nb"),
             ("abcdef\nx\n123456", b"4ljjrQ", "abcdef\nx\n1234Q6"),
@@ -125,6 +131,28 @@ class TestEditor(unittest.TestCase):
                 s = self.start(before.encode())
                 s.finish(keys + WRITE)
                 self.assertEqual(self.path.read_bytes(), after.encode())
+
+    def test_page_motion(self):
+        # The 12-row terminal displays ten lines. Paging from the first
+        # row should reveal line 20 and carry the column past a short line.
+        lines = [b"abc"] * 30
+        lines[10] = b"x"
+        lines[19] = b"bottom"
+        s = self.start(b"\n".join(lines))
+        s.send(b"2l" + PAGE_DOWN)
+        s.expect(b"bottom")
+        s.finish(PAGE_DOWN + b"rZ2" + PAGE_UP + b"rA" + WRITE)
+        lines[20] = b"abZ"
+        lines[0] = b"abA"
+        self.assertEqual(self.path.read_bytes(), b"\n".join(lines))
+
+    def test_page_after_resize(self):
+        s = self.start(b"a\nb\nc\nd\ne\nf\ng\nh\ni\nj\nk")
+        s.resize(6, 28)
+        s.process.send_signal(signal.SIGWINCH)
+        s.expect(b"\x1b[6;1H")
+        s.finish(b"v2" + PAGE_DOWN + b"d" + WRITE)
+        self.assertEqual(self.path.read_bytes(), b"\nj\nk")
 
     def test_history_eviction(self):
         # 130 replacements fill the entry budget. Large documents instead

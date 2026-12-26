@@ -16,7 +16,11 @@ is
       Build (D, L);
       View :=
         Follow
-          (View, L (D.S.Head), Rows, Cols - Margin (L (D.N + 1).Line, Cols));
+          (View,
+           L (D.S.Head),
+           L (D.N + 1).Line,
+           Rows,
+           Cols - Margin (L (D.N + 1).Line, Cols));
       declare
          Title  : constant Wide_Wide_String := Header (V, L (D.S.Head), Name);
          Status : constant Wide_Wide_String := Footer (V);

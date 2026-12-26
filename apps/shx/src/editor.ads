@@ -2,6 +2,7 @@ with Editing;      use Editing;
 with History;      use History;
 with Transactions; use Transactions;
 with Commands;
+with Layout;
 with Keymap;       use Keymap;
 
 package Editor
@@ -483,23 +484,46 @@ is
               when others                       => W = Old and C = Before))
    with Ghost => Static, Pre => Valid (Old);
 
+   --  Translate a page into ordinary vertical steps. Only a decoded
+   --  motion can scroll, so prompt and paste input leave the view alone.
+   subtype Scroll is Integer range -Max .. Max;
+   function Page_Shift
+     (State : Keys; I : Instruction; E : K.Key_Event; Rows : Layout.Extent)
+      return Scroll
+   is (if I.What = Keymap.Move and E.Kind in K.Page_Up | K.Page_Down
+       then
+         Integer'Min (Max, Repeat (State) * Layout.Page_Height (Rows))
+         * (if I.How = Up then -1 else 1)
+       else 0);
+
+   function Scaled (State : Keys; Shift : Scroll) return Keys
+   is (if Shift = 0 then State else (State with delta Count => abs Shift));
+
+   --  Follow clamps the requested top to the last full page on repaint.
+   function Scrolled (Top : Position; Shift : Scroll) return Position
+   is (Integer'Max (1, Integer'Min (Position'Last, Top + Shift)));
+
    --  The event contract links the key grammar, prompt and paste state,
    --  document transition and outgoing I/O request.
    function Transition
-     (Old, W    : Book;
-      Before, C : Controls;
-      Prev, P   : Paste_State;
-      E         : K.Key_Event;
-      Req       : Request;
-      Result    : Outcome) return Boolean
+     (Old, W       : Book;
+      Before, C    : Controls;
+      Prev, P      : Paste_State;
+      Rows         : Layout.Extent;
+      Old_Top, Top : Position;
+      E            : K.Key_Event;
+      Req          : Request;
+      Result       : Outcome) return Boolean
    is (declare
          State         : constant Keys := Base (Before.Input, E, Prev.Active);
          I             : constant Instruction :=
            Decode (Before.Input, E, Prev.Active);
+         Shift         : constant Scroll := Page_Shift (State, I, E, Rows);
          Decision_Made : constant Decision :=
            IO_Decision (Old, (Before with delta Input => State), I);
        begin
          Req = Decision_Made.IO
+         and Top = Scrolled (Old_Top, Shift)
          and Accumulated (Prev, P, I)
          and Executed
                (Old,
@@ -507,7 +531,7 @@ is
                 Prepared (Before, Prev, State, I, Decision_Made.Info),
                 C,
                 Prev,
-                State,
+                Scaled (State, Shift),
                 I,
                 Result))
    with Ghost => Static, Pre => Valid (Old);
@@ -516,6 +540,8 @@ is
      (W      : in out Book;
       C      : in out Controls;
       Paste  : in out Paste_State;
+      Rows   : Layout.Extent;
+      Top    : in out Position;
       E      : K.Key_Event;
       Req    : out Request;
       Result : out Outcome)
@@ -527,5 +553,17 @@ is
           and then (if Req = Drop_Draft then C.Input.Current = Recovering)
           and then (if Req = Read_Draft then W.Serial < Revision_Id'Last),
         Static  =>
-          Transition (W'Old, W, C'Old, C, Paste'Old, Paste, E, Req, Result));
+          Transition
+            (W'Old,
+             W,
+             C'Old,
+             C,
+             Paste'Old,
+             Paste,
+             Rows,
+             Top'Old,
+             Top,
+             E,
+             Req,
+             Result));
 end Editor;

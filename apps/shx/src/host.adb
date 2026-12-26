@@ -107,12 +107,17 @@ package body Host is
       end if;
    end Checkpoint;
 
-   procedure Handle (Event : Tui.Input.Key_Event; Quit : out Boolean) is
+   procedure Handle
+     (Event : Tui.Input.Key_Event;
+      Rows  : Tui.Surface.Row_Index;
+      Quit  : out Boolean)
+   is
       Req     : Keymap.Request;
       Outcome : Transactions.Outcome;
       Result  : Editor.IO_Result := Editor.Success;
    begin
-      Editor.Handle (W, C, Paste, Event, Req, Outcome);
+      Editor.Handle
+        (W, C, Paste, Positive (Rows), View.Top, Event, Req, Outcome);
       Quit := False;
       if Req = Keymap.Stay then
          return;

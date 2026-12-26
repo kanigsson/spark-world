@@ -198,12 +198,15 @@ is
      (W      : in out Book;
       C      : in out Controls;
       Paste  : in out Paste_State;
+      Rows   : Layout.Extent;
+      Top    : in out Position;
       E      : K.Key_Event;
       Req    : out Request;
       Result : out Outcome)
    is
       State  : constant Keys := Base (C.Input, E, Paste.Active);
       I      : constant Instruction := Decode (C.Input, E, Paste.Active);
+      Shift  : constant Scroll := Page_Shift (State, I, E, Rows);
       Choice : constant Decision :=
         IO_Decision (W, (C with delta Input => State), I);
    begin
@@ -218,7 +221,8 @@ is
         Assert
           (if Req = Drop_Draft
              then I.What = Forget and C.Input.Current = Recovering);
-      Execute (W, C, Paste, State, I, Result);
+      Top := Scrolled (Top, Shift);
+      Execute (W, C, Paste, Scaled (State, Shift), I, Result);
       Accumulate (Paste, I);
    end Handle;
 end Editor;

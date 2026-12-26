@@ -17,6 +17,7 @@ and press Enter to save and exit.
 | Keys | Action |
 | --- | --- |
 | `h j k l`, arrows | Move left, down, up, right |
+| Page Up, Page Down | Move and scroll by one screen of text, keeping the preferred column |
 | `w e b` | Select a word with trailing space, through a word end, or back to a word start |
 | `gg ge gh gl` | First line, last line, line start, line end |
 | `v`, Escape | Toggle selection extension, return to normal mode |

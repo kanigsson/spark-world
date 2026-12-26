@@ -61,13 +61,13 @@ is
    is ((What => Edit, Op => Op, Glyph => C, others => <>));
    function Arrow (Key : K.Key_Kind) return Instruction
    is (case Key is
-         when K.Left    => Motion_Key (Left),
-         when K.Right   => Motion_Key (Right),
-         when K.Up      => Motion_Key (Up),
-         when K.Down    => Motion_Key (Down),
-         when K.Home    => Motion_Key (Home),
-         when K.End_Key => Motion_Key (Line_End),
-         when others    => Simple (Ignore));
+         when K.Left               => Motion_Key (Left),
+         when K.Right              => Motion_Key (Right),
+         when K.Up | K.Page_Up     => Motion_Key (Up),
+         when K.Down | K.Page_Down => Motion_Key (Down),
+         when K.Home               => Motion_Key (Home),
+         when K.End_Key            => Motion_Key (Line_End),
+         when others               => Simple (Ignore));
 
    function Letter (C : Wide_Wide_Character) return Instruction
    is (case C is

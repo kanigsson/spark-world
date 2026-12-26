@@ -7,7 +7,10 @@ is
    procedure Open (Name : String);
    procedure Paint
      (Frame : in out Tui.Surface.Surface; Name : String; Failed : Boolean);
-   procedure Handle (Event : Tui.Input.Key_Event; Quit : out Boolean);
+   procedure Handle
+     (Event : Tui.Input.Key_Event;
+      Rows  : Tui.Surface.Row_Index;
+      Quit  : out Boolean);
    function Pending return Boolean;
    procedure Checkpoint;
 end Host;

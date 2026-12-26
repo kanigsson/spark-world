@@ -58,7 +58,7 @@ procedure Shx with SPARK_Mode => Off is
                   exit Sizes when Result = Input.End_Of_Input;
                   exit when Result = Input.Timed_Out;
                   Redraw := True;
-                  Host.Handle (Event, Quit);
+                  Host.Handle (Event, Rows, Quit);
                   exit Sizes when Quit;
                end loop;
                if not Host.Pending then

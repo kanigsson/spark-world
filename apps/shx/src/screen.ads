@@ -212,6 +212,7 @@ is
                       = Follow
                           (View'Old,
                            Cursor,
+                           L (D.N + 1).Line,
                            Rows,
                            Cols - Margin (L (D.N + 1).Line, Cols))
                       and then (for all R in 1 .. Frame.Rows =>

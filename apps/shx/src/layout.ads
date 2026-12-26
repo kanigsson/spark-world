@@ -78,24 +78,36 @@ is
    function Margin (Total : Position; Cols : Extent) return Natural
    is (if Cols >= 20 then Decimal (Total)'Length + 2 else 0)
    with Post => Margin'Result < Cols;
+   --  Two rows are reserved for the mode line and prompt. Keep movement
+   --  possible even when the terminal is too short to show any text.
+   function Page_Height (Rows : Extent) return Extent
+   is (Integer'Max (1, Rows - 2));
+
    function Follow
-     (Old : Window; Cursor : Point; Rows, Span : Extent) return Window
-   is ((Top  =>
-          (if Rows <= 2 or else Cursor.Line < Old.Top
-           then Cursor.Line
-           elsif Cursor.Line >= Old.Top + Rows - 2
-           then Cursor.Line - (Rows - 2) + 1
-           else Old.Top),
-        Skip =>
-          (if Cursor.X < Old.Skip
-           then Cursor.X
-           elsif Cursor.X + 2 > Old.Skip + Span
-           then Integer'Min (Cursor.X, Cursor.X + 2 - Span)
-           else Old.Skip)))
+     (Old : Window; Cursor : Point; Total : Position; Rows, Span : Extent)
+      return Window
+   is (declare
+         Height   : constant Extent := Page_Height (Rows);
+         Last_Top : constant Position := Integer'Max (1, Total - Height + 1);
+       begin
+         (Top  =>
+            Integer'Max
+              (Cursor.Line - Height + 1,
+               Integer'Min (Cursor.Line, Integer'Min (Last_Top, Old.Top))),
+          Skip =>
+            (if Cursor.X < Old.Skip
+             then Cursor.X
+             elsif Cursor.X + 2 > Old.Skip + Span
+             then Integer'Min (Cursor.X, Cursor.X + 2 - Span)
+             else Old.Skip)))
    with
      Post =>
        (if Rows > 2
         then Cursor.Line in Follow'Result.Top .. Follow'Result.Top + Rows - 3)
+       and (if Cursor.Line <= Total
+            then
+              Follow'Result.Top
+              <= Integer'Max (1, Total - Page_Height (Rows) + 1))
        and Cursor.X in Follow'Result.Skip .. Follow'Result.Skip + Span - 1
        and (if Span >= 2 then Cursor.X + 1 < Follow'Result.Skip + Span);
 end Layout;
