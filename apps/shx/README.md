@@ -101,4 +101,6 @@ round trips through real files.
 
 The app proof uses the shared TUI contracts. Syntax classification, I/O
 dispatch, paths and fingerprints, filesystem and terminal operations, and
-timer and signal handling remain outside it. See [AGENTS.md](AGENTS.md).
+timer and signal handling remain outside it. See [AGENTS.md](AGENTS.md) and
+[docs/ROADMAP.md](docs/ROADMAP.md) for the planned buffer and microkernel
+plugin architecture.
