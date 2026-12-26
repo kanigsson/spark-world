@@ -93,6 +93,12 @@ covers counted motions, nearest literal hits and misses in both directions,
 exact edit contents, buffer limits, insert grouping, undo and redo, and
 eviction under both history limits.
 
+The core also supports [atomic batches of replacements](docs/ROADMAP.md#logical-text-and-transactions)
+for future editing commands. The native tests exercise the batch API directly.
+The proof covers the exact resulting text, both selection endpoints, rejection
+without side effects and restoration by one undo. The editor still exposes
+one selection and the keys above.
+
 The proof also covers state changes given file operation results, UTF-8 and
 line-ending conversion, draft contents and validation, cursor visibility and
 the value of every cell in the in-memory frame given syntax colors. Encoding
@@ -102,5 +108,4 @@ round trips through real files.
 The app proof uses the shared TUI contracts. Syntax classification, I/O
 dispatch, paths and fingerprints, filesystem and terminal operations, and
 timer and signal handling remain outside it. See [AGENTS.md](AGENTS.md) and
-[docs/ROADMAP.md](docs/ROADMAP.md) for the planned buffer and microkernel
-plugin architecture.
+[docs/ROADMAP.md](docs/ROADMAP.md) for the core interfaces and future work.

@@ -29,9 +29,9 @@ is
      Post =>
        A + Indentation'Result <= Limit
        and then (for all I in A .. A + Indentation'Result - 1 =>
-                   B (I) in ' ' | HT)
+                   Element (B, I) in ' ' | HT)
        and then (A + Indentation'Result = Limit
-                 or else B (A + Indentation'Result) not in ' ' | HT);
+                 or else Element (B, A + Indentation'Result) not in ' ' | HT);
 
    function Plan
      (B : Text; N : Length; S : Selection; Op : Action; Linewise : Boolean)
@@ -109,7 +109,7 @@ is
      (B : Text; N : Length; Pattern : Wide_Wide_String; P : Position)
       return Boolean
    is (P + Pattern'Length - 1 <= N
-       and then B (P .. P + Pattern'Length - 1) = Pattern)
+       and then Slice (B, P, P + Pattern'Length) = Pattern)
    with Pre => Pattern'Length in 1 .. Max;
 
    --  Two inclusive intervals, in traversal order. Empty intervals have

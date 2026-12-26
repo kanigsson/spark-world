@@ -98,7 +98,7 @@ is
          Col      : constant Natural := X - 1;
          P        : constant Position := Locate (L, D.N, Line, Col);
          C        : constant Wide_Wide_Character :=
-           (if P > D.N then LF else D.B (P));
+           (if P > D.N then LF else Element (D.B, P));
          Stop     : constant Positive := L (P).X + Width (C, L (P).X);
          Selected : constant Boolean := P in First (D.S) .. Last (D.S);
        begin

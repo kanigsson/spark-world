@@ -58,7 +58,7 @@ is
                    and H.Marks (J).Id = Old (J + Drop).Id);
          end loop;
          pragma Assert (H.Marks (Keep).Stop = Rest);
-         H.Data (Rest + 1 .. Rest + D.N) := D.B (1 .. D.N);
+         H.Data (Rest + 1 .. Rest + D.N) := Slice (D.B, 1, D.N + 1);
          H.Size := Keep + 1;
          H.Marks (H.Size) := (Rest + D.N, D.S, D.Id);
       end;
@@ -72,7 +72,7 @@ is
    begin
       Push (Dst, D, Serial);
       D.N := M.Stop - A;
-      D.B (1 .. D.N) := Src.Data (A + 1 .. M.Stop);
+      Load (D.B, Src.Data (A + 1 .. M.Stop));
       D.Id := M.Id;
       D.S := M.S;
       Src.Size := Src.Size - 1;

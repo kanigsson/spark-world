@@ -1,3 +1,4 @@
+with Editing.Splices;
 with Editing;  use Editing;
 with History;  use History;
 with Commands; use Commands;
@@ -6,7 +7,7 @@ package Transactions
   with SPARK_Mode, Always_Terminates
 is
    type Clip is record
-      B : Text := [others => ' '];
+      B : Wide_Wide_String (1 .. Max) := [others => ' '];
       N : Length := 0;
    end record;
    type Book is record
@@ -32,10 +33,10 @@ is
        and then Linewise (C)
        and then R.From > D.N
        and then D.N > 0
-       and then D.B (D.N) /= LF);
+       and then Element (D.B, D.N) /= LF);
 
    function Selected (D : Document) return Wide_Wide_String
-   is (D.B (First (D.S) .. Integer'Min (D.N, Last (D.S))))
+   is (Slice (D.B, First (D.S), Integer'Min (D.N, Last (D.S)) + 1))
    with Pre => Valid (D);
 
    procedure Yank (C : in out Clip; D : Document)
@@ -51,9 +52,9 @@ is
       Input : Wide_Wide_String) return Wide_Wide_String
    is (case Op is
          when Open_Above                 =>
-           D.B (R.Indent_From .. R.Indent_From + R.Indent_Count - 1) & LF,
+           Slice (D.B, R.Indent_From, R.Indent_From + R.Indent_Count) & LF,
          when Open_Below | New_Line      =>
-           LF & D.B (R.Indent_From .. R.Indent_From + R.Indent_Count - 1),
+           LF & Slice (D.B, R.Indent_From, R.Indent_From + R.Indent_Count),
          when Paste_Before | Paste_After =>
            (if Break_Before (D, Op, R, C)
             then LF & C.B (1 .. C.N)
@@ -81,6 +82,99 @@ is
        then Unchanged
        else Edited);
 
+   --  A public batch is one stand-alone undo group. Base identifies the
+   --  current content, not the cursor or an asynchronous session.
+   function Acceptable (Data : Wide_Wide_String) return Boolean
+   is (Data'Length <= Max
+       and then (for all C of Data =>
+                   Wide_Wide_Character'Pos (C) in 1 .. 16#10_FFFF#
+                   and Wide_Wide_Character'Pos (C)
+                       not in 13 | 16#D800# .. 16#DFFF#));
+
+   function Batch_Effect
+     (A : Splices.Progress; Serial : Revision_Id) return Outcome
+   is (if not A.OK
+       then Rejected
+       elsif not A.Changed
+       then Unchanged
+       elsif Serial = Revision_Id'Last
+       then Rejected
+       else Edited);
+
+   function Committed
+     (Old, W : Book; Grouped : Boolean; Original : Selection) return Boolean
+   is (Old.Serial < Revision_Id'Last
+       and then W.Serial = Old.Serial + 1
+       and then W.Doc.Id = W.Serial
+       and then W.Saved = Old.Saved
+       and then W.Pending
+       and then W.Future.Size = 0
+       and then (if Grouped
+                 then W.Past = Old.Past
+                 else
+                   Pushed
+                     (Old.Past, W.Past, (Old.Doc with delta S => Original))))
+   with Ghost => Static;
+
+   function Batch_Applied
+     (Old, W : Book;
+      Base   : Revision_Id;
+      Edits  : Splices.List;
+      Data   : Wide_Wide_String;
+      Result : Outcome) return Boolean
+   is (if Base /= Old.Doc.Id or else not Acceptable (Data)
+       then Result = Rejected and W = Old
+       else
+         (declare
+            A : constant Splices.Progress :=
+              Splices.Fold
+                (Edits, Old.Doc.N, Old.Doc.S, Data'Length, Edits'Length + 1);
+          begin
+            Result = Batch_Effect (A, Old.Serial)
+            and then (if Result /= Edited
+                      then W = Old
+                      else
+                        Committed (Old, W, False, Old.Doc.S)
+                        and then W.Register = Old.Register
+                        and then W.Doc.N = A.Written
+                        and then W.Doc.S = A.Mapped
+                        and then Splices.Exact
+                                   (Model (Old.Doc.B, Old.Doc.N),
+                                    Data,
+                                    Model (W.Doc.B, W.Doc.N),
+                                    Edits,
+                                    Old.Doc.S,
+                                    Edits'Length + 1))))
+   with Ghost => Static;
+
+   procedure Apply_Batch
+     (W      : in out Book;
+      Base   : Revision_Id;
+      Edits  : Splices.List;
+      Data   : Wide_Wide_String;
+      Result : out Outcome)
+   with
+     Pre  => Valid (W),
+     Post =>
+       (Runtime => Valid (W) and (if Result = Edited then Modified (W)),
+        Static  => Batch_Applied (W'Old, W, Base, Edits, Data, Result));
+
+   --  Round-trip theorem using the actual batch and history operations.
+   --  Undo restores the original content ID, not the allocation counter.
+   procedure Apply_And_Undo
+     (W : in out Book; Edits : Splices.List; Data : Wide_Wide_String)
+   with
+     Ghost => Static,
+     Pre   => Valid (W),
+     Post  =>
+       Valid (W)
+       and W.Doc.S = W.Doc.S'Old
+       and W.Doc.Id = W.Doc.Id'Old
+       and W.Doc.N = W.Doc.N'Old
+       and Model (W.Doc.B, W.Doc.N) = Model (W.Doc.B'Old, W.Doc.N'Old)
+       and W.Register = W.Register'Old
+       and W.Saved = W.Saved'Old;
+
    --  A new revision commits a single replacement, clears redo and
    --  saves exactly one pre-edit document per group.
    function Applied
@@ -95,12 +189,16 @@ is
        and then (if Result = Rejected
                  then W = Old
                  else
-                   W.Doc.N = Old.Doc.N - (R.Stop - R.From) + Item'Length
-                   and then W.Doc.B (1 .. R.From - 1)
-                            = Old.Doc.B (1 .. R.From - 1)
-                   and then W.Doc.B (R.From .. R.From + Item'Length - 1) = Item
-                   and then W.Doc.B (R.From + Item'Length .. W.Doc.N)
-                            = Old.Doc.B (R.Stop .. Old.Doc.N)
+                   (if Result = Edited
+                    then
+                      Replaced
+                        (Old.Doc.B,
+                         W.Doc.B,
+                         Old.Doc.N,
+                         W.Doc.N,
+                         R.From,
+                         R.Stop,
+                         Item))
                    and then W.Doc.S
                             = After
                                 (Op,
@@ -114,18 +212,7 @@ is
                                   with delta
                                     Doc => (Old.Doc with delta S => W.Doc.S))
                              else
-                               W.Serial = Old.Serial + 1
-                               and W.Doc.Id = W.Serial
-                               and W.Saved = Old.Saved
-                               and W.Pending
-                               and W.Future.Size = 0
-                               and (if Grouped
-                                    then W.Past = Old.Past
-                                    else
-                                      Pushed
-                                        (Old.Past,
-                                         W.Past,
-                                         (Old.Doc with delta S => Original)))
+                               Committed (Old, W, Grouped, Original)
                                and (if Op in Change | Cut
                                     then
                                       W.Register.B (1 .. W.Register.N)

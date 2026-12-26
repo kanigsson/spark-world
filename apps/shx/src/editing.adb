@@ -1,6 +1,52 @@
 package body Editing
   with SPARK_Mode
 is
+   function Slice (B : Text; From, Stop : Position) return Wide_Wide_String
+   is (B.Data (From .. Stop - 1));
+
+   function Element (B : Text; P : Positive) return Wide_Wide_Character
+   is (B.Data (P));
+
+   procedure Load (B : out Text; Value : Wide_Wide_String) is
+   begin
+      B := Empty;
+      B.Data (1 .. Value'Length) := Value;
+   end Load;
+
+   procedure Set_Element
+     (B : in out Text; P : Positive; C : Wide_Wide_Character) is
+   begin
+      B.Data (P) := C;
+   end Set_Element;
+
+   function Line_Of (B : Text; P : Position) return Position is
+      Line : Position := 1;
+   begin
+      for I in 1 .. P - 1 loop
+         if Element (B, I) = LF then
+            Line := Line + 1;
+         end if;
+         pragma Loop_Invariant (Line <= I + 1);
+         pragma Loop_Invariant (Static => Line = 1 + Breaks (B, I));
+      end loop;
+      return Line;
+   end Line_Of;
+
+   procedure Append
+     (Target     : in out Text;
+      Offset     : Length;
+      B          : Text;
+      N          : Length;
+      From, Stop : Position;
+      Item       : Wide_Wide_String;
+      Written    : Length)
+   is
+      Mid : constant Length := Written - Item'Length;
+   begin
+      Target.Data (Offset + 1 .. Mid) := B.Data (1 .. N) (From .. Stop - 1);
+      Target.Data (Mid + 1 .. Written) := Item;
+   end Append;
+
    procedure Replace
      (Buffer          : in out Text;
       N               : in out Length;
@@ -12,9 +58,9 @@ is
    begin
       Accepted := Item'Length <= Max - Keep;
       if Accepted then
-         Buffer (From + Item'Length .. Keep + Item'Length) :=
-           Buffer (Until_Pos .. N);
-         Buffer (From .. From - 1 + Item'Length) := Item;
+         Buffer.Data (From + Item'Length .. Keep + Item'Length) :=
+           Buffer.Data (Until_Pos .. N);
+         Buffer.Data (From .. From - 1 + Item'Length) := Item;
          N := Keep + Item'Length;
       end if;
    end Replace;
@@ -22,13 +68,13 @@ is
    function Start (B : Text; P : Position) return Position is
       Q : Position := P;
    begin
-      while Q > 1 and then B (Q - 1) /= LF loop
+      while Q > 1 and then Element (B, Q - 1) /= LF loop
          Q := Q - 1;
          pragma Loop_Variant (Decreases => Q);
          pragma
            Loop_Invariant
              (Runtime => Q < P,
-              Static => (for all I in Q .. P - 1 => B (I) /= LF));
+              Static => (for all I in Q .. P - 1 => Element (B, I) /= LF));
       end loop;
       return Q;
    end Start;
@@ -36,13 +82,13 @@ is
    function Finish (B : Text; N : Length; P : Position) return Position is
       Q : Position := P;
    begin
-      while Q <= N and then B (Q) /= LF loop
+      while Q <= N and then Element (B, Q) /= LF loop
          Q := Q + 1;
          pragma Loop_Variant (Increases => Q);
          pragma
            Loop_Invariant
              (Runtime => Q in P + 1 .. N + 1,
-              Static => (for all I in P .. Q - 1 => B (I) /= LF));
+              Static => (for all I in P .. Q - 1 => Element (B, I) /= LF));
       end loop;
       return Q;
    end Finish;
@@ -52,12 +98,13 @@ is
    is
       Q : Position := P;
    begin
-      while Q <= N and then Kind (B (Q)) = Class loop
+      while Q <= N and then Kind (Element (B, Q)) = Class loop
          Q := Q + 1;
          pragma Loop_Invariant (Q in P .. N + 1);
          pragma
            Loop_Invariant
-             (Static => (for all I in P .. Q - 1 => Kind (B (I)) = Class));
+             (Static =>
+                (for all I in P .. Q - 1 => Kind (Element (B, I)) = Class));
          pragma Loop_Variant (Increases => Q);
       end loop;
       return Q;
@@ -66,12 +113,13 @@ is
    function Back (B : Text; P : Position; Class : Category) return Position is
       Q : Position := P;
    begin
-      while Q > 1 and then Kind (B (Q - 1)) = Class loop
+      while Q > 1 and then Kind (Element (B, Q - 1)) = Class loop
          Q := Q - 1;
          pragma Loop_Invariant (Q <= P);
          pragma
            Loop_Invariant
-             (Static => (for all I in Q .. P - 1 => Kind (B (I)) = Class));
+             (Static =>
+                (for all I in Q .. P - 1 => Kind (Element (B, I)) = Class));
          pragma Loop_Variant (Decreases => Q);
       end loop;
       return Q;

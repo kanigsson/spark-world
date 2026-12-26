@@ -1,62 +1,100 @@
 # shx roadmap
 
-This document records the architectural direction for growing `shx` from a
-proved single-file editor into a scalable, extensible Helix-style editor
-without giving up its SPARK guarantees.
+The aim is a dependable personal editor with a functionally proved editing
+core. This is a working plan. Day-to-day use determines which features are
+worth adding. Later extension mechanisms are research ideas.
 
-## Current baseline
+## Order of work
 
-The verified core starts at `Editor.Transition` and proves exact behavior for
-decoded keys, counted motions, literal search, single-splice edits, undo/redo
-eviction, UTF-8/line-ending conversion, draft encoding, and cell-for-cell
-screen rendering.
+1. **Everyday editing, as needed.** Clipboard integration, missing motions
+   and small fixes can land whenever an actual workflow calls for them.
+2. **Logical text and atomic multi-splice transactions (implemented).**
+   The proved core supports batches with one directed selection. Existing
+   commands keep their in-place edits and insert grouping.
+3. **Multiple selections and Helix commands.** Define primary selection,
+   ordering, direction and merging before adding select-all-matches and
+   simultaneous typing. Extend history and draft formats with those rules.
+4. **Multiple buffers.** Start with switching between files, a jump list
+   and independent undo, dirty state, recovery, locks and save conflicts.
+   Share the clipboard. Budget history across files before duplicating
+   today's two 16 MiB stacks per buffer. Add pickers and panes as needed.
+5. **Statically linked SPARK extensions and overlays.** Try aligning Ada
+   arrows, comment toggling, spec/body switching and highlighting a word.
+   Use those clients to discover the smallest useful interface.
+6. **External tools.** Try a formatter returning a proposed edit and
+   GNATprove returning diagnostics. Keep the host responsible for I/O,
+   resource limits and effect authorization.
+7. **Scalable storage, when measurements warrant it.** Move this earlier
+   if file size or latency becomes a problem. Measure edits, indexing,
+   highlighting, history and draft encoding separately on real files.
+8. **Optional LSP and runtime extensions.** Revisit the VM and DSL only
+   if the static and external interfaces leave a real need.
 
-Three design choices kept the first version small and easy to prove:
+## Logical text and transactions
 
-- `Editing.Text` is a flat `Wide_Wide_String (1 .. 2**18)`. Every splice shifts
-  the tail in O(N) time, and `History.Stack` stores up to 128 whole-document
-  snapshots within a 16 MiB budget.
-- `Document` carries a single `Selection`, and `Transactions.Apply` commits a
-  single splice per command.
-- `Layout` rebuilds the display index on repaint, and `Host` directly dispatches
-  a small, closed set of file and syntax operations.
+[Editing](../src/editing.ads) owns the flat buffer of 262,144 characters.
+Its proof model is the active sequence of Unicode scalars. Clients use
+`Element`, `Slice`, `Start`, `Finish` and `Line_Of` for reads. A replacement
+preserves the prefix before its range and the suffix after it.
 
-The sections below relax those limits while preserving the core proof boundary.
+[Transactions.Apply_Batch](../src/transactions.ads) takes a content
+revision, a list of `(From, Stop, Size)` descriptors and one string holding
+the replacements in order. For example, given `abcdef` at revision `Base`,
 
-## 1. Scalable text buffer (piece table or chunked rope)
+```ada
+Transactions.Apply_Batch
+  (W, Base, [(2, 4, 2), (5, 6, 0), (7, 7, 1)], "XY!", Result);
+```
 
-Status: proposed. Highest-leverage foundation.
+produces `aXYdf!`. The directed selection `(7, 3)` becomes `(7, 2)`.
+One undo restores `abcdef`, the selection and the original content ID.
+The revision allocator keeps advancing across branches.
 
-### Contract first
+- Ranges are one-based and half-open in the original text. The next range
+  must start at or after the previous stop. Insertions at the same position
+  keep proposal order and precede a replacement starting there.
+- Each endpoint follows its original character through insertions, including
+  the virtual cell at EOF. Inside a replaced range it lands at the start of
+  the replacement, or at the deletion boundary if the replacement is empty.
+- [Editing.Splices](../src/editing-splices.ads) builds the output in a
+  separate flat buffer. Capacity applies to the final text. A later deletion
+  can make room for an early insertion. A mismatched revision, invalid range,
+  malformed payload or exceeded limit leaves the whole book unchanged.
+- The descriptors must consume the payload exactly. Payloads contain Unicode
+  scalars with LF line endings. NUL and CR are rejected. The descriptor
+  count and total number of inserted scalars are each bounded by 262,144.
+- A batch consisting solely of empty insertions, including an empty list,
+  changes nothing. Any other accepted batch creates one revision and one
+  undo group, clears redo, preserves the register and requests a checkpoint.
+  Replacing text with identical text still counts as an edit.
 
-Before changing the representation, separate the **logical text model** from
-the **in-memory buffer**:
+The batch API is synchronous and works on a single book. It has no key
+binding yet. The next step is to define how commands produce a batch and
+where each resulting selection belongs.
 
-- Expose a `Ghost => Static` model function returning the logical sequence of
-  Unicode scalars `1 .. Length (Buf)`.
-- Keep `Replace`, slice extraction, line-start/line-end lookup, and
-  `Transactions.Applied` stated in terms of that logical model.
-- Existing motion, search, codec, and screen proofs then depend only on the
-  buffer's specification, not on flat-array layout.
+## Storage alternatives
 
-### Candidate representations
+A faster splice alone leaves full-document work in `Layout.Build` on
+repaint and `Host.Highlight` on revision changes. Compare end-to-end latency,
+memory and proof maintenance under the same logical contract.
 
-1. **Gap buffer (stepping stone).** Two contiguous segments around a movable
+1. **Gap buffer (optional comparison).** Two contiguous segments around a movable
    gap. Preserves most flat-array proof simplicity and gives O(1) local edits,
    but still requires a separate line index and does not give structural
    sharing for history.
-2. **Piece table.** An immutable original buffer, an append-only edit buffer,
+2. **Piece table (first candidate).** An immutable original buffer, an append-only edit buffer,
    and a bounded table of `(Source, Offset, Length, Line_Breaks)` pieces.
    - Fits `shx`'s allocation-free SPARK style using fixed-capacity arrays or
      bounded pools.
    - Eliminates tail shifts on edits and naturally supports undo/redo via piece
      lists or delta records instead of copying whole documents.
-   - Cached per-piece line counts speed up line lookup and viewport layout.
-3. **Chunked B-tree rope.** Fixed-size leaf chunks (e.g., UTF-8 or scalar
+   - Measure fragmentation and define compaction and reclamation under
+     bounded storage. Fast lookup across many pieces needs an index.
+3. **Chunked B-tree rope (research).** Fixed-size leaf chunks (e.g., UTF-8 or scalar
    blocks) organized in a packed B-tree storing subtree scalar counts, byte
    lengths, and line-break counts.
-   - Scales to multi-megabyte files with O(log N) splices and O(log N)
-     line/offset indexing.
+   - Aim for logarithmic navigation. Include inserted text, affected leaves,
+     rebalancing and reclamation in edit costs.
    - Structural sharing gives persistent snapshots for undo trees, background
      draft writing, and read-only plugin views at near-zero copy cost.
    - Can reuse packed-tree proof patterns already established in
@@ -64,66 +102,37 @@ the **in-memory buffer**:
 
 ### Scope and research link
 
-Start the buffer inside `apps/shx` (moving it to `libs/` only when a second
-client such as `spark_review` or `git_view` wants it). Comparing flat array,
+Keep the buffer inside `apps/shx` until a second client such as `spark_review`
+or `git_view` wants it. Comparing flat array,
 gap buffer, piece table, and chunked rope under the same frozen `Replace` /
 `Slice` / `Line_Of` contract is also a natural next study for
 [proof_frontiers](../../../experiments/proof_frontiers/README.md).
 
-## 2. Proved editor microkernel and plugin architecture
+## Extension design, after the first clients
 
-Status: proposed.
+The ideas below are proposals. No extension mechanism has been implemented.
 
-A pure monolith keeps GNATprove in a closed world, but an editor's feature
-surface is unbounded (languages, formatters, LSP, VCS gutters, custom motions).
-Conversely, allowing plugins to mutate buffer internals directly (the
-Emacs/Neovim model) destroys core invariants unless every plugin is proved
-alongside the core.
+The useful boundary is a read-only snapshot and a proposed transaction.
+Only the proved core may change document state. Start with ordinary Ada
+packages. Keep the snapshot and transaction interface usable without a
+plugin loader, a protocol or a VM.
 
-`Editor.Transition` already separates pure state transitions from external I/O
-by returning typed `Request` values and consuming `IO_Result` via `Complete`.
-Generalizing that pattern gives a **Proved Microkernel + Transaction Algebra**
-that guarantees buffer integrity even when plugins themselves are unproved.
+### Identity, validation and trust
 
-### Layer 1: The proved microkernel (invariant gatekeeper)
+Separate buffer identity, content identity and generation. Undo restores
+a content ID, which is useful for saved-state tracking. An asynchronous
+proposal must also identify the open buffer instance and the generation
+of the inputs it read, including selection or path when relevant. Reject
+stale proposals even after edit/undo or closing and reopening a file.
 
-The kernel exclusively owns:
+Validate text, ranges, replacement lengths, selection updates and resource
+limits before publication. Keep overlays separate and versioned. Route
+typed effects through explicit host authorization. A valid edit can still
+delete wanted text. The core proves the specified state transition.
+Plugin intent, host isolation, filesystem durability and responsiveness
+require independent checks.
 
-- Buffer contents and UTF-8 / scalar validity
-- Strictly monotonic `Revision_Id` counters
-- Selection well-formedness (bounds within `1 .. N + 1`, and sorted
-  non-overlapping invariants once multi-selection is added)
-- Atomic multi-splice transactions, undo/redo history, and crash-safe
-  draft/save state
-
-**Core rule:** no plugin ever mutates editor state directly. A plugin receives
-an immutable **Snapshot** tagged with `Base_Rev` (text view, selections, path,
-metadata) and returns a declarative **Transaction**:
-
-- A sorted, non-overlapping list of splices `(From, Until, Replacement)`
-  anchored to `Base_Rev`
-- Optional selection updates
-- Disjoint **Overlay** data (syntax colors, diagnostics, git-gutter markers,
-  virtual annotations), keyed by plugin ID
-- Typed **Effect** requests (open a picker, run a declared command, show a
-  notice)
-
-All mutations pass through one proved kernel entry point, `Apply_Transaction`,
-which checks:
-
-1. `Base_Rev = Current_Rev` (rejecting stale asynchronous edits)
-2. Every splice range is valid, sorted, and non-overlapping
-3. Total resulting length and history budgets stay within capacity
-
-If any check fails, the kernel **atomically rejects** the transaction and
-proves the document, selections, revision, and history remain valid and
-unchanged.
-
-**Guarantee:** even arbitrary, unproved plugins cannot corrupt UTF-8, break
-selection invariants, desynchronize undo/redo, race across revisions, or crash
-the editor core.
-
-### Layer 2: Two complementary plugin mechanisms
+### Possible extension mechanisms
 
 1. **Out-of-process capability plugins (unproved extensions, LSP, tools).**
    - Plugins run as separate OS processes (or sandboxes) talking to `Host` over
@@ -133,9 +142,9 @@ the editor core.
      descriptor ownership (`Host_IO_Owners`), bounded buffers, mixed polling,
      and monotonic deadlines so a hung or crashing plugin can be terminated
      without leaking resources or blocking the editor.
-   - Each plugin runs with declared capabilities (e.g., `Read_Buffer`,
-     `Emit_Overlays`, `Propose_Edits`, without ambient filesystem or network
-     rights).
+   - Check declared capabilities such as `Read_Buffer`, `Emit_Overlays` and
+     `Propose_Edits`. Restricting filesystem or network access requires
+     enforcement by the host OS.
    - Unifies LSP servers, external formatters (`gnatformat`), linters, git
      gutters, and third-party plugins under a single protocol.
 
@@ -154,11 +163,10 @@ the editor core.
 
 ### Which plugins belong in the VM vs. out-of-process
 
-The VM acts like **eBPF for an editor**: short, deterministic, synchronous,
-zero-IPC hooks on the editing hot path. Heavy or stateful work stays in
-out-of-process capability plugins.
+A VM could run short, deterministic hooks synchronously on each keystroke.
+Keep heavy or stateful work in separate processes.
 
-**Good fit for the VM (single-buffer, pure, sub-millisecond, per-keystroke):**
+**Good fit for the VM (single-buffer, pure, subject to measurement):**
 
 - Custom motions and text objects (select an Ada `Pre`/`Post` contract block,
   jump to the next `Loop_Invariant`, select balanced delimiters or indented
@@ -184,19 +192,17 @@ out-of-process capability plugins.
 - Tree-sitter or other large incremental parsers.
 - Network, clipboard, AI integrations, or rich multi-pane interactive UIs.
 
-The two tiers compose naturally: a short VM script handles an instant
-keybinding (for example, grabbing the enclosing subprogram name and emitting
-`Effect.Invoke_Plugin ("gnatprove", ...)`), while an out-of-process plugin
-runs the tool via `host_io` and streams proof-status overlays back
-asynchronously.
+For example, a key binding could look up the enclosing subprogram and emit
+`Effect.Invoke_Plugin ("gnatprove", ...)`. An external plugin would run
+the tool via `host_io` and stream proof results back as overlays.
 
 ### Fuel-bounded bytecode VM and source DSL
 
-Separating the **bytecode ISA** executed by the SPARK kernel from the
-**human-facing DSL** keeps the compiler outside the trusted computing base
-(just as `clang -target bpf` is untrusted by the Linux kernel).
+Validating bytecode in the SPARK core would let us prove interpreter safety
+independently of the DSL compiler. Correct translation of a user's script
+would remain a separate question.
 
-**Bytecode ISA (proved inside the microkernel):**
+**Proposed bytecode ISA**
 
 - Flat, register-based ISA (~25–30 opcodes) with fixed-size scalar registers
   (`Int`, `Pos`, `Scalar`, `Bool`), bounded instruction storage, no dynamic
@@ -215,7 +221,7 @@ Separating the **bytecode ISA** executed by the SPARK kernel from the
   - *Write-only proposal emitters:* `EMIT_SPLICE`, `EMIT_SEL`,
     `EMIT_OVERLAY`, `EMIT_EFFECT`
 
-The SPARK entry point is pure and total:
+The interpreter would have a pure, terminating SPARK entry point.
 
 ```ada
 function Run
@@ -223,9 +229,10 @@ function Run
 with Global => null, Always_Terminates;
 ```
 
-Its output still passes through `Apply_Transaction`, so neither a buggy
-compiler nor malformed bytecode can crash `shx`, loop forever, or violate
-buffer, selection, or history invariants.
+Validate the output exactly like any external proposal. Charge helper
+operations for data scanned, copied and emitted. Instruction fuel alone
+proves termination only if each helper terminates. Interactive latency
+still needs measurement.
 
 **Source DSL (compiled to bytecode):**
 
@@ -282,22 +289,19 @@ end
 Proving individual plugins does not automatically resolve conflicts when two
 plugins react to the same event. Keep composition explicit:
 
-- **Overlays never conflict with edits.** Read-only plugins (syntax,
+- **Overlays do not mutate text.** Read-only plugins (syntax,
   diagnostics, blame/diff gutter) write only to their own overlay layer and
-  are invalidated or remapped by `Revision_Id`.
+  are invalidated or remapped using the relevant snapshot identity.
 - **Editing plugins run in a deterministic pipeline.** Each step sees the
-  previous step's committed `Revision_Id`, and asynchronous proposals whose
-  `Base_Rev` no longer matches are rejected cleanly rather than silently
-  merged.
+  previous step's committed state. Reject proposals with stale inputs.
 
-## 3. Toward a daily-driver Helix-style editor
+## Feature ideas by area
 
-Ordered roughly by leverage, reusing existing `spark-world` libraries where
-they fit:
+These are candidates for the phases above. Reuse existing libraries where they fit.
 
-1. **Multi-selection and multi-splice transactions.** Generalize `Selection`
-   to a bounded, sorted, non-overlapping selection list and `Transactions` to
-   atomic multi-splice commits (`s`, `S`, `C`, `,`, `Alt-,`, `(` / `)`).
+1. **Multiple selections.** Generalize `Selection` to a bounded, sorted,
+   non-overlapping selection list. Use `Apply_Batch` for simultaneous edits
+   and add selection commands (`s`, `S`, `C`, `,`, `Alt-,`, `(` / `)`).
 2. **Core Helix editing vocabulary.** Regex search and select-within-selection
    (via [spark_re](../../../apps/spark_re/README.md) or
    [spark_patterns](../../../libs/spark_patterns/README.md)), match mode (`mm`,
@@ -316,4 +320,4 @@ they fit:
    and view centering (`zz`/`zt`/`zb`).
 5. **LSP and structural syntax.** Diagnostics, go-to-definition, hover, rename,
    completion, and format-on-save hosted as out-of-process capability plugins
-   feeding the microkernel's overlay and transaction APIs.
+   feeding the editor's overlay and transaction APIs.

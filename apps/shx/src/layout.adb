@@ -5,7 +5,7 @@ is
    begin
       L (1) := (1, 0);
       for I in 1 .. D.N loop
-         L (I + 1) := Next (L (I), D.B (I));
+         L (I + 1) := Next (L (I), Element (D.B, I));
          pragma Loop_Invariant (L (1) = (1, 0));
          pragma
            Loop_Invariant (L (I + 1).Line <= I + 1 and L (I + 1).X <= 4 * I);
@@ -15,7 +15,7 @@ is
                 (for all J in 1 .. I =>
                    L (J).Line <= J
                    and then L (J).X <= 4 * (J - 1)
-                   and then L (J + 1) = Next (L (J), D.B (J))));
+                   and then L (J + 1) = Next (L (J), Element (D.B, J))));
       end loop;
    end Build;
    function Locate

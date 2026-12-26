@@ -4,12 +4,13 @@ is
    function Indentation (B : Text; A, Limit : Position) return Length is
       Q : Position := A;
    begin
-      while Q < Limit and then B (Q) in ' ' | HT loop
+      while Q < Limit and then Element (B, Q) in ' ' | HT loop
          Q := Q + 1;
          pragma Loop_Invariant (Q in A .. Limit);
          pragma
            Loop_Invariant
-             (Static => (for all I in A .. Q - 1 => B (I) in ' ' | HT));
+             (Static =>
+                (for all I in A .. Q - 1 => Element (B, I) in ' ' | HT));
          pragma Loop_Variant (Increases => Q);
       end loop;
       return Q - A;

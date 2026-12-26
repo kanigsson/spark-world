@@ -10,7 +10,7 @@ is
    is
       P, Q : Cursor;
    begin
-      B := [others => ' '];
+      B := Empty;
       N := 0;
       while P.Used < Data'Length and N < Max loop
          pragma Loop_Invariant (P.Used <= Data'Length and P.Error = OK);
@@ -20,13 +20,13 @@ is
              (Static =>
                 (for all I in 1 .. N =>
                    Prefix (Data, I).Used > Prefix (Data, I - 1).Used
-                   and B (I) = Prefix (Data, I).Glyph));
+                   and Element (B, I) = Prefix (Data, I).Glyph));
          pragma Loop_Variant (Increases => N);
          Q := Step (Data, P);
          exit when Q.Error /= OK;
          P := Q;
          N := N + 1;
-         B (N) := P.Glyph;
+         Set_Element (B, N, P.Glyph);
       end loop;
       Error := Stopped (Data, P, N);
       CRLF := P.Style = Windows;
@@ -92,16 +92,16 @@ is
       Header : constant Natural := Size;
    begin
       for I in 1 .. N loop
-         Append (Raw, Size, Header, Unit (B (I), CRLF));
+         Append (Raw, Size, Header, Unit (Element (B, I), CRLF));
          pragma
            Assert
              (Static =>
-                Size - Unit (B (I), CRLF)'Length
+                Size - Unit (Element (B, I), CRLF)'Length
                 = Header + Encoded (B, I - 1, CRLF)'Length);
          Join
            (Raw (Header + 1 .. Size),
             Encoded (B, I - 1, CRLF),
-            Unit (B (I), CRLF));
+            Unit (Element (B, I), CRLF));
          pragma Loop_Invariant (Size in Header .. Header + 4 * I);
          pragma
            Loop_Invariant

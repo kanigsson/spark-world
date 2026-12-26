@@ -5,7 +5,7 @@ package History
 is
    subtype Revision_Id is Long_Long_Integer range 0 .. Long_Long_Integer'Last;
    type Document is record
-      B  : Text := [others => ' '];
+      B  : Text := Empty;
       N  : Length := 0;
       S  : Selection;
       Id : Revision_Id := 0;
@@ -43,7 +43,7 @@ is
        and then H.Marks (H.Size).Id = D.Id
        and then H.Marks (H.Size).Stop - H.Marks (H.Size - 1).Stop = D.N
        and then H.Data (H.Marks (H.Size - 1).Stop + 1 .. H.Marks (H.Size).Stop)
-                = D.B (1 .. D.N));
+                = Slice (D.B, 1, D.N + 1));
 
    --  The surviving prefix is exactly the longest suffix of the old
    --  stack that leaves room under both budgets. Marker zero is a sentinel.

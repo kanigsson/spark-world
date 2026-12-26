@@ -34,7 +34,7 @@ is
        and then (for all I in 1 .. D.N =>
                    L (I).Line <= I
                    and then L (I).X <= 4 * (I - 1)
-                   and then L (I + 1) = Next (L (I), D.B (I))));
+                   and then L (I + 1) = Next (L (I), Element (D.B, I))));
    procedure Build (D : Document; L : in out Locations)
    with Post => Indexed (D, L);
 

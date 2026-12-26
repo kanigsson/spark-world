@@ -40,11 +40,11 @@ package body Host is
    begin
       for I in 1 .. W.Doc.N loop
          Offset (I) := Size + 1;
-         if Wide_Wide_Character'Pos (W.Doc.B (I)) < 128 then
+         if Wide_Wide_Character'Pos (Element (W.Doc.B, I)) < 128 then
             Size := Size + 1;
-            Bytes (Size) := Wide_Wide_Character'Pos (W.Doc.B (I));
+            Bytes (Size) := Wide_Wide_Character'Pos (Element (W.Doc.B, I));
          else
-            for Byte of Tui.UTF8.Encode (W.Doc.B (I)) loop
+            for Byte of Tui.UTF8.Encode (Element (W.Doc.B, I)) loop
                Size := Size + 1;
                Bytes (Size) := Character'Pos (Byte);
             end loop;

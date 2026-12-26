@@ -87,7 +87,7 @@ is
          and (if Error = OK then P.Used = Data'Length)
          and (for all I in 1 .. N =>
                 Prefix (Data, I).Used > Prefix (Data, I - 1).Used
-                and B (I) = Prefix (Data, I).Glyph))
+                and Element (B, I) = Prefix (Data, I).Glyph))
    with Ghost => Static, Pre => Data'Last <= Max_Bytes;
 
    procedure Decode
@@ -104,7 +104,9 @@ is
    is (if CRLF and C = LF then ASCII.CR & ASCII.LF else Tui.UTF8.Encode (C))
    with Post => Unit'Result'First = 1 and Unit'Result'Length in 1 .. 4;
    function Encoded (B : Text; N : Length; CRLF : Boolean) return String
-   is (if N = 0 then "" else Encoded (B, N - 1, CRLF) & Unit (B (N), CRLF))
+   is (if N = 0
+       then ""
+       else Encoded (B, N - 1, CRLF) & Unit (Element (B, N), CRLF))
    with
      Ghost              => Static,
      Subprogram_Variant => (Decreases => N),

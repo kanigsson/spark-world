@@ -4,7 +4,13 @@ Start with `Editor.Transition` for the SPARK contract of one decoded key.
 `Keymap` defines the grammar. `Editing` and `Commands` define motions, search
 and splices. Positions index Unicode scalars from 1. Selections include both
 ends and may reach the virtual cell at N + 1. A splice excludes its stop.
-Frame contracts cover active text. Spare capacity has no editor semantics.
+Only `Editing` knows the storage layout. Frame contracts cover the active
+prefix `Model (B, N)`. Spare capacity has no editor semantics.
+
+`Editing.Splices` specifies batches over the original text. Keep the
+in-place path consistent with its `Single` theorem. `Transactions.Apply_Batch`
+starts its own undo group. Its base revision identifies content within
+the current book. See `docs/ROADMAP.md` for ties and endpoint mapping.
 
 `Transactions` and `History` own edits and the two bounded snapshot stacks.
 Keep the revision counter monotonic across undo and branching. The saved

@@ -25,6 +25,7 @@ is
      (W : in out Book; C : in out Controls; Draft : Document) is
    begin
       Restore (W, Draft);
+      pragma Assert (Static => Valid (W) and Modified (W));
       C.Input := (others => <>);
       C.Grouped := False;
       C.Goal := Column (W.Doc);
