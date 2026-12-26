@@ -152,6 +152,131 @@ the editor core.
      be memory-bounded, total, and terminating within a fuel limit, emitting
      only `Transaction` values.
 
+### Which plugins belong in the VM vs. out-of-process
+
+The VM acts like **eBPF for an editor**: short, deterministic, synchronous,
+zero-IPC hooks on the editing hot path. Heavy or stateful work stays in
+out-of-process capability plugins.
+
+**Good fit for the VM (single-buffer, pure, sub-millisecond, per-keystroke):**
+
+- Custom motions and text objects (select an Ada `Pre`/`Post` contract block,
+  jump to the next `Loop_Invariant`, select balanced delimiters or indented
+  blocks).
+- Deterministic text transforms (align `=>` or `:=`, toggle `--  ` / `# `
+  comments, smart indentation on Enter, surround/unsurround, reflow comments
+  to 79 columns, sort or deduplicate lines).
+- Lightweight lexical or viewport overlays (matching brackets, highlight all
+  occurrences of the word under the cursor, trailing whitespace, 80-column
+  ruler, `TODO`/`FIXME` badges).
+- Keymap and workflow glue (inspect cursor, selection, or filename and emit a
+  typed `Effect` such as `Open_File` or `Invoke_Plugin`).
+- Pre-save guards and cleanup (strip trailing spaces, ensure a final newline,
+  warn on stray `pragma Assume` or debug output).
+
+**Poor fit for the VM (use out-of-process capability plugins instead):**
+
+- Language servers (`ada_language_server`, `clangd`, `rust-analyzer`) with
+  multi-file indices and persistent JSON-RPC sessions.
+- External tool runners and formatters (`gnatprove`, `gnatformat`, `gprbuild`,
+  `git`, `spark-rg`) that require subprocesses, filesystem access, or long
+  runtimes.
+- Tree-sitter or other large incremental parsers.
+- Network, clipboard, AI integrations, or rich multi-pane interactive UIs.
+
+The two tiers compose naturally: a short VM script handles an instant
+keybinding (for example, grabbing the enclosing subprogram name and emitting
+`Effect.Invoke_Plugin ("gnatprove", ...)`), while an out-of-process plugin
+runs the tool via `host_io` and streams proof-status overlays back
+asynchronously.
+
+### Fuel-bounded bytecode VM and source DSL
+
+Separating the **bytecode ISA** executed by the SPARK kernel from the
+**human-facing DSL** keeps the compiler outside the trusted computing base
+(just as `clang -target bpf` is untrusted by the Linux kernel).
+
+**Bytecode ISA (proved inside the microkernel):**
+
+- Flat, register-based ISA (~25–30 opcodes) with fixed-size scalar registers
+  (`Int`, `Pos`, `Scalar`, `Bool`), bounded instruction storage, no dynamic
+  heap, and no pointers.
+- A bounded scratchpad buffer (`Wide_Wide_String`) for constructing
+  replacement text or effect arguments.
+- **Load-time verifier** checking opcode bounds, register types, and jump
+  targets once on load.
+- **Runtime fuel counter** decremented on every step, proving
+  `Always_Terminates` directly via `Loop_Variant (Decreases => Fuel)`.
+- Narrow host helper opcodes:
+  - *Read-only snapshot queries:* `BUF_LEN`, `CHAR_AT`, `LINE_START`,
+    `LINE_END`, `FIND_ON_LINE`, `SEL_COUNT`, `SEL_GET`, `PATH_SLICE`
+  - *Scratchpad builders:* `SCRATCH_CLEAR`, `SCRATCH_PUSH_CHAR`,
+    `SCRATCH_PUSH_SLICE`, `SCRATCH_PUSH_CONST`
+  - *Write-only proposal emitters:* `EMIT_SPLICE`, `EMIT_SEL`,
+    `EMIT_OVERLAY`, `EMIT_EFFECT`
+
+The SPARK entry point is pure and total:
+
+```ada
+function Run
+  (Prog : Verified_Program; Snap : Snapshot; Fuel : Positive) return Proposal
+with Global => null, Always_Terminates;
+```
+
+Its output still passes through `Apply_Transaction`, so neither a buggy
+compiler nor malformed bytecode can crash `shx`, loop forever, or violate
+buffer, selection, or history invariants.
+
+**Source DSL (compiled to bytecode):**
+
+A small, statically typed, expression-oriented language with no direct state
+mutation and no I/O — only read-only `Snapshot` queries and `emit` statements:
+
+```text
+-- Align '=>' across selected lines
+plugin align_arrows (snap : Snapshot) -> Transaction
+  s     := snap.selection(0)
+  first := snap.line_start(s.first)
+  last  := snap.line_end(s.last)
+  col   := 0
+
+  for line in snap.lines(first, last) loop
+    p := snap.find_on_line(line, "=>")
+    if p.found then
+      col := max(col, p.pos - line.first)
+    end if
+  end loop
+
+  for line in snap.lines(first, last) loop
+    p := snap.find_on_line(line, "=>")
+    if p.found and p.pos - line.first < col then
+      emit splice(p.pos, p.pos, repeat(' ', col - (p.pos - line.first)))
+    end if
+  end loop
+end
+
+-- Toggle between Ada spec and body via a typed Effect
+plugin alt_ada_file (snap : Snapshot) -> Transaction
+  if snap.path.ends_with(".ads") then
+    emit effect Open_File(snap.path.drop_suffix(4) & ".adb")
+  elsif snap.path.ends_with(".adb") then
+    emit effect Open_File(snap.path.drop_suffix(4) & ".ads")
+  else
+    emit effect Notice("Not an Ada spec or body")
+  end if
+end
+
+-- Highlight all occurrences of the current word in the viewport
+plugin highlight_word (snap : Snapshot) -> Overlays
+  word := snap.word_at(snap.selection(0).head)
+  if word.len = 0 then return end if
+
+  for hit in snap.find_all(snap.viewport_first, snap.viewport_last, word) loop
+    emit overlay(hit.first, hit.last, Style_Match)
+  end loop
+end
+```
+
 ### Composition and interference
 
 Proving individual plugins does not automatically resolve conflicts when two
