@@ -32,9 +32,18 @@ begin
    end;
    declare
       use D.Correspondence;
+      Map      : Table (1 .. 3, 0 .. 3);
       Cut      : Choices (0 .. 3);
       Distance : Natural;
    begin
+      Analyze_All (High, High, Map, Distance);
+      for I in 1 .. 3 loop
+         Read_Row (Map, I, Cut);
+         Check
+           (Distance = 0
+            and then Classify (Cut) = Forced
+            and then Cut (I).Keep);
+      end loop;
       Analyze (High, High, 3, Cut, Distance);
       Check
         (Distance = 0 and then Classify (Cut) = Forced and then Cut (3).Keep);

@@ -10,10 +10,12 @@ are exactly the set of possible correspondences.
 
 GNATprove checks the [Ada implementation](../src/sequence_diffs-distances-correspondence.adb)
 against its [postconditions](../src/sequence_diffs-distances-correspondence.ads).
-It proves that the reported distance is an attained minimum over eligible
-steps, that both flags at every column describe all ties exactly, and that
-`Classify` summarizes these flags. It also proves the arithmetic, indexing
-and termination obligations.
+For `Analyze` it proves that the distance is an attained minimum over
+eligible steps. For `Analyze_All` it proves that the distance equals the
+full prefix optimum and that the packed score changes reconstruct the
+required prefix costs. The two flag values describe all ties exactly.
+GNATprove also checks the classification of nonempty rows, arithmetic,
+indexing and termination.
 
 [Correspondence.lean](Correspondence.lean) proves the interpretation of
 those contracts for arbitrary input sizes. The bridge is manual. Lean
@@ -28,15 +30,18 @@ does not parse Ada, and GNATprove receives no assumed theorem.
 | `Remaining` | `Suffix` on the same coordinates, starting at the far corner. |
 | `Eligible`, `Through` | The same names. Column J counts target elements **after** the step, so the previous column is J for deletion and J−1 for a keep. |
 | `Analyze` | `Minimum.lower` comes from the inequalities for every eligible step. A set flag and the corresponding equality give `Minimum.attained`. Each flag is the left side of `exact_crossing`. |
+| `Analyze_All`, `Exact` | Each flag compares the cost through one eligible edge to the full prefix optimum, the left side of `global_crossing`. |
 
 `Prefix` and `Suffix` each have lower-bound and attainment proofs.
 A mismatch diagonal of cost two expands to a deletion and an insertion.
 `Path.cross` splits any complete path at X. Conversely, `Via.path`
 concatenates a prefix, the specified edit and a suffix. The theorem
 `distance` identifies the cut minimum with the full prefix optimum.
-`exact_crossing` proves each flag equivalent to existence of a shortest
-path through that edit. This also covers unmatched elements, empty
-targets and repeated elements.
+`global_crossing` proves each flag equivalent to existence of a shortest
+path through that edit. `exact_crossing` applies the result to one cut.
+`row_nonempty` establishes that every source row in the full table has
+at least one flag set. This last fact is available in Lean only. A SPARK
+caller of `Classify` can check the row for a set flag after `Read_Row`.
 
 ## Replay
 
@@ -46,9 +51,11 @@ standard distribution. `make prove-lean` checks the theorems and prints
 their axiom dependencies.
 
 The [Ada test](../tests/test_correspondence.adb) enumerates every legal
-script on binary words through length four. It checks both flags, distance
-and classification for each valid source offset. [Replay](Replay.lean)
-computes the global optimum and the two flags using the executable grids
-proved to satisfy `Prefix` and `Suffix`. The build compares both traces
+script on binary words through length four. It compares every table row
+and the global distance against the single queries, checks both flags
+and the classification against enumeration, and emits the table rows.
+[Replay](Replay.lean) computes the global optimum and the two flags using
+the executable grids proved to satisfy `Prefix` and `Suffix`.
+The build compares both traces
 byte for byte on all 3,038 queries. This finite test checks the manual
 mapping independently of the proof.

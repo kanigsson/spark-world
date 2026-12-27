@@ -18,8 +18,11 @@ procedure Test_Correspondence is
       return Result;
    end Word;
 
-   procedure Compare (A, B : Sequence; X : Positive) is
+   procedure Compare
+     (A, B : Sequence; X : Positive; Map : Table; Distance : Natural)
+   is
       Cut, Expected : Choices (0 .. B'Length);
+      Row           : Choices (0 .. B'Length);
       Cost          : Natural;
       Best          : Natural := Natural'Last;
       Keeps         : Natural := 0;
@@ -59,6 +62,8 @@ procedure Test_Correspondence is
       end Visit;
    begin
       Analyze (A, B, X, Cut, Cost);
+      Read_Row (Map, X, Row);
+      Check (Row = Cut and then Distance = Cost);
       Visit (0, 0, 0, 0, False);
       Check (Cost = Best and then Cut = Expected);
       for E of Expected loop
@@ -75,8 +80,8 @@ procedure Test_Correspondence is
             then Forced
             else Ambiguous));
       if Trace then
-         Put (String (A) & "/" & String (B) & X'Image & Cost'Image);
-         for E of Cut loop
+         Put (String (A) & "/" & String (B) & X'Image & Distance'Image);
+         for E of Row loop
             Put
               ((if E.Delete then 'D' else '-')
                & (if E.Keep then 'K' else '-'));
@@ -84,15 +89,27 @@ procedure Test_Correspondence is
          New_Line;
       end if;
    end Compare;
+
+   procedure Compare_All (A, B : Sequence) is
+      Map      : Table (1 .. A'Length, 0 .. B'Length);
+      Distance : Natural;
+   begin
+      Analyze_All (A, B, Map, Distance);
+      if A'Length = 0 then
+         Check (Distance = B'Length);
+      end if;
+      for X in 1 .. A'Length loop
+         Compare (A, B, X, Map, Distance);
+      end loop;
+   end Compare_All;
 begin
    Start ("line correspondence", Stop_On_Fail => True);
-   for M in 1 .. 4 loop
+   Check (Table'Component_Size = 2);
+   for M in 0 .. 4 loop
       for N in 0 .. 4 loop
          for I in 0 .. 2**M - 1 loop
             for J in 0 .. 2**N - 1 loop
-               for X in 1 .. M loop
-                  Compare (Word (M, I), Word (N, J), X);
-               end loop;
+               Compare_All (Word (M, I), Word (N, J));
             end loop;
          end loop;
       end loop;

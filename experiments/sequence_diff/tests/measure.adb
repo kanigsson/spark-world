@@ -5,6 +5,7 @@ with Character_Diffs;      use Character_Diffs;
 with Character_Alignments; use Character_Alignments;
 with Character_Distances;  use Character_Distances;
 with Character_Bit_Vectors;
+with Character_Correspondence;
 with Character_Subsequences;
 with Character_Anchors;
 with Character_Readable;
@@ -28,6 +29,28 @@ procedure Measure is
          Result := Result + Item.Value;
       end loop;
    end Alignment_Test;
+
+   procedure Correspondence_Test (Batch : Boolean) is
+      use Character_Correspondence;
+      Map      : Table (1 .. (if Batch then N else 0), 0 .. N);
+      Cut      : Choices (0 .. N);
+      Distance : Natural;
+   begin
+      for R in 1 .. Runs loop
+         if Batch then
+            Analyze_All (A, B, Map, Distance);
+         end if;
+         for X in 1 .. N loop
+            if Batch then
+               Read_Row (Map, X, Cut);
+            else
+               Analyze (A, B, X, Cut, Distance);
+            end if;
+            Result :=
+              Result + Score (Distance) + Classification'Pos (Classify (Cut));
+         end loop;
+      end loop;
+   end Correspondence_Test;
 
    procedure Script_Test is
       S    : Script (1 .. 2 * N);
@@ -95,6 +118,8 @@ begin
      or else Method = "histogram"
    then
       Script_Test;
+   elsif Method = "all_lines" or else Method = "per_line" then
+      Correspondence_Test (Method = "all_lines");
    elsif Method = "hirschberg" then
       declare
          L    : Matches (1 .. N);

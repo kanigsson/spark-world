@@ -4,7 +4,8 @@ package Sequence_Diffs.Distances.Correspondence with SPARK_Mode, Pure is
    --  source element X after J outputs or keep it as output J.
    type Crossing is record
       Delete, Keep : Boolean;
-   end record;
+   end record
+   with Pack;
    type Choices is array (Count range <>) of Crossing;
    type Classification is (Forced, Ambiguous, Optional, Deleted);
 
@@ -48,6 +49,15 @@ package Sequence_Diffs.Distances.Correspondence with SPARK_Mode, Pure is
      Pre  => Eligible (A, B, X, J, Keep),
      Post => Through'Result <= A'Length + B'Length;
 
+   function Exact
+     (A, B : Sequence; X, J : Count; Distance : Natural; C : Crossing)
+      return Boolean
+   is (C.Delete = (Distance = Through (A, B, X, J, False))
+       and then (if Eligible (A, B, X, J, True)
+                 then C.Keep = (Distance = Through (A, B, X, J, True))
+                 else not C.Keep))
+   with Ghost, Pre => Eligible (A, B, X, J, False);
+
    --  The minimum is attained. Both flags are exact, including ties.
    procedure Analyze
      (A, B     : Sequence;
@@ -67,15 +77,41 @@ package Sequence_Diffs.Distances.Correspondence with SPARK_Mode, Pure is
        and then (for some C of At_Cut => C.Delete or C.Keep)
        and then (for all J in At_Cut'Range =>
                    Distance <= Through (A, B, X, J, False)
-                   and then At_Cut (J).Delete
-                            = (Distance = Through (A, B, X, J, False))
                    and then (if Eligible (A, B, X, J, True)
-                             then
-                               Distance <= Through (A, B, X, J, True)
-                               and then At_Cut (J).Keep
-                                        = (Distance
-                                           = Through (A, B, X, J, True))
-                             else not At_Cut (J).Keep));
+                             then Distance <= Through (A, B, X, J, True))
+                   and then Exact (A, B, X, J, Distance, At_Cut (J)));
+
+   --  One packed row per source offset, including column zero for
+   --  deletion before any output. Both dimensions may be large.
+   type Table is array (Positive range <>, Count range <>) of Crossing
+   with Pack;
+
+   procedure Analyze_All
+     (A, B : Sequence; Map : out Table; Distance : out Natural)
+   with
+     Global => null,
+     Always_Terminates,
+     Pre    =>
+       In_Range (A, B)
+       and then Map'First (1) = 1
+       and then Map'Last (1) = A'Length
+       and then Map'First (2) = 0
+       and then Map'Last (2) = B'Length,
+     Post   =>
+       Distance = Optimum (A, B, A'Length, B'Length, Insert_Delete)
+       and then (for all X in Map'Range (1) =>
+                   (for all J in Map'Range (2) =>
+                      Exact (A, B, X, J, Distance, Map (X, J))));
+
+   procedure Read_Row (Map : Table; X : Positive; At_Cut : out Choices)
+   with
+     Global => null,
+     Always_Terminates,
+     Pre    =>
+       X in Map'Range (1)
+       and then At_Cut'First = Map'First (2)
+       and then At_Cut'Last = Map'Last (2),
+     Post   => (for all J in At_Cut'Range => At_Cut (J) = Map (X, J));
 
    function Classify (At_Cut : Choices) return Classification
    with

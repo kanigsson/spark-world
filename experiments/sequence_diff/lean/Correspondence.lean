@@ -194,16 +194,29 @@ theorem distance (hp : Prefix eq p) (hs : Suffix eq s m n)
   have z := hp.lower ((realize hp hs hm e).path hx)
   omega
 
--- Both directions, independently for every reported keep and deletion gap.
-theorem exact_crossing (hp : Prefix eq p) (hs : Suffix eq s m n)
-    (hx : 0 < x) (hm : x ≤ m) (best : Minimum eq p s n x d) (j : Nat) (k : Bool) :
-    (Eligible eq n x j k ∧ d = Through p s x j k) ↔ Via eq m n x j k (p m n) := by
-  rw [distance hp hs hx hm best]
+-- Analyze_All computes the full prefix optimum once. Testing each
+-- crossing against that distance avoids a separate minimum per row.
+theorem global_crossing (hp : Prefix eq p) (hs : Suffix eq s m n)
+    (hx : 0 < x) (hm : x ≤ m) (j : Nat) (k : Bool) :
+    (Eligible eq n x j k ∧ p m n = Through p s x j k) ↔ Via eq m n x j k (p m n) := by
   constructor
   · rintro ⟨e,w⟩
     rw [w]; exact realize hp hs hm e
   · intro h
     exact ⟨h.1,Nat.le_antisymm (hp.lower ((realize hp hs hm h.1).path hx)) (h.lower hp hs)⟩
+
+theorem row_nonempty (hp : Prefix eq p) (hs : Suffix eq s m n)
+    (hx : 0 < x) (hm : x ≤ m) :
+    ∃ j k, Eligible eq n x j k ∧ p m n = Through p s x j k := by
+  obtain ⟨j,k,h⟩ := (hp.attain m n).cross hx hm
+  exact ⟨j,k,(global_crossing hp hs hx hm j k).mpr h⟩
+
+-- Both directions, independently for every reported keep and deletion gap.
+theorem exact_crossing (hp : Prefix eq p) (hs : Suffix eq s m n)
+    (hx : 0 < x) (hm : x ≤ m) (best : Minimum eq p s n x d) (j : Nat) (k : Bool) :
+    (Eligible eq n x j k ∧ d = Through p s x j k) ↔ Via eq m n x j k (p m n) := by
+  rw [distance hp hs hx hm best]
+  exact global_crossing hp hs hx hm j k
 
 -- Executable instances for replay. The suffix grid counts down from the
 -- far corner, with the same cell rule and reversed equality lookup.
@@ -230,6 +243,8 @@ theorem suffix_grid (eq : EqualAt) (m n : Nat) : Suffix eq (remaining eq m n) m 
         (prefix_grid _).step, show m+1-(m-(i+1)+1) = i+1 by omega,
         show n+1-(n-(j+1)+1) = j+1 by omega]
 
+#print axioms global_crossing
+#print axioms row_nonempty
 #print axioms distance
 #print axioms exact_crossing
 end Correspondence

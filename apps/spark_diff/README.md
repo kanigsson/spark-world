@@ -100,6 +100,31 @@ shortest scripts, checks its replay relation and cost, and passes it to
 the checked renderer. The CLI rejects a rendering fallback that would
 lose the selected placement. Witness assembly is tested outside SPARK.
 
+## Following all lines
+
+Run `spark-diff --all-lines OLD NEW` for a single report in source order.
+For example, comparing two lines `a b` with the five lines `a a b a b`
+gives the following output.
+
+```text
+distance 3
+line 1 ambiguous keep 1-2 4
+line 2 ambiguous keep 3 5
+```
+
+Ranges are inclusive. Each choice applies independently. In this example,
+keeping line 1 at 4 rules out keeping line 2 at 3. A row such as
+`line 2 optional keep 1 delete after 0-1` permits keeping the line at 1
+or deleting it before or after the first target line. An empty source
+produces just the distance. To obtain a witness for one of the choices,
+use `--line N --witness J`.
+
+The computation makes one forward and one backward sweep of the edit
+grid. The CLI limits the two-bit table to 256 MiB, or 2³⁰ cells. With
+M source lines and N target lines it needs M × (N + 1) cells. For larger
+files use `--line N`, which only retains two score rows. Both commands
+compare the same exact line bytes and use the usual diff exit codes.
+
 ## Applying unified patches
 
 `spark-patch [--] OLD PATCH` writes the result to stdout. Either operand may
@@ -339,7 +364,7 @@ make test-contracts
 
 The proof target covers every unit in `src/`, the instantiated sequence
 algorithms and their standalone helpers, and the Ore dependencies listed in
-the Makefile. GNATprove FSF 16.1.0 discharged 6,629 checks with zero unproved or justified checks.
+the Makefile. GNATprove FSF 16.1.0 discharged 6,848 checks with zero unproved or justified checks.
 GNATprove checks runtime safety,
 initialization, dependencies, termination, and functional contracts. `Valid`
 defines legal complete scripts. `Describes` relates each emitted symbol to the

@@ -23,6 +23,7 @@ D.Shortest.Myers (A, B, S, Last);
 | Entry point | Result and guarantee |
 |---|---|
 | `Correspondence.Analyze` | All ways a shortest script can consume a given source element, including every possible deletion gap. |
+| `Correspondence.Analyze_All` | The global minimum distance and every keep and deletion choice for every source element. |
 | `Shortest.Myers` | A replayable script with the minimum number of insertions and deletions. |
 | `LCS.Hirschberg` | Increasing pairs of equal elements, as long as any common subsequence. |
 | `Readable.Diff`, `Anchors.Patience` | A replayable script retaining a longest ordered chain of mutually unique anchors in each untrimmed region. |
@@ -76,11 +77,52 @@ distinct keep destinations and records whether any deletion is possible.
 | Optional | 1 or more | Yes |
 | Deleted | 0 | Yes |
 
-Two rolling score rows give O((M + 1)(N + 1)) time and O(N + 1) workspace
-for one query on source length M and target length N. The rows fit on
-the caller's stack subject to available storage. This is a reference
-algorithm for individual queries. A query per source element repeats
-the grid computation.
+For source length M and target length N, one `Analyze` call takes
+O((M + 1)(N + 1)) time and O(N + 1) workspace. For multiple positions,
+`Analyze_All` computes all M rows in the same asymptotic time.
+
+```ada
+Map : D.Correspondence.Table (1 .. A'Length, 0 .. B'Length);
+--  In the executable part
+D.Correspondence.Analyze_All (A, B, Map, Distance);
+for X in Map'Range (1) loop
+   D.Correspondence.Read_Row (Map, X, Cut);
+   --  Classify (Cut) or inspect Map (X, J) directly.
+end loop;
+```
+
+The caller owns the table. It takes two bits per cell on GNAT, about
+24 MiB for two 10,000-line files. Allocate large tables on the heap.
+The algorithm uses one additional score row. During the forward sweep
+each table row stores the changes in prefix cost from one column to
+the next. [Advance](src/sequence_diffs-distances.adb) proves the change
+lies in −1 .. 1. During the backward sweep, the cost at column zero is
+known, so each row can be decoded left to right. The algorithm combines
+each recovered prefix score with the current suffix score and overwrites
+the same two bits with the keep and delete flags.
+
+To time classification of every source offset on the same inputs, run
+these commands after `make test`. Use `reverse` for the second workload.
+Both commands include reading or computing each row and classifying it.
+The repeated single-query baseline takes cubic time on equal-length inputs.
+
+```sh
+bin/measure per_line 256 5 near
+bin/measure all_lines 256 5 near
+```
+
+The following release measurements are medians of five processes per
+method on a Ryzen 9 3950X with GNAT Pro 28.0w (GCC 16.2.1, `-O2`).
+The timed region covers the Ada character algorithms and classification.
+File access, line interning and printing are outside it. Runs per sample
+were 64, 1, 1 for `per_line` and 576, 36, 9 for `all_lines`, respectively.
+The order alternated between samples. Both methods gave the same checksums.
+
+| Length | Near, repeated queries | Near, batch | Reversed, repeated queries | Reversed, batch |
+| ---: | ---: | ---: | ---: | ---: |
+| 64 | 0.962 ms | 0.099 ms | 0.945 ms | 0.100 ms |
+| 256 | 59.54 ms | 1.52 ms | 59.76 ms | 1.53 ms |
+| 512 | 467.94 ms | 6.19 ms | 468.76 ms | 6.26 ms |
 
 See the [Lean bridge](lean/README.md) for the proof that the minimum over
 the cut gives precisely the choices on shortest paths. Try the

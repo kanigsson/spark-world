@@ -152,6 +152,30 @@ with tempfile.TemporaryDirectory(prefix='spark-diff-test-') as tmp:
             target.write_bytes(b'old\n')
             q = subprocess.run(command, input=p.stdout, cwd=root, capture_output=True)
             check(q.returncode == 0 and target.read_bytes() == b'new\n', (name, p.stdout, q))
+    def all_lines(a, b, summary):
+        old.write_bytes(a)
+        new.write_bytes(b)
+        p = run(['--all-lines', old, new])
+        check(p.returncode == int(a != b) and p.stdout == summary and not p.stderr, p)
+
+    all_lines(b'', b'x\n', b'distance 1\n')
+    all_lines(b'a\n', b'', b'distance 1\nline 1 deleted after 0\n')
+    all_lines(b'x\n', b'x\n', b'distance 0\nline 1 forced keep 1\n')
+    all_lines(b'a\nb\n', b'a\na\nb\na\nb\n',
+              b'distance 3\nline 1 ambiguous keep 1-2 4\nline 2 ambiguous keep 3 5\n')
+    all_lines(b'a\na\na\n', b'a\n',
+              b'distance 2\nline 1 optional keep 1 delete after 0\n'
+              b'line 2 optional keep 1 delete after 0-1\nline 3 optional keep 1 delete after 1\n')
+    all_lines(b'x\n', b'a\nb\n', b'distance 3\nline 1 deleted after 0-2\n')
+    for args in (['--line', '1'], ['--witness', '1'], ['--minimal'], ['-q']):
+        p = run(['--all-lines', *args, old, new])
+        check(p.returncode == 2 and p.stderr and not p.stdout, p)
+    if 'checks' not in Path(BIN).parts:
+        old.write_bytes(b'x\n' * 32768)
+        new.write_bytes(b'y\n' * 32768)
+        p = run(['--all-lines', old, new])
+        check(p.returncode == 2 and b'256 MiB' in p.stderr and not p.stdout, p)
+
     # A single traceback cannot distinguish these outcomes. Check both
     # the report and the position selected by each replayable patch.
     def query(a, b, line, summary):

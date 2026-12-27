@@ -20,7 +20,8 @@ procedure Spark_Diff_Cli is
    Path_Count, Label_Count : Natural := 0;
    Context                 : Natural := 3;
    Budget                  : Natural := 256;
-   type Algorithm is (Bounded, Shortest, Patience, Histogram, Correspondence);
+   type Algorithm is
+     (Bounded, Shortest, Patience, Histogram, Correspondence, All_Lines);
    Source_Line             : Natural := 0;
    Witness                 : Integer := -1;
    Selected                : Algorithm := Bounded;
@@ -77,6 +78,8 @@ procedure Spark_Diff_Cli is
         ("  --minimal           compute a shortest script at any distance");
       Put_Line
         ("  --line N            report all shortest mappings of old line N");
+      Put_Line
+        ("  --all-lines         report shortest mappings for every old line");
       Put_Line
         ("  --witness J         with --line, emit a patch keeping it at J");
       Put_Line ("                      (0 requests deletion)");
@@ -165,6 +168,8 @@ begin
            and then A (1 .. 10) = "--unified="
          then
             Context := Number (A (11 .. A'Last), 1_000_000);
+         elsif not Options_Done and then A = "--all-lines" then
+            Select_Algorithm (All_Lines);
          elsif not Options_Done and then A = "--line" then
             Select_Algorithm (Correspondence);
             Source_Line := Number (Next, Max_Length);
@@ -204,8 +209,8 @@ begin
    if Witness >= 0 and then Selected /= Correspondence then
       raise Constraint_Error with "--witness requires --line";
    end if;
-   if Brief and then Selected = Correspondence then
-      raise Constraint_Error with "--brief conflicts with --line";
+   if Brief and then Selected in Correspondence | All_Lines then
+      raise Constraint_Error with "--brief conflicts with line queries";
    end if;
    if Path_Count /= 2 then
       raise Constraint_Error
@@ -234,7 +239,7 @@ begin
       Last    : Natural;
       Minimal : Boolean;
    begin
-      if Old = Target and then Selected /= Correspondence then
+      if Old = Target and then Selected not in Correspondence | All_Lines then
          if not Brief then
             Text_File_IO.Print (Unified_Diff_Output.Render (Old, Target, ""));
          end if;
@@ -256,22 +261,22 @@ begin
          S :=
            new Script
                  (1
-                  .. (if Selected = Correspondence and Witness < 0
+                  .. (if Selected in Correspondence | All_Lines and Witness < 0
                       then 0
                       else A'Length + B'Length));
          case Selected is
-            when Correspondence       =>
+            when Correspondence | All_Lines =>
                Line_Query (A.all, B.all, Source_Line, Witness, S.all, Last);
                if Witness < 0 or else Old = Target then
                   Set_Exit_Status (Boolean'Pos (Old /= Target));
                   return;
                end if;
 
-            when Shortest             =>
+            when Shortest                   =>
                Line_Shortest_Scripts.Optimal_Script
                  (A.all, B.all, Budget, S.all, Last);
 
-            when Patience | Histogram =>
+            when Patience | Histogram       =>
                Readable_Script
                  (A.all,
                   B.all,
@@ -281,7 +286,7 @@ begin
                   S.all,
                   Last);
 
-            when Bounded              =>
+            when Bounded                    =>
                Work := new Workspace (0 .. Budget, -Budget .. Budget);
                Diff (A.all, B.all, Work.all, S.all, Last, Minimal);
          end case;

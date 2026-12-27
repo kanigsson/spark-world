@@ -59,6 +59,31 @@ package Sequence_Diffs.Distances with SPARK_Mode, Pure is
            (Limit + 1, Optimum (A, B, A'Length, B'Length, Levenshtein));
 private
    type Costs is array (Natural range <>) of Natural;
+   --  Moving one column adds or removes at most one insertion.
+   function Smooth (Row : Costs) return Boolean
+   is (for all J in Row'First + 1 .. Row'Last =>
+         abs (Row (J) - Row (J - 1)) <= 1)
+   with Ghost, Pre => Row'First = 0;
+
+   procedure Advance
+     (A, B : Sequence; I : Positive; Metric : Edit_Metric; Row : in out Costs)
+   with
+     Global => null,
+     Always_Terminates,
+     Pre    =>
+       (Static =>
+          In_Range (A, B)
+          and then I <= A'Length
+          and then Row'First = 0
+          and then Row'Last = B'Length
+          and then Smooth (Row)
+          and then (for all J in Row'Range =>
+                      Row (J) = Optimum (A, B, I - 1, J, Metric))),
+     Post   =>
+       Smooth (Row)
+       and then (for all J in Row'Range =>
+                   Row (J) = Optimum (A, B, I, J, Metric));
+
    procedure Prefix_Row
      (A, B : Sequence; N : Count; Metric : Edit_Metric; Row : out Costs)
    with
@@ -70,5 +95,7 @@ private
        and then Row'First = 0
        and then Row'Last = B'Length,
      Post   =>
-       (for all J in Row'Range => Row (J) = Optimum (A, B, N, J, Metric));
+       Smooth (Row)
+       and then (for all J in Row'Range =>
+                   Row (J) = Optimum (A, B, N, J, Metric));
 end Sequence_Diffs.Distances;
