@@ -82,6 +82,20 @@ vertex counts and the possible triples of cut coordinates. This is a
 polynomial bound with a large worst case. The CLI caps the work and
 returns an error on exhaustion.
 
+## Testing a proposed result
+
+The ordinary merge can establish membership directly. For a different
+result, carry a byte offset in the state and compare both emitted fragments
+against the candidate there. The candidate fixes whether a newline must
+precede a conflict marker. Retain one path per conflict status at each
+matching offset. Discard a path on its first difference, including EOF.
+For identical coordinates and offsets the future choices and the remaining
+target bytes are identical. Every partial alignment can be completed, so
+the largest number of matching bytes seen on any branch is the longest
+attainable prefix. This includes branches which match only part of the
+last fragment. [Common](../../apps/spark_diff/src/merge_prefixes.ads)
+proves this comparison for an individual fragment.
+
 ## Evidence and limitations
 
 [Merge.lean](lean/Merge.lean) proves the rank argument for a transitive

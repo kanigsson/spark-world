@@ -9,14 +9,19 @@ with Merge_Analysis;        use Merge_Analysis;
 with Text_Lines;
 
 procedure Spark_Merge_Cli is
-   Analyze_Mode   : Boolean := False;
+   Mode           : Operation := Ordinary;
    Select_Path    : Selection := Report;
    Show           : Output := Merged;
    Limit          : Positive := 1_000_000;
    Explicit_Limit : Boolean := False;
    procedure Help is
    begin
-      Ada.Text_IO.Put_Line ("Usage: spark-merge [--] BASE LEFT RIGHT");
+      Ada.Text_IO.Put_Line
+        ("Usage: spark-merge [--analyze] [--] BASE LEFT RIGHT");
+      Ada.Text_IO.Put_Line
+        ("       spark-merge --explain [--] BASE LEFT RIGHT RESULT");
+      Ada.Text_IO.Put_Line
+        ("Explanation exits 0 for a match, 1 for impossible, 2 for trouble.");
       Ada.Text_IO.Put_Line
         ("Write the three-way line merge to stdout. '-' reads stdin once.");
       Ada.Text_IO.Put_Line
@@ -30,7 +35,7 @@ procedure Spark_Merge_Cli is
       Ada.Text_IO.Put_Line ("Exit: 0 clean, 1 conflicts, 2 trouble.");
    end Help;
 
-   procedure Process (Base, Left, Right : String) is
+   procedure Process (Base, Left, Right, Candidate : String) is
       --  Exact alignment and the byte paths use temporary arrays scaled to
       --  line count. Give the worker its own stack instead of depending on
       --  the process main-stack limit for large or newline-dense inputs.
@@ -48,8 +53,16 @@ procedure Spark_Merge_Cli is
       task body Worker is
       begin
          accept Run do
-            if Analyze_Mode then
-               Analyze (Base, Left, Right, Select_Path, Show, Limit);
+            if Mode /= Ordinary then
+               Analyze
+                 (Base,
+                  Left,
+                  Right,
+                  Select_Path,
+                  Show,
+                  Limit,
+                  Mode,
+                  Candidate);
             else
                declare
                   Result : constant Text_Merges.Merge_Result :=
@@ -67,7 +80,7 @@ procedure Spark_Merge_Cli is
       Worker.Run;
    end Process;
 
-   Names      : array (1 .. 3) of Unbounded_String;
+   Names      : array (1 .. 4) of Unbounded_String;
    Count      : Natural := 0;
    Options    : Boolean := True;
    Stdin_Seen : Boolean := False;
@@ -79,8 +92,11 @@ begin
          if Options and then A = "--help" then
             Help;
             return;
-         elsif Options and then A = "--analyze" then
-            Analyze_Mode := True;
+         elsif Options and then A in "--analyze" | "--explain" then
+            if Mode /= Ordinary then
+               raise Constraint_Error with "choose one operation";
+            end if;
+            Mode := (if A = "--analyze" then Classify else Explain);
          elsif Options and then A'Length > 8 and then A (1 .. 8) = "--limit="
          then
             if Explicit_Limit then
@@ -113,7 +129,7 @@ begin
          elsif Options and then A'Length > 1 and then A (A'First) = '-' then
             raise Constraint_Error with "unknown option: " & A;
          else
-            if Count = 3 then
+            if Count = Names'Last then
                raise Constraint_Error with "expected BASE LEFT RIGHT";
             end if;
             if A = "-" and then Stdin_Seen then
@@ -125,12 +141,17 @@ begin
          end if;
       end;
    end loop;
-   if not Analyze_Mode and then (Select_Path /= Report or Explicit_Limit) then
+   if (Mode = Ordinary and then Explicit_Limit)
+     or else (Mode /= Classify and then Select_Path /= Report)
+   then
       raise Constraint_Error with "expected --analyze";
-   elsif Show /= Merged and then Select_Path = Report then
+   elsif Mode /= Explain and then Show /= Merged and then Select_Path = Report
+   then
       raise Constraint_Error with "expected --witness";
    end if;
-   if Count /= 3 then
+   if Mode = Explain and then Count /= 4 then
+      raise Constraint_Error with "expected BASE LEFT RIGHT RESULT";
+   elsif Mode /= Explain and then Count /= 3 then
       raise Constraint_Error with "expected BASE LEFT RIGHT";
    end if;
    declare
@@ -141,7 +162,13 @@ begin
       Right : constant String :=
         Load (To_String (Names (3)), Line_Alignments.Max_Bytes);
    begin
-      Process (Base, Left, Right);
+      Process
+        (Base,
+         Left,
+         Right,
+         (if Mode = Explain
+          then Load (To_String (Names (4)), Natural'Last / 2)
+          else ""));
    end;
 exception
    when E : others =>

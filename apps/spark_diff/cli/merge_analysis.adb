@@ -1,3 +1,5 @@
+with Ada.Command_Line;
+with Merge_Prefixes;
 with Ada.Containers.Ordered_Maps;
 with Ada.Containers.Vectors;
 with Ada.Text_IO;
@@ -97,14 +99,17 @@ package body Merge_Analysis is
    --  the opening cut has passed. Only the closing cut can matter,
    --  so different predecessors share one state.
    type State is record
-      L, R : Natural := 0;
-      Last : Point := Origin;
+      L, R   : Natural := 0;
+      Last   : Point := Origin;
+      --  In explanation mode, matching prefixes with different lengths
+      --  must stay distinct even if the alignments have rejoined.
+      Offset : Natural := 0;
    end record;
 
    function "<" (A, B : State) return Boolean is
-      type Key is array (1 .. 5) of Natural;
+      type Key is array (1 .. 6) of Natural;
       function Fields (S : State) return Key
-      is ([S.L, S.R, S.Last.B, S.Last.L, S.Last.R]);
+      is ([S.L, S.R, S.Last.B, S.Last.L, S.Last.R, S.Offset]);
    begin
       return Fields (A) < Fields (B);
    end "<";
@@ -138,7 +143,9 @@ package body Merge_Analysis is
      (Base, Left, Right : String;
       Select_Path       : Selection;
       Show              : Output;
-      Limit             : Positive)
+      Limit             : Positive;
+      Mode              : Operation;
+      Candidate         : String)
    is
       B                       : constant Text_Lines.Boundaries := Lines (Base);
       L                       : constant Text_Lines.Boundaries := Lines (Left);
@@ -150,6 +157,16 @@ package body Merge_Analysis is
       Current, Following      : States.Map;
       Work, Transitions, Peak : Natural := 0;
       Answer                  : Summary;
+      Longest                 : Natural := 0;
+
+      procedure Impossible is
+      begin
+         Ada.Command_Line.Set_Exit_Status (1);
+         if Show = Merged then
+            Ada.Text_IO.Put_Line
+              ("impossible at byte" & Positive'Image (Longest + 1));
+         end if;
+      end Impossible;
 
       function Size (Id : Natural) return Natural
       is (if Id = 0 then 0 else Text (Id).Total);
@@ -236,20 +253,21 @@ package body Merge_Analysis is
       is
          --  Zero stands in for the forgotten predecessor. In that
          --  case 0 < Gap and only the next vertex determines the cut.
-         LP     : constant Vertex := LG.Nodes (if I = S.L then 0 else S.L);
-         RP     : constant Vertex := RG.Nodes (if J = S.R then 0 else S.R);
-         LN     : constant Vertex := LG.Nodes (I);
-         RN     : constant Vertex := RG.Nodes (J);
-         Keep_L : constant Boolean := LN.X = Gap + 1;
-         Keep_R : constant Boolean := RN.X = Gap + 1;
-         Next   : State := (I, J, S.Last);
+         LP         : constant Vertex := LG.Nodes (if I = S.L then 0 else S.L);
+         RP         : constant Vertex := RG.Nodes (if J = S.R then 0 else S.R);
+         LN         : constant Vertex := LG.Nodes (I);
+         RN         : constant Vertex := RG.Nodes (J);
+         Keep_L     : constant Boolean := LN.X = Gap + 1;
+         Keep_R     : constant Boolean := RN.X = Gap + 1;
+         Next       : State := (I, J, S.Last, S.Offset);
+         Compatible : Boolean := True;
          type Segment is record
             First, Last : Natural;
             Is_Left     : Boolean;
          end record;
-         Parts  : array (1 .. 2) of Segment;
-         Length : Natural := 0;
-         Failed : Boolean := False;
+         Parts      : array (1 .. 2) of Segment;
+         Length     : Natural := 0;
+         Failed     : Boolean := False;
 
          procedure Cut (After : Boolean) is
             LC : constant Merge_Cuts.Cut :=
@@ -261,10 +279,33 @@ package body Merge_Analysis is
             A  : constant Point := Next.Last;
             Z  : constant Point := (B (Gap), L (LC.Position), R (RC.Position));
          begin
-            if not LC.Enabled or else not RC.Enabled or else A = Z then
+            if not Compatible
+              or else not LC.Enabled
+              or else not RC.Enabled
+              or else A = Z
+            then
                return;
             end if;
             Next.Last := Z;
+            if Mode = Explain then
+               declare
+                  Part : constant String :=
+                    Text_Merges.Fragment
+                      (Base,
+                       Left,
+                       Right,
+                       A,
+                       Z,
+                       Next.Offset = 0
+                       or else Candidate (Next.Offset) = ASCII.LF);
+                  N    : constant Natural :=
+                    Merge_Prefixes.Common (Candidate, Next.Offset, Part);
+               begin
+                  Next.Offset := Next.Offset + N;
+                  Longest := Natural'Max (Longest, Next.Offset);
+                  Compatible := N = Part'Length;
+               end;
+            end if;
             case Text_Merges.Decision (Base, Left, Right, A, Z) is
                when Text_Merges.Conflict                     =>
                   Failed := True;
@@ -298,7 +339,11 @@ package body Merge_Analysis is
                then
                   return;
                end if;
-               if not Bad then
+               if Mode = Explain then
+                  if not Bad and then Dest.First.Exists then
+                     return;
+                  end if;
+               elsif not Bad then
                   for P of Parts (1 .. Length) loop
                      if Text.Last_Index = Max_Links then
                         raise Constraint_Error
@@ -350,11 +395,21 @@ package body Merge_Analysis is
          Transitions := Transitions + 1;
          --  Conflict is absorbing. Once every path here has failed,
          --  no further output comparison is necessary.
-         if Old.First.Exists then
+         if Mode = Explain or else Old.First.Exists then
             Cut (False);
             Cut (True);
          end if;
-         if Gap = B'Last or else Failed or else not Old.First.Exists then
+         if not Compatible
+           or else (Mode = Explain
+                    and then Gap = B'Last
+                    and then Next.Offset /= Candidate'Length)
+         then
+            return;
+         end if;
+         if Gap = B'Last
+           or else (Mode /= Explain
+                    and then (Failed or else not Old.First.Exists))
+         then
             Next.Last := Origin;
          end if;
          Following.Insert (Next, Summary'(others => <>), Position, Inserted);
@@ -410,7 +465,43 @@ package body Merge_Analysis is
          Free (T);
       end Patch;
 
-      procedure Replay (W : Witness) is
+      --  A positive answer only needs one pair. Try the ordinary merge
+      --  before allocating correspondence tables for a wider search.
+      function Explain_Default return Boolean is
+         LM     : constant Matches := Alignment (Base, Left, B, L);
+         RM     : constant Matches := Alignment (Base, Right, B, R);
+         Result : constant Text_Merges.Merge_Result :=
+           Text_Merges.Merge_Path
+             (Base,
+              Left,
+              Right,
+              Join
+                (B,
+                 L,
+                 R,
+                 Gaps (LM, B'Last, L'Last),
+                 Gaps (RM, B'Last, R'Last)));
+      begin
+         if Result.Bytes /= Candidate then
+            return False;
+         end if;
+         case Show is
+            when Left_Patch  =>
+               Patch (Left, LM, B'Last + L'Last - 2 * LM'Length);
+
+            when Right_Patch =>
+               Patch (Right, RM, B'Last + R'Last - 2 * RM'Length);
+
+            when Merged      =>
+               Ada.Text_IO.Put_Line
+                 (if Result.Conflicted
+                  then "explained conflict"
+                  else "explained clean");
+         end case;
+         return True;
+      end Explain_Default;
+
+      procedure Replay (W : Witness; Bad : Boolean := False) is
          LM : Matches (1 .. LG.Head.Last_Index - 1);
          RM : Matches (1 .. RG.Head.Last_Index - 1);
          Id : Natural := W.Path;
@@ -460,6 +551,18 @@ package body Merge_Analysis is
                           Gaps (RM, B'Last, R'Last)));
                   T      : Natural := W.Text;
                begin
+                  if Mode = Explain then
+                     if Result.Bytes /= Candidate
+                       or else Bad /= Result.Conflicted
+                     then
+                        raise Program_Error with "explanation replay mismatch";
+                     end if;
+                     Ada.Text_IO.Put_Line
+                       (if Bad
+                        then "explained conflict"
+                        else "explained clean");
+                     return;
+                  end if;
                   if Result.Conflicted /= (Select_Path = Conflict)
                     or else (not Result.Conflicted
                              and then Result.Length /= Size (T))
@@ -487,10 +590,25 @@ package body Merge_Analysis is
       end Replay;
    begin
       if Base = Left or else Base = Right or else Left = Right then
-         if Select_Path = Report then
+         if Mode = Explain then
+            declare
+               Actual : constant String :=
+                 (if Base = Left then Right else Left);
+            begin
+               Longest := Merge_Prefixes.Common (Candidate, 0, Actual);
+               if Candidate /= Actual then
+                  Impossible;
+                  return;
+               elsif Show = Merged then
+                  Ada.Text_IO.Put_Line ("explained clean");
+                  return;
+               end if;
+            end;
+         end if;
+         if Mode = Classify and then Select_Path = Report then
             Ada.Text_IO.Put_Line ("unique");
             Ada.Text_IO.Put_Line ("shortcut");
-         elsif Select_Path /= Clean_1 then
+         elsif Mode = Classify and then Select_Path /= Clean_1 then
             raise Constraint_Error with "no such witness";
          elsif Show = Merged then
             Text_File_IO.Print (if Base = Left then Right else Left);
@@ -509,6 +627,9 @@ package body Merge_Analysis is
          end if;
          return;
       end if;
+      if Mode = Explain and then Explain_Default then
+         return;
+      end if;
       Build (Base, Left, LG, Limit);
       Build (Base, Right, RG, Limit);
       Current.Insert
@@ -519,12 +640,24 @@ package body Merge_Analysis is
             Advance (Gap, States.Key (C), States.Element (C));
          end loop;
          Current.Move (Following);
+         if Current.Is_Empty and then Mode = Explain then
+            Impossible;
+            return;
+         end if;
          Peak := Natural'Max (Peak, Natural (Current.Length));
       end loop;
       if Natural (Current.Length) /= 1 then
          raise Program_Error with "expected one terminal state";
       end if;
       Answer := Current.First_Element;
+      if Mode = Explain then
+         if Answer.First.Exists then
+            Replay (Answer.First);
+         else
+            Replay (Answer.Bad, True);
+         end if;
+         return;
+      end if;
       case Select_Path is
          when Report   =>
             Ada.Text_IO.Put_Line

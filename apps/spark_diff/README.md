@@ -399,6 +399,29 @@ correspondence, merge and rendering operations. Lean checks two parts
 of the mathematical argument. The classification concerns exact line
 bytes and says nothing about the programmer's intent.
 
+### Can the merge policy produce this file?
+
+```sh
+bin/spark-merge --explain base left right result
+bin/spark-merge --explain --left-patch base left right result > left.diff
+bin/spark-merge --explain --right-patch base left right result > right.diff
+```
+
+Exit 0 means a pair of shortest alignments produces the exact result,
+including line endings. The report says `explained clean` or
+`explained conflict` according to the witness. Conflict bytes use
+spark-merge's fixed markers. The two patch commands select the same
+witness for unchanged inputs. Exit 1 reports the first impossible byte,
+one-based. The position after the last byte represents a premature EOF.
+A failed patch request prints no patch. Errors and exhausted limits exit 2.
+
+The ordinary merge supplies a quick positive test. On a miss the search
+keeps every reachable length of a matching output prefix at each state.
+It can therefore find a result beyond the two clean examples reported by
+`--analyze`. The same `--limit=N` applies to that search. A successful
+explanation establishes compatibility with this policy. It cannot
+recover the actual choices or manual edits that produced a file.
+
 ## Library API
 
 The engine is a natural-number instance of the

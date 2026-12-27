@@ -137,6 +137,20 @@ with tempfile.TemporaryDirectory(prefix="spark-merge-") as tmp:
         checks.ok(p.returncode == 0 and not p.stderr, (opts, p))
         return p.stdout
 
+    def explain(candidate, expected):
+        p = invoke(["--explain", *paths, "-"], input=candidate)
+        if candidate in expected:
+            kind = b"clean" if expected[candidate] == 0 else b"conflict"
+            checks.ok((p.returncode, p.stdout, p.stderr) ==
+                      (0, b"explained " + kind + b"\n", b""), (candidate, expected, p))
+        else:
+            def common(other):
+                return next((i for i, (x, y) in enumerate(zip(candidate, other)) if x != y),
+                            min(len(candidate), len(other)))
+            first = max(map(common, expected)) + 1
+            checks.ok((p.returncode, p.stdout, p.stderr) ==
+                      (1, f"impossible at byte {first}\n".encode(), b""), (candidate, expected, p))
+
     for b, l, r in triples:
         got = merge(b, l, r)
         report = analysis().splitlines()
@@ -169,6 +183,35 @@ with tempfile.TemporaryDirectory(prefix="spark-merge-") as tmp:
                     checks.ok(two != one and two in clean, (one, two, clean))
             if conflicts:
                 checks.ok(analysis("--witness=conflict") in conflicts, conflicts)
+            if os.environ.get("MERGE_EXHAUSTIVE") or len(clean) > 1:
+                expected = {v: k for k, v in outcomes}
+                for candidate in expected:
+                    explain(candidate, expected)
+                explain(got[1] + b"!", expected)
+
+    # Explanations include conflict markers, exact line endings and EOF.
+    for b, l, r in [(b"X", b"A", b"B"), (b"x", b"x", b"y"),
+                    (b"x", b"", b""), (b"", b"z\r\n", b"z\r\n")]:
+        status, result = merge(b, l, r)
+        for candidate in [result, result[:-1], result + b"!", b"!"]:
+            explain(candidate, {result: status})
+
+    # At least three clean outputs, including one missed by a two-example summary.
+    merge(b"a\na\n#\nb\nb\n", b"a\n#\nb\n", b"a\nx\na\n#\nb\ny\nb\n")
+    choices = {a + b"#\n" + b: 0 for a, b in product(
+        [b"a\nx\n", b"x\na\n"], [b"b\ny\n", b"y\nb\n"])}
+    for candidate in choices:
+        explain(candidate, choices)
+    for opt, target in zip(("--left-patch", "--right-patch"), paths[1:]):
+        p = invoke(["--explain", opt, *paths, "-"], input=candidate)
+        checks.ok(p.returncode == 0 and subprocess.check_output(
+            [Path(BIN).with_name("spark-patch"), paths[0], "-"], input=p.stdout
+        ) == target.read_bytes(), p)
+        p = invoke(["--explain", opt, *paths, "-"], input=b"!")
+        checks.ok(p.returncode == 1 and not p.stdout, p)
+    p = invoke(["--explain", "--limit=1", *paths, "-"], input=b"")
+    checks.ok(p.returncode == 2 and not p.stdout and b"limit" in p.stderr, p)
+
 
     # Each witness has two patches that individually reconstruct their sides.
     inc, double = b"X := X + 1;\n", b"X := 2 * X;\n"
