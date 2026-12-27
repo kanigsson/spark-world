@@ -22,6 +22,7 @@ D.Shortest.Myers (A, B, S, Last);
 
 | Entry point | Result and guarantee |
 |---|---|
+| `Correspondence.Analyze` | All ways a shortest script can consume a given source element, including every possible deletion gap. |
 | `Shortest.Myers` | A replayable script with the minimum number of insertions and deletions. |
 | `LCS.Hirschberg` | Increasing pairs of equal elements, as long as any common subsequence. |
 | `Readable.Diff`, `Anchors.Patience` | A replayable script retaining a longest ordered chain of mutually unique anchors in each untrimmed region. |
@@ -45,6 +46,46 @@ For scripts and alignment paths supply a buffer of length `A'Length + B'Length`.
 For Hirschberg supply `min (A'Length, B'Length)` pair slots. Caller-provided
 buffers start at 1. Scratch arrays and recursive calls also need runtime
 storage, especially on dissimilar inputs.
+
+## Which matches are forced?
+
+A shortest script from `"a"` to `"aba"` can keep the source at target
+offset 1 or 3. A single traceback chooses one. Ask for the complete set
+with [Correspondence](src/sequence_diffs-distances-correspondence.ads).
+
+```ada
+A : constant D.Edits.Sequence := "a";
+B : constant D.Edits.Sequence := "aba";
+Cut : D.Correspondence.Choices (0 .. B'Length);
+Distance : Natural;
+--  In the executable part
+D.Correspondence.Analyze (A, B, 1, Cut, Distance);
+--  Distance = 2. Only Cut (1).Keep and Cut (3).Keep are true.
+--  D.Correspondence.Classify (Cut) returns Ambiguous.
+```
+
+The source argument is a one-based offset even on a slice. `Cut (J).Keep`
+pairs it with target offset J. `Cut (J).Delete` deletes it after exactly J
+outputs. Deletion before any output uses J = 0. The classification counts
+distinct keep destinations and records whether any deletion is possible.
+
+| Classification | Keep destinations | Deletion possible |
+| --- | ---: | --- |
+| Forced | 1 | No |
+| Ambiguous | 2 or more | No |
+| Optional | 1 or more | Yes |
+| Deleted | 0 | Yes |
+
+Two rolling score rows give O((M + 1)(N + 1)) time and O(N + 1) workspace
+for one query on source length M and target length N. The rows fit on
+the caller's stack subject to available storage. This is a reference
+algorithm for individual queries. A query per source element repeats
+the grid computation.
+
+See the [Lean bridge](lean/README.md) for the proof that the minimum over
+the cut gives precisely the choices on shortest paths. Try the
+[line query and witness patches](../../apps/spark_diff/README.md#following-one-line)
+on real files.
 
 ## Algorithms and proofs
 
@@ -98,6 +139,7 @@ make build
 make test
 make test-contracts
 make prove
+make test-bridge  # Lean 4 on PATH or set LEAN
 make differential PYTHON=/path/to/python
 make bench
 make bench-oracles PYTHON=/path/to/python

@@ -9,10 +9,12 @@ build:
 test: build
 	$(GPRBUILD) -p -P tests.gpr -j$(JOBS)
 	bin/test_comparisons
+	bin/test_correspondence
 	$(MAKE) -C ../../apps/spark_diff test
 test-contracts:
-	$(GPRBUILD) -p -P tests.gpr -XDIFF_BUILD=checks --subdirs=checks -j$(JOBS) test_comparisons.adb
+	$(GPRBUILD) -p -P tests.gpr -XDIFF_BUILD=checks --subdirs=checks -j$(JOBS) test_comparisons.adb test_correspondence.adb
 	bin/checks/test_comparisons
+	bin/checks/test_correspondence
 prove:
 	$(GNATPROVE) $(PROOF) --level=2 --timeout=20 --prover=cvc5,z3 --counterexamples=off
 flow:
@@ -32,3 +34,15 @@ bench:
 	$(PYTHON) tests/bench.py
 bench-oracles:
 	$(PYTHON) tests/bench_oracles.py
+
+LEAN ?= lean
+.PHONY: prove-lean test-bridge
+prove-lean:
+	mkdir -p obj/lean
+	$(LEAN) -DwarningAsError=true -R lean -o obj/lean/Correspondence.olean lean/Correspondence.lean
+test-bridge: prove-lean
+	$(GPRBUILD) -p -P tests.gpr -j$(JOBS) test_correspondence.adb
+	bin/test_correspondence --trace > obj/lean/ada.txt
+	LEAN_PATH=obj/lean $(LEAN) -DwarningAsError=true --run lean/Replay.lean > obj/lean/model.txt
+	cmp obj/lean/ada.txt obj/lean/model.txt
+	wc -l obj/lean/ada.txt

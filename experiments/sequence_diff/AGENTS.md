@@ -16,3 +16,8 @@ coverage. The exact engine proves shortestness for every supported input.
 
 The readable methods commit to a recursive anchor policy. Review changes to
 tie-breaking against the policy oracle and the Git placement comparisons.
+
+For changes to the correspondence model or the insertion/deletion grid,
+keep the manual mapping in `lean/README.md` current and run `make test-bridge`.
+The bridge proves the interpretation of the cut minimum in Lean. The SPARK
+contract itself must still prove both directions for every flag.

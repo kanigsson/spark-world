@@ -7,6 +7,7 @@ with Text_File_IO;
 with Unified_Rows;
 with Unified_Diff_Output;
 with Spark_Diffs;
+with Line_Query;
 with Line_Shortest_Scripts;
 with Line_Readable_Diffs;
 
@@ -19,7 +20,9 @@ procedure Spark_Diff_Cli is
    Path_Count, Label_Count : Natural := 0;
    Context                 : Natural := 3;
    Budget                  : Natural := 256;
-   type Algorithm is (Bounded, Shortest, Patience, Histogram);
+   type Algorithm is (Bounded, Shortest, Patience, Histogram, Correspondence);
+   Source_Line             : Natural := 0;
+   Witness                 : Integer := -1;
    Selected                : Algorithm := Bounded;
    Brief, Options_Done     : Boolean := False;
    Arg                     : Positive := 1;
@@ -72,6 +75,11 @@ procedure Spark_Diff_Cli is
         ("  --label TEXT        old/new header label, repeated at most twice");
       Put_Line
         ("  --minimal           compute a shortest script at any distance");
+      Put_Line
+        ("  --line N            report all shortest mappings of old line N");
+      Put_Line
+        ("  --witness J         with --line, emit a patch keeping it at J");
+      Put_Line ("                      (0 requests deletion)");
       Put_Line ("  --patience          anchor on unique matching lines");
       Put_Line ("  --histogram         anchor on rare matching lines");
       Put_Line
@@ -157,6 +165,14 @@ begin
            and then A (1 .. 10) = "--unified="
          then
             Context := Number (A (11 .. A'Last), 1_000_000);
+         elsif not Options_Done and then A = "--line" then
+            Select_Algorithm (Correspondence);
+            Source_Line := Number (Next, Max_Length);
+            if Source_Line = 0 then
+               raise Constraint_Error with "source lines start at one";
+            end if;
+         elsif not Options_Done and then A = "--witness" then
+            Witness := Number (Next, Max_Length);
          elsif not Options_Done and then A = "--minimal" then
             Select_Algorithm (Shortest);
          elsif not Options_Done and then A = "--patience" then
@@ -185,6 +201,12 @@ begin
       end;
       Arg := Arg + 1;
    end loop;
+   if Witness >= 0 and then Selected /= Correspondence then
+      raise Constraint_Error with "--witness requires --line";
+   end if;
+   if Brief and then Selected = Correspondence then
+      raise Constraint_Error with "--brief conflicts with --line";
+   end if;
    if Path_Count /= 2 then
       raise Constraint_Error
         with "expected exactly two input paths; see --help";
@@ -212,7 +234,7 @@ begin
       Last    : Natural;
       Minimal : Boolean;
    begin
-      if Old = Target then
+      if Old = Target and then Selected /= Correspondence then
          if not Brief then
             Text_File_IO.Print (Unified_Diff_Output.Render (Old, Target, ""));
          end if;
@@ -228,8 +250,23 @@ begin
       else
          Diff_Text.Intern_Pair (Old, Target, Symbols, A, B);
          Budget := Natural'Min (Budget, A'Length + B'Length);
-         S := new Script (1 .. A'Length + B'Length);
+         if Source_Line > A'Length then
+            raise Constraint_Error with "source line outside old file";
+         end if;
+         S :=
+           new Script
+                 (1
+                  .. (if Selected = Correspondence and Witness < 0
+                      then 0
+                      else A'Length + B'Length));
          case Selected is
+            when Correspondence       =>
+               Line_Query (A.all, B.all, Source_Line, Witness, S.all, Last);
+               if Witness < 0 or else Old = Target then
+                  Set_Exit_Status (Boolean'Pos (Old /= Target));
+                  return;
+               end if;
+
             when Shortest             =>
                Line_Shortest_Scripts.Optimal_Script
                  (A.all, B.all, Budget, S.all, Last);
@@ -256,9 +293,14 @@ begin
                  To_String (Labels (1)),
                  To_String (Labels (2)),
                  Context);
+            Output    : constant String :=
+              Unified_Diff_Output.Render (Old, Target, Candidate);
          begin
-            Text_File_IO.Print
-              (Unified_Diff_Output.Render (Old, Target, Candidate));
+            if Selected = Correspondence and then Output /= Candidate then
+               raise Constraint_Error
+                 with "cannot render the requested witness";
+            end if;
+            Text_File_IO.Print (Output);
          end;
       end if;
       Set_Exit_Status (1);

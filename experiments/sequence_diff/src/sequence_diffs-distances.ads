@@ -57,4 +57,18 @@ package Sequence_Diffs.Distances with SPARK_Mode, Pure is
        Ukkonen'Result
        = Natural'Min
            (Limit + 1, Optimum (A, B, A'Length, B'Length, Levenshtein));
+private
+   type Costs is array (Natural range <>) of Natural;
+   procedure Prefix_Row
+     (A, B : Sequence; N : Count; Metric : Edit_Metric; Row : out Costs)
+   with
+     Global => null,
+     Always_Terminates,
+     Pre    =>
+       In_Range (A, B)
+       and then N <= A'Length
+       and then Row'First = 0
+       and then Row'Last = B'Length,
+     Post   =>
+       (for all J in Row'Range => Row (J) = Optimum (A, B, N, J, Metric));
 end Sequence_Diffs.Distances;

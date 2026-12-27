@@ -56,6 +56,50 @@ standard unified-diff markers. Tabs and newlines in paths require safe explicit
 header labels. Inputs are opened only for reading. The distinct executable name
 avoids replacing the system `diff` on PATH.
 
+## Following one line
+
+`spark-diff --line N OLD NEW` reports every way a shortest insertion/deletion
+script can consume line N of OLD. Line numbers start at 1. Equality includes
+the line ending. The command keeps the usual exit codes, including 1 when
+the files differ.
+
+For example, from the repository root, try the change that added
+`Batch_Effect` to the editor.
+
+```sh
+dir=$(mktemp -d)
+git show d0aa318^:apps/shx/src/transactions.ads > "$dir/old"
+git show d0aa318:apps/shx/src/transactions.ads > "$dir/new"
+apps/spark_diff/bin/spark-diff --line 81 "$dir/old" "$dir/new"
+```
+
+```text
+ambiguous distance 133
+keep 82
+keep 99
+```
+
+Both lines read `then Unchanged`. Line 82 is in the original function
+and line 99 is in the new one. Either match gives the same minimum cost.
+To see why, run the command again with `--witness 82` or `--witness 99`
+to emit the corresponding unified patch.
+
+A **forced** line has one destination in every shortest script. An
+**ambiguous** line always survives with multiple possible destinations.
+An **optional** line may survive or be deleted. A **deleted** line never
+survives. Each `delete after J` gives a possible deletion after J lines
+of NEW, including zero. Use `--witness 0` for a patch using the earliest
+possible deletion. An impossible request exits 2 without a patch.
+
+The [classifier](../../experiments/sequence_diff/README.md#which-matches-are-forced)
+uses quadratic time and linear workspace for one line. Its conclusions
+concern exact line matches across all shortest scripts. Semantic identity,
+moves and the placement chosen by Git are separate questions.
+[Line_Query](cli/line_query.adb) assembles a requested witness from two
+shortest scripts, checks its replay relation and cost, and passes it to
+the checked renderer. The CLI rejects a rendering fallback that would
+lose the selected placement. Witness assembly is tested outside SPARK.
+
 ## Applying unified patches
 
 `spark-patch [--] OLD PATCH` writes the result to stdout. Either operand may
@@ -294,8 +338,8 @@ make test-contracts
 ```
 
 The proof target covers every unit in `src/`, the instantiated sequence
-algorithms and their standalone helpers, and `Ore.Images`. GNATprove FSF
-16.1.0 discharged 5,448 checks with zero unproved or justified checks.
+algorithms and their standalone helpers, and the Ore dependencies listed in
+the Makefile. GNATprove FSF 16.1.0 discharged 6,629 checks with zero unproved or justified checks.
 GNATprove checks runtime safety,
 initialization, dependencies, termination, and functional contracts. `Valid`
 defines legal complete scripts. `Describes` relates each emitted symbol to the
@@ -310,8 +354,8 @@ or unproved bodies in the library. Proof-context annotations keep quantified
 certificate definitions opaque where only their contracts are needed; each
 supporting lemma is proved.
 
-The line interner, layout proposal, file I/O, and option handling in `cli/`
-are ordinary Ada. The Git envelope parser and directory planner also live in
+The CLI calls the proved line interner. Its dictionary construction, witness
+assembly, layout proposal, file I/O and option handling are ordinary Ada. The Git envelope parser and directory planner also live in
 `cli/`. The POSIX filesystem operations live in `cli/patch_files.c`. These
 layers are covered by integration tests. The SPARK contract applies to each
 unified payload supplied to `Unified_Patches.Apply`.

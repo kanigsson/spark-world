@@ -1,18 +1,19 @@
 package body Sequence_Diffs.Distances
   with SPARK_Mode
 is
-   function Reference (A, B : Sequence; Metric : Edit_Metric) return Natural is
-      type Costs is array (Natural range <>) of Natural;
-      Row             : Costs (0 .. B'Length) := [others => 0];
+   procedure Prefix_Row
+     (A, B : Sequence; N : Count; Metric : Edit_Metric; Row : out Costs)
+   is
       Diagonal, Above : Natural;
    begin
+      Row := [others => 0];
       for J in Row'Range loop
          Row (J) := J;
          pragma
            Loop_Invariant
              (for all K in 0 .. J => Row (K) = Optimum (A, B, 0, K, Metric));
       end loop;
-      for I in 1 .. A'Length loop
+      for I in 1 .. N loop
          pragma
            Loop_Invariant
              (for all K in Row'Range =>
@@ -40,6 +41,12 @@ is
             Diagonal := Above;
          end loop;
       end loop;
+   end Prefix_Row;
+
+   function Reference (A, B : Sequence; Metric : Edit_Metric) return Natural is
+      Row : Costs (0 .. B'Length);
+   begin
+      Prefix_Row (A, B, A'Length, Metric, Row);
       return Row (B'Length);
    end Reference;
 

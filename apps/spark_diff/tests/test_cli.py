@@ -152,6 +152,32 @@ with tempfile.TemporaryDirectory(prefix='spark-diff-test-') as tmp:
             target.write_bytes(b'old\n')
             q = subprocess.run(command, input=p.stdout, cwd=root, capture_output=True)
             check(q.returncode == 0 and target.read_bytes() == b'new\n', (name, p.stdout, q))
+    # A single traceback cannot distinguish these outcomes. Check both
+    # the report and the position selected by each replayable patch.
+    def query(a, b, line, summary):
+        old.write_bytes(a)
+        new.write_bytes(b)
+        p = run(['--line', str(line), old, new])
+        check(p.returncode == int(a != b) and p.stdout == summary and not p.stderr, p)
+
+    query(b'a\n', b'a\nb\na\n', 1, b'ambiguous distance 2\nkeep 1\nkeep 3\n')
+    for args in (['--line', '1', '--witness', '0'], ['--line', '1', '--witness', '2'],
+                 ['--line', '0'], ['--line', '2'], ['--witness', '1'],
+                 ['--line', '1', '--patience'], ['--line', '1', '-q']):
+        p = run([*args, old, new])
+        check(p.returncode == 2 and p.stderr and not p.stdout, p)
+    for pos, hunk in [('1', b'@@ -1,0 +2,2 @@'), ('3', b'@@ -0,0 +1,2 @@')]:
+        p = compare(b'a\n', b'a\nb\na\n', ['--line', '1', '--witness', pos, '-U0'])
+        check(hunk in p.stdout, p)
+    query(b'a\na\n', b'a\n', 1, b'optional distance 1\ndelete after 0\nkeep 1\n')
+    for pos, hunk in [('0', b'@@ -1,1 +0,0 @@'), ('1', b'@@ -2,1 +1,0 @@')]:
+        p = compare(b'a\na\n', b'a\n', ['--line', '1', '--witness', pos, '-U0'])
+        check(hunk in p.stdout, p)
+    query(b'a\n', b'a', 1, b'deleted distance 2\ndelete after 0\ndelete after 1\n')
+    query(b'a\n', b'', 1, b'deleted distance 1\ndelete after 0\n')
+    query(b'a\na\n', b'a\na\n', 2, b'forced distance 0\nkeep 2\n')
+    compare(b'a\nx\nb\n', b'z\na\nx\nb\nc\n', ['--line', '2', '--witness', '3'])
+
     old.write_bytes(b'a\0b')
     p = run([str(old), str(new)])
     check(p.returncode == 2 and b'NUL' in p.stderr and not p.stdout, p)

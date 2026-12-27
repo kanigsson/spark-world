@@ -30,6 +30,15 @@ begin
          and then Id (1) /= Id (4)
          and then Id (2) /= Id (4));
    end;
+   declare
+      use D.Correspondence;
+      Cut      : Choices (0 .. 3);
+      Distance : Natural;
+   begin
+      Analyze (High, High, 3, Cut, Distance);
+      Check
+        (Distance = 0 and then Classify (Cut) = Forced and then Cut (3).Keep);
+   end;
    D.Shortest.Myers (A, B, S, Last);
    Check (Apply (S (1 .. Last), A) = B and then Edit_Cost (S (1 .. Last)) = 2);
    D.LCS.Hirschberg (High, B, Pairs, Last);
