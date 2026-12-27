@@ -120,3 +120,8 @@ establish `Admits`. A rejection must preserve the specification witness
 whenever one exists, as stated by `Valid_Answer`. The solver reuses the
 workspace across backtracking and restarts. The theory must validate
 any cached facts against the current assignment before using them.
+
+## Planned work
+
+[ROADMAP.md](ROADMAP.md) proposes a proved checker for refutations found
+by an external solver.
