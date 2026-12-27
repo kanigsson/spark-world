@@ -177,3 +177,79 @@ python3 tests/merge_history.py "$repo" --measure cases.jsonl > results.jsonl
 Add `--ada-tokens` to the measurement with Libadalang Python bindings
 available. It records parse diagnostic counts and compares token kinds
 and spellings after skipping trivia. It performs no semantic analysis.
+
+### Explaining and ranking the same files, 2026-12-28
+
+`spark-merge --explain` found a matching pair of shortest alignments for
+**523 of 632** recorded files. The remaining 109 were impossible under
+this policy. All 520 clean results of the Git 2.43 default three-way
+file replay had witnesses. One of them, GNAT Studio's
+`src_editor/src/src_contexts.ads` in `b80bb32c2`, matched neither clean
+example from `--analyze`. Both patches from its explanation reproduced
+the respective parents. A match establishes compatibility. Many different
+alignments or a manual edit can lead to those bytes.
+
+[merge_policies.py](tests/merge_policies.py) compares the following rules.
+The ordinary and strict rules can decline a merge even when a clean
+alignment exists. The other four always prefer a clean alignment and
+use the first encountered path to break equal scores.
+
+* **Strict** accepts only a unique clean result with no possible conflict.
+* **First** uses the first clean path in the Python search as a control.
+* **Shared** maximizes bytes emitted from joint cuts at which both sides
+  contain exactly the same change from the base.
+* **Context** maximizes adjacent real keeps that are consecutive on both
+  axes, summing across the two alignments.
+* **Syntax** minimizes cuts through Ada statements and declarations.
+  At each nonempty edit, charge the Libadalang nesting depth across
+  both endpoints in both files. An insertion charges its base gap twice.
+  An input with parse diagnostics stops the experiment.
+
+For multiple clean outputs the script reconstructs both graphs from
+`spark-diff --all-lines`. At each joint state a better prefix for a given
+score can replace a worse one because all future increments are identical
+for a fixed continuation. Every distinct selected result is checked with
+`--explain`. This searches beyond the two example witnesses.
+
+| Rule | Clean | Declined | Unresolved | Exact recorded matches | Files with excess lines |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Ordinary | 527 | 105 | 0 | 509 | 17 |
+| Strict | 486 | 144 | 2 | 481 | 7 |
+| First | 543 | 87 | 2 | 520 | 21 |
+| Shared | 543 | 87 | 2 | 522 | 19 |
+| Context | 543 | 87 | 2 | 519 | 22 |
+| Syntax | 543 | 87 | 2 | 519 | 22 |
+
+The last column flags a clean output if a nonblank, non-comment line
+occurs more often than in **any** input, after stripping surrounding
+whitespace. All flagged lines here increased in both parents relative
+to the base. This proxy counts ordinary repeated Ada delimiters too.
+Recorded files themselves show excess lines in 30 cases. Agreement with
+history and line counts both require human interpretation.
+
+On the **526** files accepted by both ordinary and shared, shared raised
+exact agreement from 508 to 516 and reduced files with excess lines
+from 17 to 10. Taking the 17 additional clean merges matched only six
+recorded files and added nine files with excess lines. Across the 46
+ambiguous files, shared changed four results compared with first. It
+gained two exact matches, `engine_wrappers.adb` and `src_contexts.ads`,
+both in the same GNAT Studio merge. Context and syntax picked identical
+outputs throughout. The evidence favors showing alternatives for review.
+It gives little reason to resolve a conflict automatically.
+
+Median elapsed times in one local run were 14 ms for the ordinary CLI
+and 18 ms for classification, including process startup. Ranking all
+four scores together on the 46 ambiguous inputs took an additional
+median 1.91 s, including both correspondence queries and Ada parsing,
+excluding the final explanation checks. These timings include concurrent
+test workloads. The prototype is offline research.
+
+Run from this directory with the two CLI tools built and Libadalang
+available to Python for the historical run. The small test compares the
+best scores and tied outputs against every complete path pair without
+prefix pruning. It uses synthetic boundary costs.
+
+```sh
+python3 tests/test_merge_policies.py
+python3 tests/merge_policies.py "$repo" < cases.jsonl > policies.jsonl
+```
