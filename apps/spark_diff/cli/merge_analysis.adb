@@ -139,25 +139,68 @@ package body Merge_Analysis is
    end record;
    package States is new Ada.Containers.Ordered_Maps (State, Summary);
 
+   type Verdict is (Inevitable, Mixed, Conditional, Ambiguous, Unique);
+
+   function Class (Answer : Summary) return Verdict
+   is (if not Answer.First.Exists
+       then Inevitable
+       elsif Answer.Second.Exists and Answer.Bad.Exists
+       then Mixed
+       elsif Answer.Bad.Exists
+       then Conditional
+       elsif Answer.Second.Exists
+       then Ambiguous
+       else Unique);
+
+   function Label (Kind : Verdict) return String
+   is (case Kind is
+         when Inevitable  => "inevitable conflict",
+         when Mixed       => "ambiguous, conditional conflict",
+         when Conditional => "conditional conflict",
+         when Ambiguous   => "ambiguous",
+         when Unique      => "unique");
+
+   --  If this is the only vertex at its rank, every path uses it.
+   function Forced (G : Graph; Id : Natural; X : Positive) return Boolean
+   is (G.Nodes (Id).X = X
+       and then G.Nodes (Id).Sibling = 0
+       and then G.Head (G.Nodes (Id).Rank) = Id);
+
+   type Span is record
+      First, Last : Point;
+      Outcome     : Verdict;
+   end record;
+   package Spans is new Ada.Containers.Vectors (Positive, Span);
+
    procedure Analyze
      (Base, Left, Right : String;
       Select_Path       : Selection;
       Show              : Output;
       Limit             : Positive;
       Mode              : Operation;
-      Candidate         : String)
+      Candidate         : String;
+      Region            : Natural)
    is
-      B                       : constant Text_Lines.Boundaries := Lines (Base);
-      L                       : constant Text_Lines.Boundaries := Lines (Left);
-      R                       : constant Text_Lines.Boundaries :=
+      B                              : constant Text_Lines.Boundaries :=
+        Lines (Base);
+      L                              : constant Text_Lines.Boundaries :=
+        Lines (Left);
+      R                              : constant Text_Lines.Boundaries :=
         Lines (Right);
-      LG, RG                  : Graph;
-      Trace                   : Steps.Vector;
-      Text                    : Pieces.Vector;
-      Current, Following      : States.Map;
-      Work, Transitions, Peak : Natural := 0;
-      Answer                  : Summary;
-      Longest                 : Natural := 0;
+      LG, RG                         : Graph;
+      Trace                          : Steps.Vector;
+      Text                           : Pieces.Vector;
+      Current, Following             : States.Map;
+      Work, Transitions, Peak        : Natural := 0;
+      Answer                         : Summary;
+      Reported                       : Spans.Vector;
+      --  Coordinates here are consumed line counts, unlike State.Last
+      --  which records byte offsets in the original files.
+      First                          : Point := Origin;
+      Last                           : Point := (B'Last, L'Last, R'Last);
+      Start_L, Start_R, End_L, End_R : Natural := 0;
+      Boundary                       : Boolean := False;
+      Longest                        : Natural := 0;
 
       procedure Impossible is
       begin
@@ -362,7 +405,10 @@ package body Merge_Analysis is
                      return;
                   end if;
                end if;
-               if Gap < B'Last and then (Keep_L or Keep_R) then
+               if Gap < B'Last
+                 and then not Boundary
+                 and then (Keep_L or Keep_R)
+               then
                   if Trace.Last_Index = Max_Links then
                      raise Constraint_Error
                        with "unresolved (trace storage limit)";
@@ -392,6 +438,12 @@ package body Merge_Analysis is
          end Collect;
       begin
          Spend;
+         --  A shared forced keep separates independent alignment choices.
+         --  Every transition on this layer sees the same boundary flag.
+         Boundary :=
+           Mode = Regions
+           and then Forced (LG, I, Gap + 1)
+           and then Forced (RG, J, Gap + 1);
          Transitions := Transitions + 1;
          --  Conflict is absorbing. Once every path here has failed,
          --  no further output comparison is necessary.
@@ -406,7 +458,8 @@ package body Merge_Analysis is
          then
             return;
          end if;
-         if Gap = B'Last
+         if Boundary
+           or else Gap = B'Last
            or else (Mode /= Explain
                     and then (Failed or else not Old.First.Exists))
          then
@@ -432,13 +485,15 @@ package body Merge_Analysis is
          Choices (LG, S.L, Gap, On_Left'Access);
       end Advance;
 
-      procedure Patch (Side : String; Pairs : Matches; Distance : Natural) is
+      procedure Patch
+        (Source, Side : String; Pairs : Matches; Distance : Natural)
+      is
          Symbols : Diff_Text.Dictionary;
          A, T    : Diff_Text.Sequence_Access;
          procedure Free is new
            Ada.Unchecked_Deallocation (Sequence, Diff_Text.Sequence_Access);
       begin
-         Diff_Text.Intern_Pair (Base, Side, Symbols, A, T);
+         Diff_Text.Intern_Pair (Source, Side, Symbols, A, T);
          declare
             S    : Script (1 .. A'Length + T'Length);
             Last : Natural;
@@ -454,7 +509,8 @@ package body Merge_Analysis is
                  Diff_Text.Proposal
                    (S (1 .. Last), Symbols, "base", "side", 3);
             begin
-               if Unified_Diff_Output.Render (Base, Side, Proposal) /= Proposal
+               if Unified_Diff_Output.Render (Source, Side, Proposal)
+                 /= Proposal
                then
                   raise Program_Error with "cannot render alignment witness";
                end if;
@@ -487,10 +543,10 @@ package body Merge_Analysis is
          end if;
          case Show is
             when Left_Patch  =>
-               Patch (Left, LM, B'Last + L'Last - 2 * LM'Length);
+               Patch (Base, Left, LM, B'Last + L'Last - 2 * LM'Length);
 
             when Right_Patch =>
-               Patch (Right, RM, B'Last + R'Last - 2 * RM'Length);
+               Patch (Base, Right, RM, B'Last + R'Last - 2 * RM'Length);
 
             when Merged      =>
                Ada.Text_IO.Put_Line
@@ -502,20 +558,85 @@ package body Merge_Analysis is
       end Explain_Default;
 
       procedure Replay (W : Witness; Bad : Boolean := False) is
-         LM : Matches (1 .. LG.Head.Last_Index - 1);
-         RM : Matches (1 .. RG.Head.Last_Index - 1);
+         LM : Matches (1 .. End_L - Start_L - 1);
+         RM : Matches (1 .. End_R - Start_R - 1);
          Id : Natural := W.Path;
-         procedure Record_Keep (G : Graph; K : Natural; Pairs : in out Matches)
-         is
+         procedure Record_Keep
+           (G : Graph; K, Rank, Y : Natural; Pairs : in out Matches) is
          begin
             if K /= 0 then
                declare
                   V : constant Vertex := G.Nodes (K);
                begin
-                  Pairs (V.Rank) := (V.X, V.Y);
+                  Pairs (V.Rank - Rank) := (V.X - First.B, V.Y - Y);
                end;
             end if;
          end Record_Keep;
+
+         procedure Emit
+           (Source, A, D : String; EB, EL, ER : Text_Lines.Boundaries) is
+         begin
+            case Show is
+               when Left_Patch  =>
+                  Patch (Source, A, LM, EB'Last + EL'Last - 2 * LM'Length);
+
+               when Right_Patch =>
+                  Patch (Source, D, RM, EB'Last + ER'Last - 2 * RM'Length);
+
+               when Merged      =>
+                  declare
+                     Result : constant Text_Merges.Merge_Result :=
+                       Text_Merges.Merge_Path
+                         (Source,
+                          A,
+                          D,
+                          Join
+                            (EB,
+                             EL,
+                             ER,
+                             Gaps (LM, EB'Last, EL'Last),
+                             Gaps (RM, EB'Last, ER'Last)));
+                     T      : Natural := W.Text;
+                  begin
+                     if Mode = Explain then
+                        if Result.Bytes /= Candidate
+                          or else Bad /= Result.Conflicted
+                        then
+                           raise Program_Error
+                             with "explanation replay mismatch";
+                        end if;
+                        Ada.Text_IO.Put_Line
+                          (if Bad
+                           then "explained conflict"
+                           else "explained clean");
+                        return;
+                     end if;
+                     if Result.Conflicted /= (Select_Path = Conflict)
+                       or else (not Result.Conflicted
+                                and then Result.Length /= Size (T))
+                     then
+                        raise Program_Error with "merge replay mismatch";
+                     end if;
+                     while T /= 0 loop
+                        declare
+                           P     : constant Piece := Text (T);
+                           Bytes : String renames
+                             Result.Bytes (Size (P.Prior) + 1 .. P.Total);
+                        begin
+                           if (if P.Is_Left
+                               then Bytes /= Left (P.First + 1 .. P.Last)
+                               else Bytes /= Right (P.First + 1 .. P.Last))
+                           then
+                              raise Program_Error
+                                with "output replay mismatch";
+                           end if;
+                           T := P.Prior;
+                        end;
+                     end loop;
+                     Text_File_IO.Print (Result.Bytes);
+                  end;
+            end case;
+         end Emit;
       begin
          if not W.Exists then
             raise Constraint_Error with "no such witness";
@@ -524,72 +645,70 @@ package body Merge_Analysis is
             declare
                Item : constant Step := Trace (Id);
             begin
-               Record_Keep (LG, Item.L, LM);
-               Record_Keep (RG, Item.R, RM);
+               Record_Keep (LG, Item.L, Start_L, First.L, LM);
+               Record_Keep (RG, Item.R, Start_R, First.R, RM);
                Id := Item.Prior;
             end;
          end loop;
-         case Show is
-            when Left_Patch  =>
-               Patch (Left, LM, LG.Distance);
-
-            when Right_Patch =>
-               Patch (Right, RM, RG.Distance);
-
-            when Merged      =>
-               declare
-                  Result : constant Text_Merges.Merge_Result :=
-                    Text_Merges.Merge_Path
-                      (Base,
-                       Left,
-                       Right,
-                       Join
-                         (B,
-                          L,
-                          R,
-                          Gaps (LM, B'Last, L'Last),
-                          Gaps (RM, B'Last, R'Last)));
-                  T      : Natural := W.Text;
-               begin
-                  if Mode = Explain then
-                     if Result.Bytes /= Candidate
-                       or else Bad /= Result.Conflicted
-                     then
-                        raise Program_Error with "explanation replay mismatch";
-                     end if;
-                     Ada.Text_IO.Put_Line
-                       (if Bad
-                        then "explained conflict"
-                        else "explained clean");
-                     return;
-                  end if;
-                  if Result.Conflicted /= (Select_Path = Conflict)
-                    or else (not Result.Conflicted
-                             and then Result.Length /= Size (T))
-                  then
-                     raise Program_Error with "merge replay mismatch";
-                  end if;
-                  while T /= 0 loop
-                     declare
-                        P     : constant Piece := Text (T);
-                        Bytes : String renames
-                          Result.Bytes (Size (P.Prior) + 1 .. P.Total);
-                     begin
-                        if (if P.Is_Left
-                            then Bytes /= Left (P.First + 1 .. P.Last)
-                            else Bytes /= Right (P.First + 1 .. P.Last))
-                        then
-                           raise Program_Error with "output replay mismatch";
-                        end if;
-                        T := P.Prior;
-                     end;
-                  end loop;
-                  Text_File_IO.Print (Result.Bytes);
-               end;
-         end case;
+         if Mode = Regions then
+            declare
+               Source : constant String (1 .. B (Last.B) - B (First.B)) :=
+                 Base (B (First.B) + 1 .. B (Last.B));
+               A      : constant String (1 .. L (Last.L) - L (First.L)) :=
+                 Left (L (First.L) + 1 .. L (Last.L));
+               D      : constant String (1 .. R (Last.R) - R (First.R)) :=
+                 Right (R (First.R) + 1 .. R (Last.R));
+            begin
+               Emit (Source, A, D, Lines (Source), Lines (A), Lines (D));
+            end;
+         else
+            Emit (Base, Left, Right, B, L, R);
+         end if;
       end Replay;
+
+      function Range_Image (Start, Stop : Natural) return String
+      is (Start'Image & Natural'Image (Stop - Start));
+
+      procedure Print_Regions is
+      begin
+         for K in 1 .. Reported.Last_Index loop
+            declare
+               S : constant Span := Reported (K);
+            begin
+               Ada.Text_IO.Put_Line
+                 ("region"
+                  & K'Image
+                  & " base"
+                  & Range_Image (S.First.B, S.Last.B)
+                  & " left"
+                  & Range_Image (S.First.L, S.Last.L)
+                  & " right"
+                  & Range_Image (S.First.R, S.Last.R)
+                  & " "
+                  & Label (S.Outcome));
+            end;
+         end loop;
+      end Print_Regions;
+
+      procedure Start_Span (I, J : Natural) is
+         Initial : constant State :=
+           (I, J, (B (First.B), L (First.L), R (First.R)), 0);
+      begin
+         Current.Clear;
+         Text.Clear;
+         Trace.Clear;
+         Current.Insert
+           (Initial,
+            Summary'(First => (0, 0, True), Paths => 1, others => <>));
+      end Start_Span;
    begin
       if Base = Left or else Base = Right or else Left = Right then
+         if Mode = Regions then
+            if Region /= 0 then
+               raise Constraint_Error with "no such region";
+            end if;
+            return;
+         end if;
          if Mode = Explain then
             declare
                Actual : constant String :=
@@ -620,7 +739,8 @@ package body Merge_Analysis is
                  Alignment (Base, Side, B, Lines (Side));
             begin
                Patch
-                 (Side,
+                 (Base,
+                  Side,
                   Pairs,
                   B'Last + Text_Lines.Line_Count (Side) - 2 * Pairs'Length);
             end;
@@ -632,9 +752,9 @@ package body Merge_Analysis is
       end if;
       Build (Base, Left, LG, Limit);
       Build (Base, Right, RG, Limit);
-      Current.Insert
-        (State'(others => <>),
-         Summary'(First => (0, 0, True), Paths => 1, others => <>));
+      End_L := LG.Head.Last_Index;
+      End_R := RG.Head.Last_Index;
+      Start_Span (0, 0);
       for Gap in 0 .. B'Last loop
          for C in Current.Iterate loop
             Advance (Gap, States.Key (C), States.Element (C));
@@ -645,7 +765,42 @@ package body Merge_Analysis is
             return;
          end if;
          Peak := Natural'Max (Peak, Natural (Current.Length));
+         if Boundary then
+            if Natural (Current.Length) /= 1 then
+               raise Program_Error with "expected one state at a forced keep";
+            end if;
+            declare
+               Key : constant State := Current.First_Key;
+               LN  : constant Vertex := LG.Nodes (Key.L);
+               RN  : constant Vertex := RG.Nodes (Key.R);
+            begin
+               Last := (Gap, LN.Y - 1, RN.Y - 1);
+               Answer := Current.First_Element;
+               if Answer.Second.Exists or Answer.Bad.Exists then
+                  Reported.Append (Span'(First, Last, Class (Answer)));
+                  if Region = Reported.Last_Index then
+                     End_L := LN.Rank;
+                     End_R := RN.Rank;
+                     exit;
+                  end if;
+               end if;
+               if Gap < B'Last then
+                  First := (Gap + 1, LN.Y, RN.Y);
+                  Start_L := LN.Rank;
+                  Start_R := RN.Rank;
+                  Start_Span (Key.L, Key.R);
+               end if;
+            end;
+         end if;
       end loop;
+      if Mode = Regions then
+         if Region = 0 then
+            Print_Regions;
+            return;
+         elsif Region > Reported.Last_Index then
+            raise Constraint_Error with "no such region";
+         end if;
+      end if;
       if Natural (Current.Length) /= 1 then
          raise Program_Error with "expected one terminal state";
       end if;
@@ -660,16 +815,7 @@ package body Merge_Analysis is
       end if;
       case Select_Path is
          when Report   =>
-            Ada.Text_IO.Put_Line
-              (if not Answer.First.Exists
-               then "inevitable conflict"
-               elsif Answer.Second.Exists and Answer.Bad.Exists
-               then "ambiguous, conditional conflict"
-               elsif Answer.Bad.Exists
-               then "conditional conflict"
-               elsif Answer.Second.Exists
-               then "ambiguous"
-               else "unique");
+            Ada.Text_IO.Put_Line (Label (Class (Answer)));
             Ada.Text_IO.Put_Line
               ("alignments"
                & (if Answer.Paths = Path_Count'Last then " >=" else "")

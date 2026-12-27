@@ -20,7 +20,7 @@ def lines(data):
     return tuple([s + b"\n" for s in parts[:-1]] + ([parts[-1]] if parts[-1] else []))
 
 
-def alternatives(base, side):
+def alignments(base, side):
     """Enumerate every longest common subsequence alignment of two tiny files."""
     @lru_cache(None)
     def matches(i, j):
@@ -32,7 +32,11 @@ def alternatives(base, side):
         best = max(map(len, paths))
         return {p for p in paths if len(p) == best}
 
-    for pairs in matches(0, 0):
+    return matches(0, 0)
+
+
+def alternatives(base, side):
+    for pairs in alignments(base, side):
         x = y = 0
         edits = []
         for u, v in (*pairs, (len(base), len(side))):
@@ -91,6 +95,34 @@ def oracle(base, left_edits, right_edits):
             output = terminated(output) + conflict(original, l, r)
         pos = stop
     return int(conflicts), output + b"".join(base[pos:])
+
+
+def regions(base, left, right):
+    # Intersect the actual pairs on every shortest path. Keep the global
+    # alignment semantics even if two slices happen to be identical.
+    if len({base, left, right}) < 3:
+        return b""
+
+    def forced(side):
+        return dict(set.intersection(*map(set, alignments(base, side))))
+
+    l, r = forced(left), forced(right)
+    anchors = [(i, l[i], r[i]) for i in sorted(l.keys() & r.keys())]
+    x = y = z = 0
+    result = []
+    for i, j, k in anchors + [(len(base), len(left), len(right))]:
+        b = base[x:i]
+        outcomes = {oracle(b, a, c) for a, c in product(
+            alternatives(b, left[y:j]), alternatives(b, right[z:k]))}
+        clean = sum(status == 0 for status, _ in outcomes)
+        labels = ["ambiguous"] if clean > 1 else []
+        if len(outcomes) > clean:
+            labels.append("conditional conflict" if clean else "inevitable conflict")
+        if labels:
+            result.append(f"region {len(result)+1} base {x} {i-x} left {y} {j-y} "
+                          f"right {z} {k-z} {', '.join(labels)}\n")
+        x, y, z = i+1, j+1, k+1
+    return "".join(result).encode()
 
 
 with tempfile.TemporaryDirectory(prefix="spark-merge-") as tmp:
@@ -154,6 +186,9 @@ with tempfile.TemporaryDirectory(prefix="spark-merge-") as tmp:
     for b, l, r in triples:
         got = merge(b, l, r)
         report = analysis().splitlines()
+        p = invoke(["--regions", *paths])
+        checks.ok((p.returncode, p.stdout, p.stderr) ==
+                  (0, regions(*map(lines, (b, l, r))), b""), (b, l, r, p))
         if len({b, l, r}) < 3:
             checks.ok(report == [b"unique", b"shortcut"], report)
         if l == r or r == b:
@@ -212,6 +247,33 @@ with tempfile.TemporaryDirectory(prefix="spark-merge-") as tmp:
     p = invoke(["--explain", "--limit=1", *paths, "-"], input=b"")
     checks.ok(p.returncode == 2 and not p.stdout and b"limit" in p.stderr, p)
 
+
+    for idx, values in enumerate([(b"a", b"x"), (b"b", b"y")], 1):
+        a, x = [v + b"\n" for v in values]
+        options = [f"--region={idx}", "--witness=clean-1"]
+        one = invoke([*options, *paths])
+        two = invoke([options[0], "--witness=clean-2", *paths])
+        checks.ok({one.stdout, two.stdout} == {a+x, x+a}, (one, two))
+        local = root / "slice"
+        local.write_bytes(a * 2)
+        for opt, target in [("--left-patch", a), ("--right-patch", a+x+a)]:
+            p = invoke([*options, opt, *paths])
+            checks.ok(p.returncode == 0 and subprocess.check_output(
+                [Path(BIN).with_name("spark-patch"), local, "-"], input=p.stdout
+            ) == target, p)
+    for opts in [["--region=3", "--witness=clean-1"], ["--regions", "--limit=1"],
+                 ["--region=0"], ["--region=1"], ["--regions", "--witness=conflict"]]:
+        p = invoke([*opts, *paths])
+        checks.ok(p.returncode == 2 and not p.stdout, p)
+
+    # A forced conflict does not hide later choices. The first slice
+    # has an empty base and both sides insert at the same gap.
+    merge(b"#\nb\nb\n", b"A\n#\nb\n", b"B\n#\nb\ny\nb\n")
+    checks.ok(invoke(["--regions", *paths]).stdout ==
+              b"region 1 base 0 0 left 0 1 right 0 1 inevitable conflict\n"
+              b"region 2 base 1 2 left 2 1 right 2 3 ambiguous\n")
+    checks.ok(invoke(["--region=1", "--witness=conflict", *paths]).stdout ==
+              conflict(b"", b"A\n", b"B\n"))
 
     # Each witness has two patches that individually reconstruct their sides.
     inc, double = b"X := X + 1;\n", b"X := 2 * X;\n"

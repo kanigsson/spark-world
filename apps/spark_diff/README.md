@@ -422,6 +422,31 @@ It can therefore find a result beyond the two clean examples reported by
 explanation establishes compatibility with this policy. It cannot
 recover the actual choices or manual edits that produced a file.
 
+### Where are the independent choices?
+
+```sh
+bin/spark-merge --regions base left right
+bin/spark-merge --region=2 --witness=clean-1 base left right
+bin/spark-merge --region=2 --witness=clean-2 --left-patch base left right
+```
+
+A row such as `region 2 base 3 2 left 2 1 right 4 3 ambiguous` means
+skip three base lines and take two, skip two left lines and take one,
+skip four right lines and take three. Numbers start at region 1.
+A zero count denotes an insertion gap. Witness bytes and patch line
+numbers are local to the listed slices. Use the **same** region and
+witness for both patches.
+
+Each boundary is a base line that every shortest alignment keeps at
+one fixed position on each side. The line itself is excluded. Choices
+between consecutive boundaries can be combined independently. The list
+omits regions with one clean result and no conflict. An earlier inevitable
+conflict does not hide later alternatives. A whole-file equality shortcut
+gives an empty list. Inside a region, equal slices still use the original
+file's alignment choices. A fresh merge of just those slices could take
+a shortcut. Listing all regions can exceed the search budget even if
+whole-file classification succeeds. Exit 2 gives no partial list.
+
 ## Library API
 
 The engine is a natural-number instance of the

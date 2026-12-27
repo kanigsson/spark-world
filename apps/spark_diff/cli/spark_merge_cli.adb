@@ -12,6 +12,7 @@ procedure Spark_Merge_Cli is
    Mode           : Operation := Ordinary;
    Select_Path    : Selection := Report;
    Show           : Output := Merged;
+   Region         : Natural := 0;
    Limit          : Positive := 1_000_000;
    Explicit_Limit : Boolean := False;
    procedure Help is
@@ -20,6 +21,10 @@ procedure Spark_Merge_Cli is
         ("Usage: spark-merge [--analyze] [--] BASE LEFT RIGHT");
       Ada.Text_IO.Put_Line
         ("       spark-merge --explain [--] BASE LEFT RIGHT RESULT");
+      Ada.Text_IO.Put_Line
+        ("       spark-merge --regions [--] BASE LEFT RIGHT");
+      Ada.Text_IO.Put_Line
+        ("       spark-merge --region=N --witness=... BASE LEFT RIGHT");
       Ada.Text_IO.Put_Line
         ("Explanation exits 0 for a match, 1 for impossible, 2 for trouble.");
       Ada.Text_IO.Put_Line
@@ -62,7 +67,8 @@ procedure Spark_Merge_Cli is
                   Show,
                   Limit,
                   Mode,
-                  Candidate);
+                  Candidate,
+                  Region);
             else
                declare
                   Result : constant Text_Merges.Merge_Result :=
@@ -92,11 +98,22 @@ begin
          if Options and then A = "--help" then
             Help;
             return;
-         elsif Options and then A in "--analyze" | "--explain" then
+         elsif Options
+           and then (A in "--analyze" | "--explain" | "--regions"
+                     or else (A'Length > 9 and then A (1 .. 9) = "--region="))
+         then
             if Mode /= Ordinary then
                raise Constraint_Error with "choose one operation";
             end if;
-            Mode := (if A = "--analyze" then Classify else Explain);
+            Mode :=
+              (if A = "--analyze"
+               then Classify
+               elsif A = "--explain"
+               then Explain
+               else Regions);
+            if Mode = Regions and then A /= "--regions" then
+               Region := Positive (Integer'Value (A (10 .. A'Last)));
+            end if;
          elsif Options and then A'Length > 8 and then A (1 .. 8) = "--limit="
          then
             if Explicit_Limit then
@@ -141,8 +158,10 @@ begin
          end if;
       end;
    end loop;
-   if (Mode = Ordinary and then Explicit_Limit)
-     or else (Mode /= Classify and then Select_Path /= Report)
+   if Mode = Regions and then ((Region = 0) /= (Select_Path = Report)) then
+      raise Constraint_Error with "use --region=N with --witness";
+   elsif (Mode = Ordinary and then Explicit_Limit)
+     or else (Mode not in Classify | Regions and then Select_Path /= Report)
    then
       raise Constraint_Error with "expected --analyze";
    elsif Mode /= Explain and then Show /= Merged and then Select_Path = Report
