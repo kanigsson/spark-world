@@ -2,7 +2,8 @@ with "spark_diff.gpr";
 project Diff_IO is
    for Languages use ("Ada", "C");
    for Source_Dirs use ("cli");
-   for Source_Files use ("patch_files.c", "patch_trees.ads", "patch_trees.adb", "text_file_io.ads", "text_file_io.adb", "git_patches.ads", "git_patches.adb", "diff_text.ads", "diff_text.adb");
+   for Source_Files use ("patch_files.c", "patch_trees.ads", "patch_trees.adb", "text_file_io.ads", "text_file_io.adb", "git_patches.ads", "git_patches.adb", "diff_text.ads", "diff_text.adb",
+                         "line_query.adb", "merge_analysis.ads", "merge_analysis.adb");
    for Object_Dir use "obj/" & Spark_Diff.Build & "/io";
    package Compiler is
       case Spark_Diff.Build is

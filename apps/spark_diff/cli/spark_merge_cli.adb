@@ -13,7 +13,7 @@ procedure Spark_Merge_Cli is
    Select_Path    : Selection := Report;
    Show           : Output := Merged;
    Region         : Natural := 0;
-   Limit          : Positive := 1_000_000;
+   Limit          : Positive := Default_Limit;
    Explicit_Limit : Boolean := False;
    procedure Help is
    begin

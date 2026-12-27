@@ -5,6 +5,9 @@ with Spark_Diffs;
 --  Ordinary Ada adapter: line interning and layout proposals for the checked renderer.
 
 package Diff_Text is
+   --  A configured search or table bound was reached.
+   Limit_Error : exception;
+
    package Lines is new
      Ada.Containers.Vectors
        (Positive,

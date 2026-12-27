@@ -1,3 +1,4 @@
+with Diff_Text;
 with Ada.Characters.Handling;
 with Ada.Text_IO;
 with Ada.Unchecked_Deallocation;
@@ -183,6 +184,10 @@ is
             end;
          end loop;
          Free (Map);
+      exception
+         when others =>
+            Free (Map);
+            raise;
       end Report_Band;
 
       procedure Report_All is
@@ -216,7 +221,7 @@ is
             end if;
          end if;
          if Cells > Max_Cells then
-            raise Constraint_Error
+            raise Diff_Text.Limit_Error
               with "--all-lines table exceeds 256 MiB, use --line N";
          end if;
          Map := new Table (1 .. A'Length, 0 .. B'Length);
@@ -234,6 +239,10 @@ is
             Print_Row (I, Cut);
          end loop;
          Free (Map);
+      exception
+         when others =>
+            Free (Map);
+            raise;
       end Report_All;
 
       --  Independently solve the two rectangles on either side of the
@@ -311,4 +320,8 @@ is
 begin
    Run (Buffer.all);
    Free (Buffer);
+exception
+   when others =>
+      Free (Buffer);
+      raise;
 end Line_Query;

@@ -1,3 +1,4 @@
+with Ada.Strings.Unbounded; use Ada.Strings.Unbounded;
 with Ada.Command_Line;
 with Merge_Prefixes;
 with Merge_Witnesses;
@@ -9,8 +10,8 @@ with Diff_Text;
 with Line_Correspondence;
 with Line_Query;
 with Merge_Cuts;
-with Merge_Paths; use Merge_Paths;
-with Spark_Diffs; use Spark_Diffs;
+with Merge_Paths;           use Merge_Paths;
+with Spark_Diffs;           use Spark_Diffs;
 with Text_File_IO;
 with Text_Lines;
 with Text_Merges;
@@ -51,7 +52,7 @@ package body Merge_Analysis is
          Mid : Positive;
       begin
          if G.Nodes.Last_Index >= Natural'Min (Limit, Max_Vertices - 1) then
-            raise Constraint_Error with "unresolved (keep limit)";
+            raise Diff_Text.Limit_Error with "unresolved (keep limit)";
          end if;
          while Lo < Hi loop
             Mid := (Lo + Hi) / 2;
@@ -93,6 +94,11 @@ package body Merge_Analysis is
       Add (A'Length + 1, B'Length + 1);
       Free (A);
       Free (B);
+   exception
+      when others =>
+         Free (A);
+         Free (B);
+         raise;
    end Build;
 
    --  At gap G the cursor either points to a keep at G (choose a
@@ -140,8 +146,6 @@ package body Merge_Analysis is
    end record;
    package States is new Ada.Containers.Ordered_Maps (State, Summary);
 
-   type Verdict is (Inevitable, Mixed, Conditional, Ambiguous, Unique);
-
    function Class (Answer : Summary) return Verdict
    is (if not Answer.First.Exists
        then Inevitable
@@ -173,14 +177,15 @@ package body Merge_Analysis is
    end record;
    package Spans is new Ada.Containers.Vectors (Positive, Span);
 
-   procedure Analyze
+   procedure Search
      (Base, Left, Right : String;
       Select_Path       : Selection;
       Show              : Output;
       Limit             : Positive;
       Mode              : Operation;
       Candidate         : String;
-      Region            : Natural)
+      Region            : Natural;
+      Review            : access Review_Result)
    is
       B                              : constant Text_Lines.Boundaries :=
         Lines (Base);
@@ -205,6 +210,10 @@ package body Merge_Analysis is
 
       procedure Impossible is
       begin
+         if Review /= null then
+            Review.Recorded := Merge_Analysis.Impossible;
+            return;
+         end if;
          Ada.Command_Line.Set_Exit_Status (1);
          if Show = Merged then
             Ada.Text_IO.Put_Line
@@ -261,7 +270,7 @@ package body Merge_Analysis is
       procedure Spend is
       begin
          if Work = Limit then
-            raise Constraint_Error with "unresolved (search limit)";
+            raise Diff_Text.Limit_Error with "unresolved (search limit)";
          end if;
          Work := Work + 1;
       end Spend;
@@ -390,7 +399,7 @@ package body Merge_Analysis is
                elsif not Bad then
                   for P of Parts (1 .. Length) loop
                      if Text.Last_Index = Max_Links then
-                        raise Constraint_Error
+                        raise Diff_Text.Limit_Error
                           with "unresolved (output storage limit)";
                      end if;
                      Text.Append
@@ -411,7 +420,7 @@ package body Merge_Analysis is
                  and then (Keep_L or Keep_R)
                then
                   if Trace.Last_Index = Max_Links then
-                     raise Constraint_Error
+                     raise Diff_Text.Limit_Error
                        with "unresolved (trace storage limit)";
                   end if;
                   Trace.Append
@@ -468,7 +477,7 @@ package body Merge_Analysis is
          end if;
          Following.Insert (Next, Summary'(others => <>), Position, Inserted);
          if Natural (Following.Length) > Max_States then
-            raise Constraint_Error with "unresolved (state limit)";
+            raise Diff_Text.Limit_Error with "unresolved (state limit)";
          end if;
          Following.Update_Element (Position, Collect'Access);
       end Extend;
@@ -558,7 +567,9 @@ package body Merge_Analysis is
          return True;
       end Explain_Default;
 
-      procedure Replay (W : Witness; Bad : Boolean := False) is
+      procedure Replay
+        (W : Witness; Bad : Boolean := False; Second : Boolean := False)
+      is
          LM     : Matches (1 .. End_L - Start_L - 1);
          RM     : Matches (1 .. End_R - Start_R - 1);
          Id     : Natural := W.Path;
@@ -623,7 +634,11 @@ package body Merge_Analysis is
                   declare
                      T : Natural := W.Text;
                   begin
-                     if Mode = Explain then
+                     if Mode = Explain and then Review /= null then
+                        Review.Recorded :=
+                          (if Bad then Markers else Another_Clean);
+                        return;
+                     elsif Mode = Explain then
                         Ada.Text_IO.Put_Line
                           (if Bad
                            then "explained conflict"
@@ -652,7 +667,16 @@ package body Merge_Analysis is
                            T := P.Prior;
                         end;
                      end loop;
-                     Text_File_IO.Print (Result.Bytes);
+                     if Review = null then
+                        Text_File_IO.Print (Result.Bytes);
+                     elsif Second then
+                        Append (Review.Second, Result.Bytes);
+                     else
+                        Append (Review.First, Result.Bytes);
+                        if not Answer.Second.Exists then
+                           Append (Review.Second, Result.Bytes);
+                        end if;
+                     end if;
                   end;
             end case;
          end Emit;
@@ -712,6 +736,38 @@ package body Merge_Analysis is
          end loop;
       end Print_Regions;
 
+      --  Both choices rejoin at the same forced keep. Replay each
+      --  nonempty slice before recycling its trace, then restore that
+      --  common line exactly once in both complete examples.
+      procedure Collect_Span (LN, RN : Vertex) is
+      begin
+         End_L := LN.Rank;
+         End_R := RN.Rank;
+         if Answer.Second.Exists then
+            Review.Ambiguities := Review.Ambiguities + 1;
+         end if;
+         Review.Kind :=
+           (if Answer.Bad.Exists or else Review.Kind in Conditional | Mixed
+            then (if Review.Ambiguities > 0 then Mixed else Conditional)
+            elsif Review.Ambiguities > 0
+            then Ambiguous
+            else Unique);
+         if First /= Last then
+            Replay (Answer.First);
+            if Answer.Second.Exists then
+               Replay (Answer.Second, Second => True);
+            end if;
+         end if;
+         if Last.B < B'Last then
+            declare
+               Anchor : String renames Base (B (Last.B) + 1 .. B (Last.B + 1));
+            begin
+               Append (Review.First, Anchor);
+               Append (Review.Second, Anchor);
+            end;
+         end if;
+      end Collect_Span;
+
       procedure Start_Span (I, J : Natural) is
          Initial : constant State :=
            (I, J, (B (First.B), L (First.L), R (First.R)), 0);
@@ -769,7 +825,7 @@ package body Merge_Analysis is
          end if;
          return;
       end if;
-      if Mode = Explain and then Explain_Default then
+      if Mode = Explain and then Review = null and then Explain_Default then
          return;
       end if;
       Build (Base, Left, LG, Limit);
@@ -798,7 +854,13 @@ package body Merge_Analysis is
             begin
                Last := (Gap, LN.Y - 1, RN.Y - 1);
                Answer := Current.First_Element;
-               if Answer.Second.Exists or Answer.Bad.Exists then
+               if Review /= null then
+                  if not Answer.First.Exists then
+                     Review.all := (Kind => Inevitable, others => <>);
+                     return;
+                  end if;
+                  Collect_Span (LN, RN);
+               elsif Answer.Second.Exists or Answer.Bad.Exists then
                   Reported.Append (Span'(First, Last, Class (Answer)));
                   if Region = Reported.Last_Index then
                      End_L := LN.Rank;
@@ -816,7 +878,9 @@ package body Merge_Analysis is
          end if;
       end loop;
       if Mode = Regions then
-         if Region = 0 then
+         if Review /= null then
+            return;
+         elsif Region = 0 then
             Print_Regions;
             return;
          elsif Region > Reported.Last_Index then
@@ -854,5 +918,101 @@ package body Merge_Analysis is
          when Conflict =>
             Replay (Answer.Bad);
       end case;
+   end Search;
+
+   procedure Analyze
+     (Base, Left, Right : String;
+      Select_Path       : Selection;
+      Show              : Output;
+      Limit             : Positive;
+      Mode              : Operation;
+      Candidate         : String;
+      Region            : Natural) is
+   begin
+      Search
+        (Base,
+         Left,
+         Right,
+         Select_Path,
+         Show,
+         Limit,
+         Mode,
+         Candidate,
+         Region,
+         null);
    end Analyze;
+
+   procedure Inspect
+     (Base, Left, Right, Recorded : String;
+      Result                      : out Review_Result;
+      Limit                       : Positive := Default_Limit)
+   is
+      Data  : aliased Review_Result;
+      Count : constant Natural :=
+        Natural'Max
+          (Text_Lines.Line_Count (Base),
+           Natural'Max
+             (Text_Lines.Line_Count (Left), Text_Lines.Line_Count (Right)));
+      Bytes : constant Natural :=
+        Natural'Max (Base'Length, Natural'Max (Left'Length, Right'Length));
+      --  Cut maps and match lists scale with the line count.
+      task Worker
+        with Storage_Size => 2**20 + 160 * Count + 8 * Bytes is
+         entry Run;
+      end Worker;
+      task body Worker is
+      begin
+         accept Run do
+            if Base = Left or else Base = Right or else Left = Right then
+               Data.First :=
+                 To_Unbounded_String (if Base = Left then Right else Left);
+            else
+               Search
+                 (Base,
+                  Left,
+                  Right,
+                  Report,
+                  Merged,
+                  Limit,
+                  Regions,
+                  "",
+                  0,
+                  Data'Access);
+            end if;
+            if Data.Ambiguities = 0 then
+               Data.Second := Null_Unbounded_String;
+            end if;
+            if Data.Kind /= Inevitable then
+               if Data.First = Recorded then
+                  Data.Recorded := First_Example;
+               elsif Data.Ambiguities > 0 and then Data.Second = Recorded then
+                  Data.Recorded := Second_Example;
+               elsif Data.Kind = Unique then
+                  Data.Recorded := Impossible;
+               else
+                  --  A different recorded file may be a third clean answer.
+                  begin
+                     Search
+                       (Base,
+                        Left,
+                        Right,
+                        Report,
+                        Merged,
+                        Limit,
+                        Explain,
+                        Recorded,
+                        0,
+                        Data'Access);
+                  exception
+                     when Diff_Text.Limit_Error =>
+                        Data.Recorded := Unknown;
+                  end;
+               end if;
+            end if;
+         end Run;
+      end Worker;
+   begin
+      Worker.Run;
+      Result := Data;
+   end Inspect;
 end Merge_Analysis;
