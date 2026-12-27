@@ -672,6 +672,125 @@ is
       Free (Index);
    end Run;
 
+   procedure Check_Refutation
+     (P        : Problem;
+      Initial  : Workspace;
+      L        : Literal_Array;
+      E        : End_Array;
+      N        : Natural;
+      Extended : Literal_Array;
+      Bounds   : End_Array;
+      Proof    : SAT.Proofs.Certificate;
+      Accepted : out Boolean)
+   is
+      Work     : Workspace := Initial;
+      --  Any solution for the original problem must also satisfy every
+      --  extra clause, contradicting the propositional refutation.
+      W        : constant Assignment (1 .. N) := Example (P, L, E, N)
+      with Ghost;
+      Possible : constant Boolean := Has_Model (P, L, E, N)
+      with Ghost;
+      Fixed    : Assignment (1 .. N);
+      Model    : Assignment (1 .. N) := [others => False];
+      Core     : Assignment (1 .. Atom_Count (P));
+      OK       : Boolean;
+      procedure Exclude
+      with
+        Ghost,
+        Pre  =>
+          Valid (N, Extended, Bounds)
+          and then W'First = 1
+          and then W'Last = N
+          and then (if Possible then Satisfies (Extended, Bounds, W))
+          and then not SAT.Has_Model (Extended, Bounds, N),
+        Post => not Possible
+      is
+      begin
+         if Possible then
+            SAT.Completeness (Extended, Bounds, W);
+         end if;
+      end Exclude;
+   begin
+      Accepted := False;
+      if not Valid (N, Extended, Bounds)
+        or else Extended'Last < L'Last
+        or else Bounds'Last < E'Last
+        or else Extended (1 .. L'Last) /= L
+        or else Bounds (1 .. E'Last) /= E
+      then
+         return;
+      end if;
+      for C in 1 .. Bounds'Last loop
+         pragma Loop_Invariant (Ready (P, Work));
+         pragma
+           Loop_Invariant
+             (if Possible
+                then
+                  (for all I in 1 .. C - 1 =>
+                     (for some J in Start (Bounds, I) .. Bounds (I) =>
+                        Holds (Extended (J), W))));
+         if C <= E'Last then
+            pragma Assert (Start (Bounds, C) = Start (E, C));
+            pragma Assert (Bounds (C) = E (C));
+            pragma
+              Assert
+                (if Possible
+                   then
+                     (for some J in Start (E, C) .. E (C) =>
+                        Holds (L (J), W)));
+            pragma
+              Assert
+                (for all J in Start (E, C) .. E (C) =>
+                   Holds (L (J), W) = Holds (Extended (J), W));
+            pragma
+              Assert
+                (if Possible
+                   then
+                     (for some J in Start (Bounds, C) .. Bounds (C) =>
+                        Holds (Extended (J), W)));
+         else
+            --  Falsify this lemma alone. The probe may use cached data,
+            --  but every member of its conflict must occur in this row.
+            Fixed := [others => False];
+            for J in Start (Bounds, C) .. Bounds (C) loop
+               declare
+                  X : constant Literal := Extended (J);
+               begin
+                  if abs X > Core'Last then
+                     return;
+                  end if;
+                  Fixed (abs X) := True;
+                  Model (abs X) := X < 0;
+               end;
+               pragma
+                 Loop_Invariant
+                   (for all I in Core'Range =>
+                      (if Fixed (I) and then Model (I) /= W (I)
+                       then
+                         (for some K in Start (Bounds, C) .. J =>
+                            Holds (Extended (K), W))));
+            end loop;
+            Probe (P, L, E, Fixed, Model, False, Work, OK, Core);
+            if OK
+              or else (for some I in Core'Range =>
+                         Core (I) and then not Fixed (I))
+            then
+               return;
+            end if;
+            pragma
+              Assert
+                (if Possible
+                   then
+                     (for some I in Core'Range =>
+                        Fixed (I) and then Model (I) /= W (I)));
+         end if;
+      end loop;
+      if SAT.Proofs.Refuted (Extended, Bounds, N, Proof) then
+         Exclude;
+         Accepted := True;
+      end if;
+   end Check_Refutation;
+
    procedure Solve
      (P           : Problem;
       Work        : in out Workspace;

@@ -40,21 +40,21 @@ def save(path, obj):
     path.write_text(json.dumps(obj, indent=2) + "\n")
 
 
-def run(cfg, folder, arbitrary=False, target=None, timeout=60):
+def run(cfg, folder, arbitrary=False, target=None, timeout=60, external=False):
     start = time.monotonic()
     calls = 1 if arbitrary else cfg["calls"]
     if calls < 0:
         raise ValueError("negative call bound")
     save(
         folder / "settings.json",
-        dict(config=cfg, arbitrary=arbitrary, target=target, timeout=timeout),
+        dict(config=cfg, arbitrary=arbitrary, target=target, timeout=timeout, external=external),
     )
     m = Machine(cfg, arbitrary, target)
     c = m.c
     save(folder / "map.json", m.mapping())
     (folder / "model.aag").write_text(c.aag(m.property))
     extracted = time.monotonic()
-    rows = [] if m.init_failure or not calls else c.solve(m.property, calls, timeout)
+    rows = [] if m.init_failure or not calls else c.solve(m.property, calls, timeout, external)
     solved = time.monotonic()
     save(folder / "solver-inputs.json", rows)
     try:
@@ -69,7 +69,7 @@ def run(cfg, folder, arbitrary=False, target=None, timeout=60):
     depth = len(trace) if trace or failure else calls
     unreachable = []
     for name, r in m.reach.items():
-        if m.init_failure or not calls or not c.solve(r, calls, timeout):
+        if m.init_failure or not calls or not c.solve(r, calls, timeout, external):
             unreachable.append(name)
     replayed = "no witness"
     if failure or trace:
@@ -137,6 +137,7 @@ def main():
     scope.add_argument("--arbitrary", action="store_true")
     scope.add_argument("--calls", type=int)
     parser.add_argument("--target")
+    parser.add_argument("--external", action="store_true", help="check external proofs in spark-bmc")
     parser.add_argument("--timeout", type=float, default=60)
     args = parser.parse_args()
     folder = args.out.resolve() if args.out else Path(tempfile.mkdtemp(prefix="spark-check-"))
@@ -146,7 +147,7 @@ def main():
         print("Artifacts in", folder, flush=True)
     try:
         cfg = config(args, folder)
-        result = run(cfg, folder, args.arbitrary, args.target, args.timeout)
+        result = run(cfg, folder, args.arbitrary, args.target, args.timeout, args.external)
     except Mismatch as err:
         print("Replay mismatch", err)
         return 2

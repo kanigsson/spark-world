@@ -1,3 +1,5 @@
+with Solver_IO;
+with SAT.Proofs;
 with Ada.Exceptions;
 with Ada.Command_Line; use Ada.Command_Line;
 with Ada.Text_IO;      use Ada.Text_IO;
@@ -5,10 +7,14 @@ with BMC;              use BMC;
 with SAT;
 
 procedure Spark_BMC with SPARK_Mode => Off is
-   Usage   : constant String := "usage: spark-bmc BOUND [FILE.aag|-]";
-   Invalid : exception;
-   File    : File_Type;
-   Bound   : Natural;
+   Usage    : constant String :=
+     "usage: spark-bmc [--external] BOUND [FILE.aag|-]";
+   External : constant Boolean :=
+     Argument_Count > 0 and then Argument (1) = "--external";
+   First    : constant Positive := (if External then 2 else 1);
+   Invalid  : exception;
+   File     : File_Type;
+   Bound    : Natural;
 
    procedure Require (Condition : Boolean; Message : String) is
    begin
@@ -66,7 +72,46 @@ procedure Spark_BMC with SPARK_Mode => Off is
       Depth : Natural;
       Trace : SAT.Assignment (1 .. Length (S, Bound));
    begin
-      Check (S, Bound, Found, Depth, Trace);
+      if External then
+         for D in 0 .. Bound loop
+            declare
+               N        : constant Cells := Length (S, D);
+               L        : SAT.Literal_Array (1 .. 7 * N + 1);
+               E        : SAT.End_Array (1 .. 3 * N + 1);
+               Claim    : SAT.Verdict;
+               Accepted : Boolean;
+               procedure Verify
+                 (Result   : SAT.Verdict;
+                  M        : SAT.Assignment;
+                  Extended : SAT.Literal_Array;
+                  Bounds   : SAT.End_Array;
+                  Proof    : SAT.Proofs.Certificate;
+                  OK       : out Boolean) is
+               begin
+                  Validate (S, D, Result, M, Proof, OK);
+               end Verify;
+            begin
+               Query (S, D, L, E);
+               Solver_IO.Run
+                 (L,
+                  E,
+                  Claim,
+                  Trace (1 .. N),
+                  Accepted,
+                  Validate => Verify'Access);
+               if not Accepted then
+                  Put_Line ("unknown at" & D'Image);
+                  Set_Exit_Status (Failure);
+                  return;
+               end if;
+               Found := SAT."=" (Claim, SAT.Satisfiable);
+               Depth := D;
+               exit when Found;
+            end;
+         end loop;
+      else
+         Check (S, Bound, Found, Depth, Trace);
+      end if;
       if not Found then
          Put_Line ("safe through" & Bound'Image);
          return;
@@ -160,10 +205,10 @@ begin
       Put_Line (Usage);
       return;
    end if;
-   Require (Argument_Count in 1 .. 2, Usage);
-   Bound := Decimal (Argument (1));
-   if Argument_Count = 2 and then Argument (2) /= "-" then
-      Open (File, In_File, Argument (2));
+   Require (Argument_Count in First .. First + 1, Usage);
+   Bound := Decimal (Argument (First));
+   if Argument_Count = First + 1 and then Argument (First + 1) /= "-" then
+      Open (File, In_File, Argument (First + 1));
       Set_Input (File);
    end if;
    Load;

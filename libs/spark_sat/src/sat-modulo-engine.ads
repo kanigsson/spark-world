@@ -1,3 +1,4 @@
+with SAT.Proofs;
 --  Probe is called on a complete Boolean candidate, and optionally
 --  before each split. On rejection it marks a conflicting subset
 --  of the theory atoms. Its proof obligation is Valid_Answer.
@@ -19,6 +20,26 @@ generic
         OK           : out Boolean;
         Core         : out Assignment);
 package SAT.Modulo.Engine with SPARK_Mode, Always_Terminates is
+   --  Extended must repeat the input, followed by theory lemmas.
+   --  Refute the negation of each lemma before using it in RUP.
+   procedure Check_Refutation
+     (P        : Problem;
+      Initial  : Workspace;
+      L        : Literal_Array;
+      E        : End_Array;
+      N        : Natural;
+      Extended : Literal_Array;
+      Bounds   : End_Array;
+      Proof    : SAT.Proofs.Certificate;
+      Accepted : out Boolean)
+   with
+     Pre  =>
+       Valid (N, L, E)
+       and then Fits (P, N)
+       and then Atom_Count (P) <= N
+       and then Ready (P, Initial),
+     Post => (if Accepted then not Has_Model (P, L, E, N));
+
    procedure Solve
      (P           : Problem;
       Work        : in out Workspace;

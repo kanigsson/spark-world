@@ -8,7 +8,8 @@ with SMT.EUF;
 package Constraints is
    type Logic is (QF_IDL, QF_UF);
    procedure Initialize (Mode : Logic);
-   function Check (Incremental : Boolean) return Boolean;
+   type Answer is (Sat_Model, Refuted, Unknown);
+   function Check (Incremental, External : Boolean) return Answer;
    function Querying return Boolean;
    procedure Invalidate;
 

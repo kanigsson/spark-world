@@ -292,18 +292,19 @@ class Program:
             raise ValueError("missing interpreter output")
         return [Frame(self.fields, s) for s in results]
 
-    def solve(self, bad, calls, timeout):
+    def solve(self, bad, calls, timeout, external=False):
         if calls < 1 or (self.size + 1) * calls > 65536:
             raise ValueError("BMC cell limit or invalid depth")
+        args = ["--external"] if external else []
         p = subprocess.run(
-            [BMC, str(calls - 1)],
+            [BMC, *args, str(calls - 1)],
             input=self.aag(bad),
             text=True,
             capture_output=True,
             timeout=timeout,
         )
         if p.returncode:
-            raise ValueError(f"BMC failed {p.returncode} {p.stderr}")
+            raise ValueError(f"BMC failed {p.returncode} {p.stdout} {p.stderr}")
         status, *rows = p.stdout.splitlines()
         if status == f"safe through {calls-1}" and not rows:
             return []

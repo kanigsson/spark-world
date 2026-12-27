@@ -1,3 +1,4 @@
+with Solver_IO;
 with Ada.Command_Line;      use Ada.Command_Line;
 with Ada.Integer_Text_IO;
 with Ada.Strings.Unbounded; use Ada.Strings.Unbounded;
@@ -8,7 +9,10 @@ with SAT.DIMACS;
 with SAT.Reference;
 
 procedure Spark_Sat_Cli is
-   Usage     : constant String := "usage: spark-sat [--reference] [FILE|-]";
+   Usage     : constant String :=
+     "usage: spark-sat [--reference|--external] [FILE|-]";
+   External  : constant Boolean :=
+     Argument_Count > 0 and then Argument (1) = "--external";
    Reference : constant Boolean :=
      Argument_Count > 0 and then Argument (1) = "--reference";
 
@@ -66,11 +70,23 @@ procedure Spark_Sat_Cli is
          when DIMACS.Success           =>
             declare
                type Model_Buffer is access Assignment;
-               Model  : constant Model_Buffer :=
+               Model    : constant Model_Buffer :=
                  new Assignment (1 .. Variables);
-               Result : Verdict;
+               Result   : Verdict;
+               Accepted : Boolean;
             begin
-               if Reference then
+               if External then
+                  Solver_IO.Run
+                    (Literals (1 .. L),
+                     Ends (1 .. C),
+                     Result,
+                     Model.all,
+                     Accepted);
+                  if not Accepted then
+                     Put_Line ("s UNKNOWN");
+                     return;
+                  end if;
+               elsif Reference then
                   SAT.Reference.Solve
                     (Literals (1 .. L), Ends (1 .. C), Result, Model.all);
                else
@@ -111,7 +127,7 @@ procedure Spark_Sat_Cli is
       end if;
    end Read_Input;
 
-   File_Index : constant Positive := (if Reference then 2 else 1);
+   File_Index : constant Positive := (if Reference or External then 2 else 1);
 begin
    if Argument_Count = 1 and then Argument (1) = "--help" then
       Put_Line (Usage);

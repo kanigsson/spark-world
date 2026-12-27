@@ -25,6 +25,12 @@ With bound 0 the answer is `safe through 0`. Both answers exit with status
 zero. A nonzero exit means there is no usable answer. Bits in each group
 follow declaration order. Inputs on the final frame can affect the property.
 
+Pass `--external` before the bound to [check external proofs](../../libs/solver_io/README.md)
+at consecutive depths. `BMC.Query` supplies the CNF and `BMC.Validate`
+proves the result at a single depth against the circuit. The CLI drives
+the loop and returns `unknown at D` with exit 1 on the first failed check.
+The original `BMC.Check` retains its proved shortest-depth contract.
+
 ## Crash consistency
 
 The [crash_kv](../../experiments/crash_kv/README.md) experiment turns

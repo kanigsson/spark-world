@@ -21,11 +21,15 @@ true and negative numbers mean false. The last `v` line ends in zero.
 An UNSAT result prints only `s UNSATISFIABLE`. Invalid input and detected
 resource errors are failures (exit 1). Check the exit code before using the output.
 
-`spark-sat [--reference] [FILE|-]` defaults to standard input. Use
+`spark-sat [--reference|--external] [FILE|-]` defaults to standard input. Use
 `--reference` for exhaustive search on small formulas. It can take exponential
 time and quadratic stack space. The CLI buffers the entire input.
 Actual instance sizes must fit in memory and within the limits of the
 [SAT library](../../libs/spark_sat/README.md).
+
+Use `--external` to [check a model or LRAT refutation](../../libs/solver_io/README.md).
+If the producer fails or the evidence is rejected, the CLI prints
+`s UNKNOWN` and exits 0. Only exits 10 and 20 carry decisions.
 
 ## Checks
 

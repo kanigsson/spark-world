@@ -292,6 +292,14 @@ is
 
    package Engine is new Rules.Engine (Workspace, Atom_Count, Ready, Probe);
 
+   function Empty (P : Problem) return Workspace
+   is ((P.NT,
+        P.NE,
+        False,
+        [others => False],
+        [others => False],
+        (P.NT, P.NE, False, [others => 1], [others => False])));
+
    procedure Solve
      (Terms       : Term_Array;
       Arguments   : Argument_Array;
@@ -304,14 +312,8 @@ is
       Incremental : Boolean := True)
    is
       P    : constant Problem := Pack (Terms, Arguments, Atoms);
-      Work : Workspace (Terms'Last, Atoms'Last);
+      Work : Workspace := Empty (P);
    begin
-      Work.Present := False;
-      Work.Mask := [others => False];
-      Work.Values := [others => False];
-      Work.Previous.Classes := [others => 1];
-      Work.Previous.Conflict := [others => False];
-      Work.Previous.Consistent := False;
       Engine.Solve (P, Work, Literals, Ends, Result, Model, Incremental);
       if Result = SAT.Unsatisfiable then
          Classes := [others => 1];
@@ -326,4 +328,43 @@ is
          Classes := Full_Check (P, Model).Classes;
       end if;
    end Solve;
+
+   procedure Validate
+     (Terms     : Term_Array;
+      Arguments : Argument_Array;
+      Atoms     : Atom_Array;
+      Literals  : SAT.Literal_Array;
+      Ends      : SAT.End_Array;
+      Result    : SAT.Verdict;
+      Model     : SAT.Assignment;
+      Classes   : out Partition;
+      Extended  : SAT.Literal_Array;
+      Bounds    : SAT.End_Array;
+      Proof     : SAT.Proofs.Certificate;
+      Accepted  : out Boolean)
+   is
+      P : constant Problem := Pack (Terms, Arguments, Atoms);
+   begin
+      if Result = SAT.Unsatisfiable then
+         Engine.Check_Refutation
+           (P,
+            Empty (P),
+            Literals,
+            Ends,
+            Model'Last,
+            Extended,
+            Bounds,
+            Proof,
+            Accepted);
+         Classes := [others => 1];
+      else
+         declare
+            R : constant EUF.Result := Full_Check (P, Model);
+         begin
+            Classes := R.Classes;
+            Accepted :=
+              R.Consistent and then SAT.Satisfies (Literals, Ends, Model);
+         end;
+      end if;
+   end Validate;
 end SMT.EUF.Solver;

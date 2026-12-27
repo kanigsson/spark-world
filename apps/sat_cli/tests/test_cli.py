@@ -31,7 +31,8 @@ def check(n, clauses, data=None):
             " ".join(map(str, [*clause, 0])) + "\n" for clause in clauses)
     sat = any(satisfies(clauses, model)
               for model in itertools.product((False, True), repeat=n))
-    for args in ((), ("--reference",)):
+    modes = [("--external",)] if "--external" in sys.argv else [(), ("--reference",)]
+    for args in modes:
         p = run(data, *args)
         checks.ok(not p.stderr and p.returncode == (10 if sat else 20), (data, p))
         if not sat:

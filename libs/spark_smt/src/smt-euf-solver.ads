@@ -1,3 +1,4 @@
+with SAT.Proofs;
 with SAT;
 
 package SMT.EUF.Solver
@@ -87,4 +88,45 @@ is
                       Classes)
         else
           not Has_Model (Terms, Arguments, Atoms, Literals, Ends, Model'Last));
+
+   --  Check the external claim. For SAT reconstruct a concrete theory
+   --  witness from the Boolean model. For UNSAT check theory lemmas and RUP.
+   procedure Validate
+     (Terms     : Term_Array;
+      Arguments : Argument_Array;
+      Atoms     : Atom_Array;
+      Literals  : SAT.Literal_Array;
+      Ends      : SAT.End_Array;
+      Result    : SAT.Verdict;
+      Model     : SAT.Assignment;
+      Classes   : out Partition;
+      Extended  : SAT.Literal_Array;
+      Bounds    : SAT.End_Array;
+      Proof     : SAT.Proofs.Certificate;
+      Accepted  : out Boolean)
+   with
+     Pre  =>
+       Model'First = 1
+       and then Model'Last >= 0
+       and then Valid_Input
+                  (Terms, Arguments, Atoms, Literals, Ends, Model'Last)
+       and then Classes'First = 1
+       and then Classes'Last = Terms'Last,
+     Post =>
+       (if Accepted
+        then
+          (if Result = SAT.Satisfiable
+           then
+             SAT.Satisfies (Literals, Ends, Model)
+             and then (for all V of Classes => V <= Terms'Last)
+             and then Realizes
+                        (Terms,
+                         Arguments,
+                         Atoms,
+                         [1 .. Atoms'Last => True],
+                         Model,
+                         Classes)
+           else
+             not Has_Model
+                   (Terms, Arguments, Atoms, Literals, Ends, Model'Last)));
 end SMT.EUF.Solver;

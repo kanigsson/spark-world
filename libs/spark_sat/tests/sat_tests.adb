@@ -1,3 +1,4 @@
+with SAT.Proofs;
 with Ada.Command_Line;
 with Ada.Numerics.Discrete_Random;
 with SAT;         use SAT;
@@ -197,8 +198,66 @@ procedure Sat_Tests is
          Compare (N, L (1 .. Used), E);
       end loop;
    end Enumerate;
+
+   procedure Certificates is
+      use SAT.Proofs;
+      L    : constant Literal_Array := [1, 2, 1, -2, -1, 2, -1, -2];
+      E    : constant End_Array := [2, 4, 6, 8];
+      Good : constant Certificate :=
+        (1, 2, 5, [1], [1, 1], [1, 2, 5, 3, 4], [2, 5]);
+      P    : Certificate := Good;
+      R    : Verdict;
+      M    : Assignment (1 .. 2);
+   begin
+      Check (Refuted (L, E, 2, Good));
+      Check (not Refuted (L, E, 2, (0, 0, 0, [], [], [], [])));
+      Check (not Refuted (L, E, 2, (1, 1, 2, [1], [1], [1, 2], [2])));
+      Check (Refuted ([], [0], 0, (0, 1, 1, [], [0], [1], [1])));
+      Check (Refuted ([1, 1, -1], [2, 3], 1, (0, 1, 2, [], [0], [1, 2], [2])));
+      Check (not Accepted ([1], [1], Satisfiable, [False], Good));
+      Check (Accepted ([1], [1], Satisfiable, [True], Good));
+      P.Literals (1) := -1;
+      Check (not Refuted (L, E, 2, P));
+      P.Literals (1) := 3;
+      Check (not Refuted (L, E, 2, P));
+      P := Good;
+      P.Ends (1) := Natural'Last;
+      Check (not Refuted (L, E, 2, P));
+      P := Good;
+      P.Last (1) := 6;
+      Check (not Refuted (L, E, 2, P));
+      P := Good;
+      P.Hints (1) := 5;
+      Check (not Refuted (L, E, 2, P));
+      P := Good;
+      P.Hints (4) := 0;
+      Check (not Refuted (L, E, 2, P));
+      --  Mutate every hint and every input literal independently.
+      --  A changed proof can still be valid. Compare all acceptances.
+      for J in L'Range loop
+         for X in -2 .. 2 loop
+            if X /= 0 then
+               declare
+                  A : Literal_Array := L;
+               begin
+                  A (J) := X;
+                  Reference.Solve (A, E, R, M);
+                  for I in Good.Hints'Range loop
+                     for H in 0 .. 6 loop
+                        P := Good;
+                        P.Hints (I) := H;
+                        Check
+                          (not Refuted (A, E, 2, P) or else R = Unsatisfiable);
+                     end loop;
+                  end loop;
+               end;
+            end if;
+         end loop;
+      end loop;
+   end Certificates;
 begin
    Start ("SAT", Stop_On_Fail => True);
+   Certificates;
    Check_Parser;
    Compare (0, [], []);
    Compare (0, [], [0]);

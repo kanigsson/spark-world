@@ -1,3 +1,4 @@
+with SAT.Proofs;
 with Ada.Command_Line;
 with SAT;         use SAT;
 with SMT.IDL;     use SMT.IDL;
@@ -47,6 +48,42 @@ procedure IDL_Solver_Tests is
    end Possible;
 begin
    Start ("SMT IDL", Stop_On_Fail => True);
+   declare
+      V        : Value_Array (1 .. 3);
+      OK       : Boolean;
+      M        : constant Assignment := [True, True, True];
+      Proof    : constant SAT.Proofs.Certificate :=
+        (0, 1, 4, [], [0], [1, 2, 3, 4], [4]);
+      L        : constant Literal_Array := [1, 2, 3];
+      E        : constant End_Array := [1, 2, 3];
+      B        : constant End_Array := [1, 2, 3, 6];
+      Extended : constant Literal_Array := [1, 2, 3, -1, -2, -3];
+   begin
+      Solver.Validate (A, L, E, Unsatisfiable, M, V, Extended, B, Proof, OK);
+      Check (OK);
+      Solver.Validate (A, L, E, Satisfiable, M, V, [], [], Proof, OK);
+      Check (not OK);
+      --  The same Boolean proof would work on a satisfiable theory.
+      Solver.Validate
+        ([(1, 2, -1), (2, 3, -1), (3, 1, 2)],
+         L,
+         E,
+         Unsatisfiable,
+         M,
+         V,
+         Extended,
+         B,
+         Proof,
+         OK);
+      Check (not OK);
+      --  Original premise replaced, even though the supplied CNF refutes.
+      Solver.Validate
+        (A, [1, 2, -3], E, Unsatisfiable, M, V, Extended, B, Proof, OK);
+      Check (not OK);
+      Solver.Validate
+        (A, L, E, Unsatisfiable, M, V, Extended, [1, 3, 2, 6], Proof, OK);
+      Check (not OK);
+   end;
    Compare ([], 0, [], [], True);
    Compare ([], 0, [], [0], False);
    --  The only legal theory value is true, even without any clause.

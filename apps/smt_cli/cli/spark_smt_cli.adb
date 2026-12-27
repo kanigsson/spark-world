@@ -7,10 +7,13 @@ with Sexprs;           use Sexprs;
 
 procedure Spark_SMT_CLI is
    Usage                      : constant String :=
-     "usage: spark-smt [--lazy] [FILE|-]";
+     "usage: spark-smt [--lazy|--external] [FILE|-]";
+   External                   : constant Boolean :=
+     Argument_Count > 0 and then Argument (1) = "--external";
    Lazy                       : constant Boolean :=
      Argument_Count > 0 and then Argument (1) = "--lazy";
-   First                      : constant Positive := (if Lazy then 2 else 1);
+   First                      : constant Positive :=
+     (if Lazy or External then 2 else 1);
    Input                      : File_Type;
    Selected, Success_Messages : Boolean := False;
    Models                     : Boolean := True;
@@ -79,7 +82,11 @@ procedure Spark_SMT_CLI is
       elsif Op = "pop" and N = 2 then
          Pop (Count (A (2)));
       elsif Op = "check-sat" and N = 1 then
-         Put_Line (if Constraints.Check (not Lazy) then "sat" else "unsat");
+         Put_Line
+           (case Constraints.Check (not Lazy, External) is
+              when Constraints.Sat_Model => "sat",
+              when Constraints.Refuted   => "unsat",
+              when Constraints.Unknown   => "unknown");
          return True;
       elsif (Op = "get-model" and N = 1) or (Op = "get-value" and N = 2) then
          if not Models or else not Constraints.Querying then

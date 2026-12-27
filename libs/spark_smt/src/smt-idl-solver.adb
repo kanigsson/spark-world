@@ -188,4 +188,42 @@ is
          Values := Theory.Check (P.Nodes, P.A, All_Set (P), Model).Values;
       end if;
    end Solve;
+
+   procedure Validate
+     (Atoms    : Atom_Array;
+      Literals : SAT.Literal_Array;
+      Ends     : SAT.End_Array;
+      Result   : SAT.Verdict;
+      Model    : SAT.Assignment;
+      Values   : out Value_Array;
+      Extended : SAT.Literal_Array;
+      Bounds   : SAT.End_Array;
+      Proof    : SAT.Proofs.Certificate;
+      Accepted : out Boolean)
+   is
+      P : constant Problem := Describe (Values'Last, Atoms);
+   begin
+      Values := [others => 0];
+      if Result = SAT.Unsatisfiable then
+         Engine.Check_Refutation
+           (P,
+            Values,
+            Literals,
+            Ends,
+            Model'Last,
+            Extended,
+            Bounds,
+            Proof,
+            Accepted);
+      else
+         declare
+            R : constant Theory.Result :=
+              Theory.Check (P.Nodes, P.A, All_Set (P), Model);
+         begin
+            Values := R.Values;
+            Accepted :=
+              R.Consistent and then SAT.Satisfies (Literals, Ends, Model);
+         end;
+      end if;
+   end Validate;
 end SMT.IDL.Solver;

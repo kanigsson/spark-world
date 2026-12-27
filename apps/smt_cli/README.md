@@ -1,6 +1,6 @@
 # spark-smt
 
-Build with `make build` here. Run `bin/spark-smt [--lazy] [FILE|-]` on a script or
+Build with `make build` here. Run `bin/spark-smt [--lazy|--external] [FILE|-]` on a script or
 send commands on standard input. This example asks for an integer between
 two bounds, then checks a stronger condition in a temporary scope.
 
@@ -68,6 +68,10 @@ the current model. `(get-model)` prints definitions for declared constants
 and functions. Uninterpreted values have names such as `(as @v3 U)`
 local to the model. Functions use finite tables with a default result
 for unseen argument tuples.
+
+Use `--external` to [check an external certificate](../../libs/solver_io/README.md)
+on each query. A rejected answer prints `unknown` and invalidates any
+previous model. The default mode and `--lazy` use the built-in solvers.
 
 ## Verification
 

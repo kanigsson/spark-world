@@ -87,3 +87,20 @@ model. Its ghost `Completeness` lemma relates that specification to
 arbitrary Boolean assignments paired with mathematical integer values
 or a congruent partition. Only contract builds execute the exhaustive
 specification at run time. Use small contract tests.
+
+## Checking an external answer
+
+Both solver packages expose `Validate`. Pass the original problem, a
+claimed verdict and Boolean model, an extended CNF and an LRAT certificate.
+Only use the result if `Accepted` is true. Its postcondition then gives
+the same guarantee as `Solve`. For SAT the last two inputs can be empty.
+The checker reconstructs the theory model from the Boolean assignment.
+
+For UNSAT the extended CNF must begin with exactly the original clauses.
+Additional clauses contain only theory literals. For each clause the checker
+fixes its literals false and requires a theory conflict confined to those
+atoms. Thus a solution of the original problem must satisfy the added
+clauses too. The [SAT checker](../../libs/spark_sat/README.md) refutes the
+extension and `SAT.Completeness` excludes that hypothetical solution.
+The [producer](../../libs/solver_io/README.md) and its choice of cores
+are outside the proof.

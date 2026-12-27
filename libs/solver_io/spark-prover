@@ -1,0 +1,191 @@
+#!/usr/bin/env python3
+"""Untrusted producer for solver_io. Replace the request with a certificate."""
+from contextlib import contextmanager
+import os
+from pathlib import Path
+import re
+import subprocess
+import sys
+from tempfile import TemporaryDirectory
+from time import perf_counter
+
+
+@contextmanager
+def z3():
+    with subprocess.Popen([os.getenv("Z3", "z3"), "-in", "-smt2"],
+                          stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True) as proc:
+        def query(command):
+            print(command, '(echo "done")', file=proc.stdin, flush=True)
+            lines = []
+            for line in proc.stdout:
+                if line.strip() == "done":
+                    return " ".join(lines)
+                if line.startswith("(error"):
+                    raise ValueError(line)
+                lines.append(line.strip())
+            raise ValueError("incomplete Z3 response")
+
+        try:
+            yield query
+        finally:
+            proc.stdin.close()
+            if proc.wait():
+                raise ValueError("Z3 failed")
+
+
+def theory(lines):
+    declarations = []
+    kind, count = lines.readline().split()
+    count = int(count)
+    if kind == "idl":
+        for i in range(1, count + 1):
+            declarations.append(f"(declare-const t{i} Int)")
+    elif kind == "uf":
+        declarations.append("(declare-sort U 0)")
+        declared = set()
+        for i in range(1, count + 1):
+            symbol, *children = lines.readline().split()
+            op = f"f{symbol}"
+            if op not in declared:
+                declarations.append(f"(declare-fun {op} ({' U' * len(children)}) U)")
+                declared.add(op)
+            rhs = f"({op} {' '.join('t' + c for c in children)})" if children else op
+            declarations.append(f"(define-fun t{i} () U {rhs})")
+    else:
+        raise ValueError(kind)
+    atoms = 0
+    for i, line in enumerate(lines, 1):
+        x, y, *weight = map(int, line.split())
+        if kind == "idl":
+            k, = weight
+            bound = str(k) if k >= 0 else f"(- {-k})"
+            atom = f"(<= (- t{x} t{y}) {bound})"
+        else:
+            atom = f"(= t{x} t{y})"
+        atoms = i
+        declarations.append(f"(declare-const a{i} Bool) (assert (= a{i} {atom}))")
+
+    return declarations, atoms
+
+
+def literal(x, prefix="b"):
+    return f"{prefix}{x}" if x > 0 else f"(not {prefix}{-x})"
+
+
+def clause(row):
+    return "(assert (or " + " ".join(map(literal, row)) + "))" if row else "(assert false)"
+
+
+def refine(n, rows, lines, lemmas):
+    # Lazy DPLL(T). Each unsat core is a proposed theory lemma. The final
+    # Boolean contradiction needs its own proof on exactly these premises.
+    declarations, atoms = theory(lines)
+    names = " ".join(f"b{i}" for i in range(1, n + 1))
+    setup = [f"(declare-const b{i} Bool)" for i in range(1, n + 1)]
+    setup.extend(clause(list(map(int, r.split()[:-1]))) for r in rows)
+    with z3() as boolean, z3() as check:
+        check("(set-option :produce-unsat-cores true)\n" + "\n".join(declarations))
+        pending = "\n".join(setup)
+        while True:
+            result = boolean(pending + "\n(check-sat)")
+            if result == "unsat":
+                return None
+            if result != "sat":
+                raise ValueError(result)
+            answer = boolean(f"(get-value ({names}))")
+            model = [int(i) if b == "true" else -int(i)
+                     for i, b in re.findall(r"\(b(\d+) (true|false)\)", answer)]
+            signs = " ".join(literal(x, "a") for x in model if abs(x) <= atoms)
+            result = check(f"(check-sat-assuming ({signs}))")
+            if result == "sat":
+                return model
+            if result != "unsat":
+                raise ValueError(result)
+            core = check("(get-unsat-core)")
+            lemma = [int(i) if neg else -int(i)
+                     for neg, i in re.findall(r"(\(not )?a(\d+)", core)]
+            if not lemma:
+                raise ValueError(core)
+            lemmas.append(lemma)
+            pending = clause(lemma)
+
+
+def solve(path):
+    with path.open() as file:
+        n, m = map(int, file.readline().split())
+        rows = [next(file) for _ in range(m)]
+        lemmas = []
+        if file.readline().strip() == "theory":
+            model = refine(n, rows, file, lemmas)
+            if model is not None:
+                return model, [], b""
+    with TemporaryDirectory() as name:
+        cnf, proof = Path(name) / "input.cnf", Path(name) / "proof.lrat"
+        with cnf.open("w") as out:
+            print("p cnf", n, m + len(lemmas), file=out)
+            out.writelines(rows)
+            for row in lemmas:
+                print(*row, 0, file=out)
+        p = subprocess.run([os.getenv("CADICAL", "cadical"), "-q", "--plain",
+                            "--lrat", "--no-binary", cnf, proof], stdout=subprocess.PIPE)
+        if p.returncode == 10 and not lemmas:
+            model = [int(x) for line in p.stdout.splitlines() if line.startswith(b"v ")
+                     for x in line.split()[1:] if x != b"0"]
+            return model, [], b""
+        if p.returncode != 20:
+            raise ValueError(f"CaDiCaL exited {p.returncode}")
+        data = proof.read_bytes()
+        # An input empty clause needs no additions from CaDiCaL. Cite
+        # that premise explicitly so the same SPARK check handles it.
+        if not data:
+            for i, row in enumerate(rows, 1):
+                if row.strip() == "0":
+                    data = f"{m + len(lemmas) + 1} 0 {i} 0\n".encode()
+                    break
+        return None, lemmas, data
+
+
+def write(path, model, lemmas, proof):
+    with path.open() as request:
+        _, inputs = map(int, request.readline().split())
+    with path.open("w") as out:
+        if model is not None:
+            print(10, *sorted(model, key=abs), 0, file=out)
+            return
+        # Keep packed text instead of allocating an object per hint.
+        lits, hints = bytearray(), bytearray()
+        ends, last = [], []
+        size = count = 0
+        for line in proof.splitlines():
+            fields = line.split()
+            if fields[1] == b"d":
+                continue  # All premises remain available.
+            if int(fields[0]) != inputs + len(lemmas) + len(ends) + 1:
+                raise ValueError("nonconsecutive LRAT id")
+            split = fields.index(b"0")
+            if fields[-1] != b"0" or split == len(fields) - 1:
+                raise ValueError("incomplete LRAT")
+            lits.extend(b" ".join(fields[1:split]) + b" ")
+            hints.extend(b" ".join(fields[split + 1:-1]) + b" ")
+            size += split - 1
+            count += len(fields) - split - 2
+            ends.append(size)
+            last.append(count)
+        print(20, len(lemmas), sum(map(len, lemmas)), size, len(ends), count, file=out)
+        for lemma in lemmas:
+            print(len(lemma), *lemma, file=out)
+        print(lits.decode(), file=out)
+        print(*ends, file=out)
+        print(hints.decode(), file=out)
+        print(*last, file=out)
+
+
+if __name__ == "__main__":
+    path = Path(sys.argv[1])
+    start = perf_counter()
+    model, lemmas, proof = solve(path)
+    elapsed = perf_counter() - start
+    write(path, model, lemmas, proof)
+    if os.getenv("SPARK_PROVER_STATS"):
+        print(f"solve_ms={1000*elapsed:.3f} lemmas={len(lemmas)} lrat={len(proof)} "
+              f"bytes={path.stat().st_size}", file=sys.stderr)

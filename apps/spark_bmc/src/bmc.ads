@@ -1,3 +1,4 @@
+with SAT.Proofs;
 with SAT; use SAT;
 
 package BMC
@@ -82,6 +83,40 @@ is
        and then T'Last = Length (S, Depth)
        and then Counterexample (S, T),
      Post => Reachable (S, Depth);
+
+   --  A separate query at each depth. Validate rebuilds the formula
+   --  from S so a producer can never replace the original premises.
+   procedure Query
+     (S : Circuit; D : Natural; L : out Literal_Array; E : out End_Array)
+   with
+     Pre  =>
+       Valid (S)
+       and then Fits (S, D)
+       and then L'First = 1
+       and then L'Last = 7 * Length (S, D) + 1
+       and then E'First = 1
+       and then E'Last = 3 * Length (S, D) + 1,
+     Post => Valid (Length (S, D), L, E);
+
+   procedure Validate
+     (S        : Circuit;
+      D        : Natural;
+      Claim    : Verdict;
+      T        : Assignment;
+      Proof    : SAT.Proofs.Certificate;
+      Accepted : out Boolean)
+   with
+     Pre  =>
+       Valid (S)
+       and then Fits (S, D)
+       and then T'First = 1
+       and then T'Last = Length (S, D),
+     Post =>
+       (if Accepted
+        then
+          (if Claim = Satisfiable
+           then Counterexample (S, T)
+           else not Reachable (S, D)));
 
    procedure Check
      (S     : Circuit;

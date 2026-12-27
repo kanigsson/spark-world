@@ -14,7 +14,8 @@ small = "--small" in sys.argv
 
 
 def run(text, bound, valid=True):
-    p = subprocess.run([binary, str(bound), "-"], input=text, capture_output=True,
+    args = ["--external"] if "--external" in sys.argv else []
+    p = subprocess.run([binary, *args, str(bound), "-"], input=text, capture_output=True,
                        text=True, timeout=10)
     checks.ok(p.returncode == (0 if valid else 1), (text, p))
     if not valid:

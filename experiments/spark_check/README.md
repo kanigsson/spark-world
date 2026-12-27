@@ -19,6 +19,10 @@ make check ARGS='examples/store.toml -XBACKEND=journal --arbitrary --policy reor
 make check ARGS='examples/store.toml -XBACKEND=shadow --fault early_publish --operations Put,Recover'
 ```
 
+Add `--external` to check [external SAT certificates](../../libs/solver_io/README.md)
+for both violations and operation reachability. A rejected certificate
+ends the search as incomplete. The normal Ada replay still checks hits.
+
 The faulty pop leaves the head in place. Two pushes with different values
 and one pop violate the private type invariant. `--fault stale_value`
 stores zero instead of the argument and needs only one push. The test

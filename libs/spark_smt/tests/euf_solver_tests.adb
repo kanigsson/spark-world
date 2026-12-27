@@ -1,3 +1,4 @@
+with SAT.Proofs;
 with Ada.Command_Line;
 with Test_Checks; use Test_Checks;
 with SAT;         use SAT;
@@ -47,6 +48,46 @@ begin
    Test_Checks.Check (R = Satisfiable);
    SMT.EUF.Solver.Solve ([], [], [], [], [0], R, M, P);
    Test_Checks.Check (R = Unsatisfiable);
+   declare
+      V     : Partition (1 .. 4);
+      OK    : Boolean;
+      Model : constant Assignment := [True, False];
+      Proof : constant SAT.Proofs.Certificate :=
+        (0, 1, 3, [], [0], [1, 2, 3], [3]);
+   begin
+      Solver.Validate
+        (T,
+         A,
+         E,
+         [1, -2],
+         [1, 2],
+         Unsatisfiable,
+         Model,
+         V,
+         [1, -2, -1, 2],
+         [1, 2, 4],
+         Proof,
+         OK);
+      Test_Checks.Check (OK);
+      Solver.Validate
+        (T, A, E, [1, -2], [1, 2], Satisfiable, Model, V, [], [], Proof, OK);
+      Test_Checks.Check (not OK);
+      --  Changing f(y) to g(y) makes the proposed congruence invalid.
+      Solver.Validate
+        ([(1, 0), (2, 0), (3, 1), (4, 2)],
+         A,
+         E,
+         [1, -2],
+         [1, 2],
+         Unsatisfiable,
+         Model,
+         V,
+         [1, -2, -1, 2],
+         [1, 2, 4],
+         Proof,
+         OK);
+      Test_Checks.Check (not OK);
+   end;
    Trial ([1, -2], [1, 2]);
    Trial ([-1, 2], [1, 2]);
    Trial ([1, -2, 3, -3], [2, 4]);

@@ -2,37 +2,18 @@
 
 ## Checked refutations from an external solver
 
-Status: proposed. Nothing here is implemented.
-
-Let a fast, untrusted SAT solver do the search and prove only a small
-checker for its answer. [spark-bmc](../../apps/spark_bmc/README.md) and
-[spark-check](../../experiments/spark_check/README.md) could then try larger
-instances with the same guarantee on every accepted result. `SAT.Solve`
-stays as the self-contained solver.
+Implemented in [SAT.Proofs](src/sat-proofs.ads). The original solvers
+remain available. The [producer and benchmark](../../libs/solver_io/README.md)
+serve spark-sat, spark-smt and spark-bmc, including spark-check via BMC.
 
 ### Contract
 
-An UNSAT answer comes with a proof, a list of derived clauses. The checker
-either accepts it or says nothing about the formula:
-
-```ada
-procedure Check_Refutation
-  (Literals  : Literal_Array;
-   Ends      : End_Array;
-   Variables : Natural;
-   Proof     : Step_Array;
-   Accepted  : out Boolean)
-with
-  Pre  => Valid (Variables, Literals, Ends),
-  Post => (if Accepted then not Has_Model (Literals, Ends, Variables));
-```
-
-This is the UNSAT half of `SAT.Correct`, and `SAT.Completeness` extends it
-to any assignment. The proof array is arbitrary input, so malformed steps
-must be rejected without a run-time error. `Step_Array` is a placeholder.
-Its representation is still open.
-
-A SAT answer needs no proof. Evaluate `Satisfies` on the returned model.
+`Refuted (L, E, N, Proof)` requires only a valid input formula. A true
+result implies `not Has_Model (L, E, N)`. `Accepted` also handles models
+and establishes `SAT.Correct` on success. The certificate stores the
+addition literals and cumulative clause ends, then hint IDs and cumulative
+hint ends. Each step gets a new stamp in a signed literal table, so it
+does not need to clear the propagation trail.
 
 ### Proof format
 
@@ -51,8 +32,8 @@ clause and hints, the earlier clauses that justify it. For example:
 To check a step, assume every literal of the new clause is false and visit
 the hints in order. Each must force one literal or be violated. A violated
 hint completes the step. Reject the proof on any other hint, or if the hints
-run out first. Accept once the empty clause is derived. Deleting a clause
-only removes a premise, so deletion steps are sound and save memory.
+run out first. Accept once the empty clause is derived. The adapter ignores
+deletions. Keeping the old premises costs memory but preserves soundness.
 
 Reject RAT steps. They preserve satisfiability but can exclude a particular
 model, which breaks the invariant below. The external solver must run with
@@ -86,22 +67,14 @@ encoding. The Ada extractor in spark-check stays trusted.
 Not every valid proof has to be accepted. Test that property against real
 solver output and document the limits.
 
-### Plan
+### Measurement and remaining work
 
-1. **Find out whether the solver is the bottleneck.** Dump formulas from
-   spark-check at growing capacities and depths. Time `SAT.Solve` and an
-   external solver such as CaDiCaL on the same files. Stop here if larger
-   instances mainly fail in extraction or at the limit of 65,536 cells in
-   `BMC`.
-2. **Prove the checker.** Start with in-memory steps and no parser. Test
-   valid proofs, and mutate hints, literals and clause numbers.
-   Compare accepted formulas with `SAT.Reference` on small inputs.
-3. **Connect a client.** Add a proof parser, and an optional external solver
-   to spark-bmc. Its `Check` has only a Boolean result today, so the new path
-   needs an explicit unknown outcome. Keep process handling outside this
-   library.
-4. **Measure.** Record solving time, proof size, checking time and peak
-   memory on the spark-check examples. Compare with step 1.
+The [benchmark](../../libs/solver_io/bench.py) compares native and checked
+search on the same inputs and records search, checking, proof sizes and RSS.
+Remaining costs include text proof conversion, keeping deleted clauses,
+and launching a process per depth. The SMT extension checks theory lemmas
+with the existing proved probes. It can spend many rounds finding cores
+one at a time.
 
 ### Follow-up: unbounded safety
 

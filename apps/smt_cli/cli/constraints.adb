@@ -1,6 +1,9 @@
+with Ada.Text_IO; use Ada.Text_IO;
+with Solver_IO;
+with SAT.Proofs;
 with Ada.Containers.Vectors;
-with Sexprs;    use Sexprs;
-with SMT.Gates; use SMT.Gates;
+with Sexprs;      use Sexprs;
+with SMT.Gates;   use SMT.Gates;
 with SMT.IDL.Solver;
 with SMT.EUF.Solver;
 
@@ -299,29 +302,65 @@ package body Constraints is
       end if;
    end Initialize;
 
-   function Check (Incremental : Boolean) return Boolean is
+   function Check (Incremental, External : Boolean) return Answer is
       use type SAT.Verdict;
-      Count  : constant Natural := Atom_Count;
+      Count    : constant Natural := Atom_Count;
       function Map (L : Bit) return Bit
       is ((if L > 0 then 1 else -1)
           * (if abs L <= Booleans
              then Count + abs L
              else SAT.Max_Variables + 1 - abs L));
-      L      : constant SAT.Literal_Array :=
+      L        : constant SAT.Literal_Array :=
         [for I in 1 .. Literals.Last_Index => Map (Literals (I))];
-      E      : constant SAT.End_Array :=
+      E        : constant SAT.End_Array :=
         [for I in 1 .. Ends.Last_Index => Ends (I)];
-      Model  : SAT.Assignment (1 .. Count + Booleans);
-      Result : SAT.Verdict;
+      Model    : SAT.Assignment (1 .. Count + Booleans);
+      Result   : SAT.Verdict;
+      Accepted : Boolean := True;
    begin
+      Invalidate;
       case Mode is
          when QF_IDL =>
             declare
                A : constant IDL.Atom_Array :=
                  [for I in 1 .. Count => Inequalities (I)];
                V : IDL.Value_Array (1 .. Integers);
+               procedure Write_Theory (File : File_Type) is
+               begin
+                  Put_Line (File, "idl" & Integers'Image);
+                  for X of A loop
+                     Put_Line
+                       (File,
+                        X.X'Image & " " & X.Y'Image & " " & X.Bound'Image);
+                  end loop;
+               end Write_Theory;
+               procedure Validate
+                 (Claim    : SAT.Verdict;
+                  M        : SAT.Assignment;
+                  Extended : SAT.Literal_Array;
+                  Bounds   : SAT.End_Array;
+                  Proof    : SAT.Proofs.Certificate;
+                  OK       : out Boolean) is
+               begin
+                  IDL.Solver.Validate
+                    (A, L, E, Claim, M, V, Extended, Bounds, Proof, OK);
+               end Validate;
             begin
-               IDL.Solver.Solve (A, L, E, Result, Model, V, Incremental);
+               if External then
+                  Solver_IO.Run
+                    (L,
+                     E,
+                     Result,
+                     Model,
+                     Accepted,
+                     Write_Theory'Access,
+                     Validate'Access);
+                  if not Accepted then
+                     return Unknown;
+                  end if;
+               else
+                  IDL.Solver.Solve (A, L, E, Result, Model, V, Incremental);
+               end if;
                Distances.Clear;
                if Result = SAT.Satisfiable then
                   for X of V loop
@@ -339,8 +378,48 @@ package body Constraints is
                A : constant EUF.Atom_Array :=
                  [for I in 1 .. Count => Equalities (I)];
                V : EUF.Partition (1 .. Term_Count);
+               procedure Write_Theory (File : File_Type) is
+               begin
+                  Put_Line (File, "uf" & Term_Count'Image);
+                  for I in T'Range loop
+                     Put (File, T (I).Symbol'Image);
+                     for J in EUF.Base (T, I) + 1 .. T (I).Last loop
+                        Put (File, P (J)'Image);
+                     end loop;
+                     New_Line (File);
+                  end loop;
+                  for X of A loop
+                     Put_Line (File, X.Left'Image & X.Right'Image);
+                  end loop;
+               end Write_Theory;
+               procedure Validate
+                 (Claim    : SAT.Verdict;
+                  M        : SAT.Assignment;
+                  Extended : SAT.Literal_Array;
+                  Bounds   : SAT.End_Array;
+                  Proof    : SAT.Proofs.Certificate;
+                  OK       : out Boolean) is
+               begin
+                  EUF.Solver.Validate
+                    (T, P, A, L, E, Claim, M, V, Extended, Bounds, Proof, OK);
+               end Validate;
             begin
-               EUF.Solver.Solve (T, P, A, L, E, Result, Model, V, Incremental);
+               if External then
+                  Solver_IO.Run
+                    (L,
+                     E,
+                     Result,
+                     Model,
+                     Accepted,
+                     Write_Theory'Access,
+                     Validate'Access);
+                  if not Accepted then
+                     return Unknown;
+                  end if;
+               else
+                  EUF.Solver.Solve
+                    (T, P, A, L, E, Result, Model, V, Incremental);
+               end if;
                Classes.Clear;
                if Result = SAT.Satisfiable then
                   for X of V loop
@@ -356,6 +435,6 @@ package body Constraints is
             Bits.Append (Truth (Model (Count + I)));
          end loop;
       end if;
-      return In_Model;
+      return (if In_Model then Sat_Model else Refuted);
    end Check;
 end Constraints;

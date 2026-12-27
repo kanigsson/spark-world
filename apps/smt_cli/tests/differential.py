@@ -110,6 +110,10 @@ def long_conflicts():
 
 
 def main():
+    if "--external" in sys.argv:
+        binary = SOLVERS["spark-smt"][0]
+        SOLVERS.clear()
+        SOLVERS["external"] = [binary, "--external"]
     checks = clitest.Checks()
     for domain in (idl, uf):
         for script, names, valid in cases(domain):

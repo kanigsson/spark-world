@@ -265,6 +265,32 @@ is
       SAT.Completeness (L, E, T);
    end Completeness;
 
+   procedure Query
+     (S : Circuit; D : Natural; L : out Literal_Array; E : out End_Array)
+   is
+      N : constant Cells := Length (S, D);
+   begin
+      L := Formula (S, N);
+      E := Bounds (N);
+   end Query;
+
+   procedure Validate
+     (S        : Circuit;
+      D        : Natural;
+      Claim    : Verdict;
+      T        : Assignment;
+      Proof    : SAT.Proofs.Certificate;
+      Accepted : out Boolean)
+   is
+      L : constant Literal_Array := Formula (S, T'Last);
+      E : constant End_Array := Bounds (T'Last);
+   begin
+      Accepted := SAT.Proofs.Accepted (L, E, Claim, T, Proof);
+      if Accepted and then Claim = Satisfiable then
+         Equivalence (S, T, L, E);
+      end if;
+   end Validate;
+
    procedure Check_At
      (S : Circuit; D : Natural; Result : out Verdict; T : out Assignment)
    with

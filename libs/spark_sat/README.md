@@ -121,7 +121,9 @@ whenever one exists, as stated by `Valid_Answer`. The solver reuses the
 workspace across backtracking and restarts. The theory must validate
 any cached facts against the current assignment before using them.
 
-## Planned work
+## Checking an external answer
 
-[ROADMAP.md](ROADMAP.md) proposes a proved checker for refutations found
-by an external solver.
+`SAT.Proofs.Accepted` checks a proposed verdict, model and certificate
+against the original arrays. A true return establishes `SAT.Correct`.
+Call `SAT.Proofs.Refuted` for UNSAT alone. See the [proof argument](ROADMAP.md)
+and [external producer](../../libs/solver_io/README.md).
