@@ -132,6 +132,57 @@ cell in M × (N + 1) cells. If neither fits, use `--line N` for a single
 query with two score rows. Both commands compare the same exact line
 bytes and use the usual diff exit codes.
 
+## Tracing a line in Git
+
+After `make build`, run the experimental Python 3 driver from inside
+the repository to inspect. Use a repository-relative path. For example,
+from the root of spark-world run
+
+```sh
+apps/spark_diff/spark-trace apps/spark_diff/cli/spark_diff_cli.adb \
+  --at 82033ae --line 81
+```
+
+```text
+apps/spark_diff/cli/spark_diff_cli.adb:81 at 82033ae3d7da (first parent)
+  82033ae3d7da  81 -> origin or parent 80
+  f84117ef72c6  80 -> origin
+multiple 82033ae3d7da f84117ef72c6
+```
+
+Line 81 could have been added in the first commit shown or inherited
+from line 80 of its parent. An origin is the commit where the line can
+first appear on this branch under some choice of shortest scripts.
+Exact bytes include line terminators. The driver follows only the first
+parent, skips unchanged blobs and stops at a path addition, including
+a rename into the path. A merge can therefore be an origin.
+
+The default revision is `HEAD`. Repeat `--line N` to ask independent
+one-based queries that share the comparison at each revision. Use
+`--json` for full commit IDs and the sets of possible lines before and
+after each step. The last result per query is one of the following.
+
+- `unique` means every possible lineage ends at the same commit.
+- `multiple` lists all possible origin commits, newest first.
+- `unresolved` retains any known origins and the remaining positions.
+  The driver reached `--limit` (default 256 path revisions), a shallow
+  boundary, a binary parent, a file type change or the table size cap.
+
+The driver exits 0 for a report, including unresolved queries, and 2
+on errors. Git traversal, process I/O and presentation are outside the
+[SPARK and Lean proofs](../../experiments/sequence_diff/lean/README.md).
+
+### Batch protocol
+
+`bin/spark-diff --follow CHILD PARENT` reads one nonempty space-separated
+set of child line numbers per stdin row. Each set describes alternative
+positions of **one** line. For every row it prints `origin` if deletion
+is possible or `keep` otherwise, followed by the sorted union of possible
+parent lines. Thus `origin 1 2` allows either stopping here or continuing
+at 1 or 2. All rows share the same band or full table. Both inputs must
+be files. Exit codes are 0 for equal files, 1 for differences and 2 for
+errors.
+
 ## Applying unified patches
 
 `spark-patch [--] OLD PATCH` writes the result to stdout. Either operand may

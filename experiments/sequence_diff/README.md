@@ -26,6 +26,7 @@ D.Shortest.Myers (A, B, S, Last);
 | `Shortest.Probe` | Exact deletion and insertion counts within an edit budget, or proof the optimum exceeds it. |
 | `Bands.Analyze_Band` | The same crossing flags as the full table, storing only reachable diagonals. |
 | `Correspondence.Analyze_All` | The global minimum distance and every keep and deletion choice for every source element. |
+| `Dense_History.Advance`, `Banded_History.Advance` | All possible parent positions of one tracked element and whether it can originate here. |
 | `Shortest.Myers` | A replayable script with the minimum number of insertions and deletions. |
 | `LCS.Hirschberg` | Increasing pairs of equal elements, as long as any common subsequence. |
 | `Readable.Diff`, `Anchors.Patience` | A replayable script retaining a longest ordered chain of mutually unique anchors in each untrimmed region. |
@@ -150,6 +151,38 @@ See the [Lean bridge](lean/README.md) for the proof that the minimum over
 the cut gives precisely the choices on shortest paths. Try the
 [line query and witness patches](../../apps/spark_diff/README.md#following-one-line)
 on real files.
+
+## Following an element through history
+
+Compare the newer sequence A to its parent B. Mark the selected offset
+in a packed set. For example, either copy of `a` could be the new one.
+
+```ada
+A : constant D.Edits.Sequence := "aa";
+B : constant D.Edits.Sequence := "a";
+Map : D.Correspondence.Table (1 .. A'Length, 0 .. B'Length);
+Active : D.History.Positions (1 .. A'Length) := [True, False];
+Parents : D.History.Positions (1 .. B'Length);
+Distance : Natural;
+Introduced : Boolean;
+--  In the executable part
+D.Correspondence.Analyze_All (A, B, Map, Distance);
+D.Dense_History.Advance (Map, Active, Parents, Introduced);
+--  Introduced and Parents (1) are both true.
+```
+
+Record this revision if any active row permits deletion. Pass the union
+of all possible keeps (`Parents`) to the next comparison, even when
+`Introduced` is true. Every position is an alternative for **one** element.
+Keep independent queries separate. Use the full input lengths for the two
+sets and a map computed on that same pair. A band uses
+`D.Banded_History.Advance` with the same arguments.
+
+After building the map once, each query scans M source positions and
+N + 1 columns for each active row, including in the banded version.
+The [Lean bridge](lean/README.md) proves the composition rule for any
+finite history. The [Git client](../../apps/spark_diff/README.md#tracing-a-line-in-git)
+illustrates how to handle a history that ends with positions still live.
 
 ## Algorithms and proofs
 

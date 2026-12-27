@@ -3,6 +3,7 @@ with Ada.Text_IO;
 with Ada.Unchecked_Deallocation;
 with Line_Bands;
 with Line_Correspondence;
+with Line_History;
 with Line_Shortest_Scripts;
 with Spark_Diffs; use Spark_Diffs;
 
@@ -15,7 +16,8 @@ procedure Line_Query
    X       : Natural;
    Witness : Integer;
    S       : in out Script;
-   Last    : out Natural)
+   Last    : out Natural;
+   Follow  : Boolean)
 is
    use Line_Correspondence;
 
@@ -69,14 +71,85 @@ is
          Ada.Text_IO.New_Line;
       end Print_Row;
 
+      type Band_Access is access Line_Bands.Band;
+      type Table_Access is access Table;
+
+      --  Each stdin row is one independent history query. Share the
+      --  comparison, but never mix alternatives from different queries.
+      procedure Follow_Rows
+        (Dense : Table_Access := null; Narrow : Band_Access := null)
+      is
+         use Ada.Text_IO;
+         Active     : Line_History.History.Positions (1 .. A'Length);
+         Parents    : Line_History.History.Positions (1 .. B'Length);
+         Introduced : Boolean;
+
+         procedure Parse (Text : String) is
+            I   : Positive := Text'First;
+            X   : Natural;
+            Any : Boolean := False;
+         begin
+            Active := [others => False];
+            while I <= Text'Last loop
+               if Text (I) = ' ' then
+                  I := I + 1;
+               else
+                  X := 0;
+                  while I <= Text'Last and then Text (I) in '0' .. '9' loop
+                     X :=
+                       10
+                       * X
+                       + (Character'Pos (Text (I)) - Character'Pos ('0'));
+                     I := I + 1;
+                  end loop;
+                  if X not in Active'Range then
+                     raise Constraint_Error with "invalid --follow line";
+                  end if;
+                  Active (X) := True;
+                  Any := True;
+               end if;
+            end loop;
+            if not Any then
+               raise Constraint_Error with "empty --follow query";
+            end if;
+         end Parse;
+      begin
+         loop
+            begin
+               Parse (Get_Line);
+            exception
+               when End_Error =>
+                  exit;
+            end;
+            if Narrow /= null then
+               Line_History.Banded.Advance
+                 (Narrow.all, Active, Parents, Introduced);
+            else
+               Line_History.Dense.Advance
+                 (Dense.all, Active, Parents, Introduced);
+            end if;
+            Put (if Introduced then "origin" else "keep");
+            for J in Parents'Range loop
+               if Parents (J) then
+                  Put (J'Image);
+               end if;
+            end loop;
+            New_Line;
+         end loop;
+      end Follow_Rows;
+
       procedure Report_Band (Deletions, Insertions : Count) is
-         type Band_Access is access Line_Bands.Band;
          procedure Free is new
            Ada.Unchecked_Deallocation (Line_Bands.Band, Band_Access);
          Map : Band_Access :=
            new Line_Bands.Band (0 .. A'Length, -Deletions .. Insertions);
       begin
          Line_Bands.Analyze_Band (A, B, Map.all);
+         if Follow then
+            Follow_Rows (Narrow => Map);
+            Free (Map);
+            return;
+         end if;
          Distance := Deletions + Insertions;
          Ada.Text_IO.Put_Line ("distance" & Distance'Image);
          for I in 1 .. A'Length loop
@@ -95,7 +168,6 @@ is
       end Report_Band;
 
       procedure Report_All is
-         type Table_Access is access Table;
          procedure Free is new
            Ada.Unchecked_Deallocation (Table, Table_Access);
          Map : Table_Access;
@@ -131,6 +203,11 @@ is
          end if;
          Map := new Table (1 .. A'Length, 0 .. B'Length);
          Analyze_All (A, B, Map.all, Distance);
+         if Follow then
+            Follow_Rows (Dense => Map);
+            Free (Map);
+            return;
+         end if;
          Ada.Text_IO.Put_Line ("distance" & Distance'Image);
          for I in Map'Range (1) loop
             Read_Row (Map.all, I, Cut);

@@ -1,6 +1,7 @@
 with Ada.Command_Line;
 with Ada.Text_IO;              use Ada.Text_IO;
 with Character_Bands;
+with Character_History;
 with Character_Shortest_Scripts;
 with Character_Diffs;          use Character_Diffs;
 with Character_Correspondence; use Character_Correspondence;
@@ -92,6 +93,48 @@ procedure Test_Correspondence is
       end if;
    end Compare;
 
+   procedure Check_Sets
+     (A, B : Sequence; Map : Table; Narrow : Character_Bands.Band)
+   is
+      use Character_History;
+      use History;
+      Active                   : Positions (1 .. A'Length);
+      Expected, Parents, Other : Positions (1 .. B'Length);
+      Introduced, Starts, Also : Boolean;
+   begin
+      for Mask in 0 .. 2**A'Length - 1 loop
+         Expected := [others => False];
+         Starts := False;
+         for I in Active'Range loop
+            Active (I) := Mask / 2**(I - 1) mod 2 = 1;
+            if Active (I) then
+               for J in 0 .. B'Length loop
+                  Starts := Starts or Map (I, J).Delete;
+                  if J > 0 and then Map (I, J).Keep then
+                     Expected (J) := True;
+                  end if;
+               end loop;
+            end if;
+         end loop;
+         Dense.Advance (Map, Active, Parents, Introduced);
+         Banded.Advance (Narrow, Active, Other, Also);
+         Check (Expected = Parents and then Starts = Introduced);
+         Check (Parents = Other and then Introduced = Also);
+         if Trace then
+            Put ("set " & String (A) & "/" & String (B) & Mask'Image);
+            if Introduced then
+               Put (" new");
+            end if;
+            for J in Parents'Range loop
+               if Parents (J) then
+                  Put (J'Image);
+               end if;
+            end loop;
+            New_Line;
+         end if;
+      end loop;
+   end Check_Sets;
+
    procedure Compare_All (A, B : Sequence) is
       Map      : Table (1 .. A'Length, 0 .. B'Length);
       Distance : Natural;
@@ -110,6 +153,9 @@ procedure Test_Correspondence is
          Narrow : Character_Bands.Band (0 .. A'Length, -P .. Q);
       begin
          Character_Bands.Analyze_Band (A, B, Narrow);
+         if A'Length <= 3 and then B'Length <= 3 then
+            Check_Sets (A, B, Map, Narrow);
+         end if;
          for I in 1 .. A'Length loop
             for J in 0 .. B'Length loop
                Check (Character_Bands.Get (Narrow, I, J) = Map (I, J));

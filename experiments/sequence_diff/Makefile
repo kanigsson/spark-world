@@ -40,6 +40,7 @@ LEAN ?= lean
 prove-lean:
 	mkdir -p obj/lean
 	$(LEAN) -DwarningAsError=true -R lean -o obj/lean/Correspondence.olean lean/Correspondence.lean
+	LEAN_PATH=obj/lean $(LEAN) -DwarningAsError=true -R lean -o obj/lean/History.olean lean/History.lean
 test-bridge: prove-lean
 	$(GPRBUILD) -p -P tests.gpr -j$(JOBS) test_correspondence.adb
 	bin/test_correspondence --trace > obj/lean/ada.txt

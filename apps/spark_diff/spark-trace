@@ -1,0 +1,168 @@
+#!/usr/bin/env python3
+"""Trace exact-byte line origins along one fixed path on Git's first-parent chain."""
+import argparse
+import json
+import os
+from pathlib import Path
+import subprocess
+import tempfile
+
+
+DIFF = Path(os.environ.get("DIFF_BIN") or Path(__file__).resolve().parent / "bin/spark-diff").resolve()
+
+
+def git(*args):
+    p = subprocess.run(["git", "--literal-pathspecs", *args], capture_output=True)
+    if p.returncode:
+        raise ValueError(p.stderr.decode(errors="replace").strip())
+    return p.stdout
+
+
+def versions(rev, path, limit):
+    # Path filtering skips identical snapshots. Raw blob IDs let us check
+    # continuity and avoid rev:path parsing for unusual file names.
+    log = git("log", "--first-parent", "--diff-merges=first-parent", "--root",
+              "--no-follow", "--no-renames", "--no-abbrev", "--raw", "--format=@%H %P",
+              "--no-show-signature", "--no-notes", "--no-color", "-z",
+              f"-{limit}", rev, "--", path)
+    fields = iter(log.split(b"\0"))
+    for header in fields:
+        if not header:
+            continue
+        if not header.startswith(b"@"):
+            raise ValueError("unexpected Git log header")
+        commit, *parents = header[1:].decode("ascii").split()
+        raw = next(fields, b"").lstrip(b"\n")
+        if not raw.startswith(b":") or next(fields, None) != os.fsencode(path):
+            raise ValueError("expected a single file in the Git log")
+        old_mode, _, old, new, change = raw[1:].decode("ascii").split()
+        yield commit, parents, old_mode, old, new, change
+
+
+def advance(child, parent, queries):
+    data = "".join(" ".join(map(str, q["pending"])) + "\n" for q in queries)
+    p = subprocess.run([DIFF, "--follow", child, parent],
+                       input=data.encode(), capture_output=True)
+    if p.returncode not in (0, 1):
+        if b"table exceeds 256 MiB" in p.stderr:
+            return None
+        raise ValueError(p.stderr.decode(errors="replace").strip())
+    rows = []
+    for row in p.stdout.splitlines():
+        kind, *numbers = row.split()
+        if kind not in (b"origin", b"keep") or (kind == b"keep" and not numbers):
+            raise ValueError("invalid --follow reply")
+        rows.append((kind == b"origin", list(map(int, numbers))))
+    if len(rows) != len(queries):
+        raise ValueError("incomplete --follow reply")
+    return rows
+
+
+def trace(args):
+    rev = git("rev-parse", "--verify", "--end-of-options",
+              args.at + "^{commit}").strip().decode("ascii")
+    path = args.path
+    entry = git("ls-tree", "-z", rev, "--", path)
+    meta, _, name = entry.partition(b"\t")
+    if name != os.fsencode(path) + b"\0" or not meta.startswith(b"100"):
+        raise ValueError("expected a repository-relative regular file")
+    current = meta.split()[2].decode("ascii")
+    text = git("cat-file", "blob", current)
+    if b"\0" in text:
+        raise ValueError("binary input")
+    count = text.count(b"\n") + int(bool(text) and not text.endswith(b"\n"))
+    if any(i < 1 or i > count for i in args.line):
+        raise ValueError(f"line outside file ({count} lines)")
+    queries = [dict(line=i, pending=[i], origins=[], steps=[]) for i in args.line]
+    live = queries
+    reason = "limit"
+    with tempfile.TemporaryDirectory() as tmp:
+        child, parent = Path(tmp) / "child", Path(tmp) / "parent"
+        child.write_bytes(text)
+        for commit, parents, mode, old, new, change in versions(rev, path, args.limit):
+            if new != current:
+                raise ValueError("discontinuous first-parent blob history")
+            if old == new and mode.startswith("100"):
+                continue
+            if change == "A":
+                # A shallow boundary masquerades as a root. Check the
+                # original commit object before attributing anything to it.
+                if not parents:
+                    header = git("cat-file", "commit", commit).split(b"\n\n", 1)[0]
+                    if b"\nparent " in header:
+                        reason = "shallow"
+                        break
+                results = [(True, []) for _ in live]
+            elif mode.startswith("100") and change == "M":
+                text = git("cat-file", "blob", old)
+                if b"\0" in text:
+                    reason = "binary parent"
+                    break
+                parent.write_bytes(text)
+                results = advance(child, parent, live)
+                if results is None:
+                    reason = "table limit"
+                    break
+            else:
+                reason = "file type change"
+                break
+            for q, (introduced, positions) in zip(live, results):
+                q["steps"].append(dict(commit=commit, parent=parents[0] if parents else None,
+                                       merge=len(parents) > 1, lines=q["pending"],
+                                       introduced=introduced, parents=positions))
+                q["pending"] = positions
+                if introduced:
+                    q["origins"].append(commit)
+            live = [q for q in live if q["pending"]]
+            if not live:
+                break
+            current = old
+            child, parent = parent, child
+    for q in queries:
+        if q["pending"]:
+            q.update(status="unresolved", reason=reason)
+        else:
+            q["status"] = "unique" if len(q["origins"]) == 1 else "multiple"
+    return dict(commit=rev, path=path, queries=queries)
+
+
+def display(report):
+    for q in report["queries"]:
+        print(f"{report['path']}:{q['line']} at {report['commit'][:12]} (first parent)")
+        for step in q["steps"]:
+            options = ["origin"] if step["introduced"] else []
+            if step["parents"]:
+                options.append("parent " + ",".join(map(str, step["parents"])))
+            tag = " (merge)" if step["merge"] else ""
+            print(f"  {step['commit'][:12]}{tag}  {','.join(map(str, step['lines']))} -> "
+                  + " or ".join(options))
+        print(q["status"], *(oid[:12] for oid in q["origins"]))
+        if q["pending"]:
+            print(f"  stopped at {q['reason']}, pending lines", *q["pending"])
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("path", help="repository-relative path")
+    parser.add_argument("--at", default="HEAD")
+    parser.add_argument("--line", type=int, required=True, action="append",
+                        help="one-based line, repeat for independent queries")
+    parser.add_argument("--limit", type=int, default=256,
+                        help="maximum path revisions to visit (default 256)")
+    parser.add_argument("--json", action="store_true")
+    args = parser.parse_args()
+    if args.limit < 1:
+        parser.error("--limit must be positive")
+    try:
+        os.chdir(os.fsdecode(git("rev-parse", "--show-toplevel").removesuffix(b"\n")))
+        report = trace(args)
+    except (ValueError, OSError) as exc:
+        parser.error(str(exc))
+    if args.json:
+        print(json.dumps(report))
+    else:
+        display(report)
+
+
+if __name__ == "__main__":
+    main()

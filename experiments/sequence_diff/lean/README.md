@@ -32,6 +32,7 @@ does not parse Ada, and GNATprove receives no assumed theorem.
 | `Analyze` | `Minimum.lower` comes from the inequalities for every eligible step. A set flag and the corresponding equality give `Minimum.attained`. Each flag is the left side of `exact_crossing`. |
 | [Bands.Analyze_Band](../src/sequence_diffs-distances-correspondence-bands.ads), `Get` | `Via.in_band` places the column after the edit in the interval X − deletions through X + insertions. The probe gives `total` and `balance`. |
 | `Analyze_All`, `Exact` | Each flag compares the cost through one eligible edge to the full prefix optimum, the left side of `global_crossing`. |
+| [History.Steps.Advance](../src/sequence_diffs-distances-correspondence-history.ads) | `Active` is a predicate on child positions, false outside 1 .. m. `Parents` maps to `parents` and `Introduced` to `introduced` on a layer with the same dimensions and flags. |
 
 `Prefix` and `Suffix` each have lower-bound and attainment proofs.
 A mismatch diagonal of cost two expands to a deletion and an insertion.
@@ -52,6 +53,23 @@ The SPARK proof independently uses the length bounds on `Optimum` and
 length difference exceeds the budget. The band postcondition covers
 every column, including those omitted from storage.
 
+## Linear histories
+
+[History.lean](History.lean) represents each child-to-parent comparison
+by a `Layer`. Its `flag` is the dense or banded crossing contract.
+`Layer.exact` uses `global_crossing` to recover a shortest script
+witness for each edge. Deletion at any gap can end a lineage here.
+A keep continues at the corresponding parent position.
+
+`compose` proves by induction that iterating the two set operations
+reports exactly the answers reachable by following individual witnesses.
+`single` specializes this to one starting line. Answers include origins
+at zero-based depths and positions still pending after the last layer.
+Distinct alternatives can use different shortest scripts at the same
+depth. The caller supplies consistent adjacent snapshots, exact maps
+and matching set bounds. Git traversal and the driver's bookkeeping
+are outside both proofs.
+
 ## Replay
 
 Run `make test-bridge` from `experiments/sequence_diff` with Lean on PATH
@@ -66,6 +84,8 @@ and the global distance against the single queries, checks both flags
 and the classification against enumeration, and emits the table rows.
 [Replay](Replay.lean) computes the global optimum and the two flags using
 the executable grids proved to satisfy `Prefix` and `Suffix`.
-The build compares both traces
-byte for byte on all 3,038 queries. This finite test checks the manual
+The build compares both traces byte for byte on 3,038 single-row
+queries and 1,275 sets covering every subset of source positions on
+binary words through length three. The Ada test also checks that dense
+and banded history steps agree. This finite test checks the manual
 mapping independently of the proof.
