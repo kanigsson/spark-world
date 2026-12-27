@@ -288,6 +288,8 @@ is
        and then Pairs'Last = Natural'Min (A'Length, B'Length),
      Post =>
        Last <= Pairs'Length
+       and then E.P + Last = A'Length
+       and then E.Q + Last = B'Length
        and then Common (A, B, Pairs (1 .. Last), 0, 0, A'Length, B'Length)
        and then 2 * Last + Optimum (A, B, A'Length, B'Length, Insert_Delete)
                 = A'Length + B'Length
@@ -356,6 +358,38 @@ is
         (A, B, Pairs (1 .. Total), 0, 0, A'Length, B'Length);
       Last := Total;
    end Traceback;
+
+   procedure Probe
+     (A, B                  : Sequence;
+      Budget                : Natural;
+      Found                 : out Boolean;
+      Deletions, Insertions : out Count)
+   is
+      R : constant Search_Result := Find_End (A, B, Budget);
+
+      --  The traceback witness is needed only to prove that reaching
+      --  both ends cannot have overshot either one.
+      procedure Check_End
+      with
+        Ghost,
+        Pre  => In_Range (A, B) and then Arrived (A, B, R.E),
+        Post =>
+          R.E.P + R.E.Q = Optimum (A, B, A'Length, B'Length, Insert_Delete)
+          and then A'Length - R.E.P = B'Length - R.E.Q
+      is
+         Pairs : Matches (1 .. Natural'Min (A'Length, B'Length));
+         Last  : Natural;
+      begin
+         Traceback (A, B, R.E, Pairs, Last);
+      end Check_End;
+   begin
+      Found := R.Found;
+      if Found then
+         Check_End;
+      end if;
+      Deletions := R.E.P;
+      Insertions := R.E.Q;
+   end Probe;
 
    procedure Optimal_Matches
      (A, B        : Sequence;

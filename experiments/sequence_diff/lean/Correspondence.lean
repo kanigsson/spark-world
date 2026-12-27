@@ -136,6 +136,26 @@ def Via (eq : EqualAt) (m n x j : Nat) (keep : Bool) (cost : Nat) :=
 
 variable {k : Bool}
 
+-- A path must pay for the imbalance in lengths at least once.
+theorem Path.imbalance (h : Path eq x y i j c) :
+    i + y ≤ j + x + c ∧ j + x ≤ i + y + c := by
+  induction h <;> omega
+
+-- The band uses consumed coordinates after the crossing. Split the
+-- total cost into deletions and insertions as in Shortest_Scripts.Probe.
+theorem Via.in_band {del ins : Nat} (h : Via eq m n x j k c)
+    (hx : 0 < x) (total : del + ins = c) (balance : m + ins = n + del) :
+    x ≤ j + del ∧ j ≤ x + ins := by
+  obtain ⟨⟨_,e⟩,l,r,a,b,w⟩ := h
+  have u := a.imbalance
+  have v := b.imbalance
+  cases k
+  · simp only [Bool.false_eq_true, ↓reduceIte] at u w
+    omega
+  · have hj := (e rfl).1
+    simp only [↓reduceIte] at u w
+    omega
+
 theorem Via.path (h : Via eq m n x j k c) (hx : 0 < x) : Path eq 0 0 m n c := by
   obtain ⟨⟨_,e⟩,l,r,a,b,rfl⟩ := h
   cases k
@@ -243,6 +263,7 @@ theorem suffix_grid (eq : EqualAt) (m n : Nat) : Suffix eq (remaining eq m n) m 
         (prefix_grid _).step, show m+1-(m-(i+1)+1) = i+1 by omega,
         show n+1-(n-(j+1)+1) = j+1 by omega]
 
+#print axioms Via.in_band
 #print axioms global_crossing
 #print axioms row_nonempty
 #print axioms distance

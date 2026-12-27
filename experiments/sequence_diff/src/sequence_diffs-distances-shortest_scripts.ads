@@ -3,6 +3,28 @@ with Sequence_Diffs.Distances.Subsequences;
 generic
    with package Witnesses is new Sequence_Diffs.Distances.Subsequences (<>);
 package Sequence_Diffs.Distances.Shortest_Scripts with SPARK_Mode, Pure is
+   --  Stop at Budget edits. Every optimum uses the same numbers of
+   --  deletions and insertions, regardless of which matches it keeps.
+   procedure Probe
+     (A, B                  : Sequence;
+      Budget                : Natural;
+      Found                 : out Boolean;
+      Deletions, Insertions : out Count)
+   with
+     Global => null,
+     Always_Terminates,
+     Pre    => In_Range (A, B),
+     Post   =>
+       (if Found
+        then
+          Deletions <= A'Length
+          and then Insertions <= B'Length
+          and then A'Length - Deletions = B'Length - Insertions
+          and then Deletions + Insertions <= Budget
+          and then Deletions + Insertions
+                   = Optimum (A, B, A'Length, B'Length, Insert_Delete)
+        else Budget < Optimum (A, B, A'Length, B'Length, Insert_Delete));
+
    --  Search the first Trace_Depth edit layers with Myers. Hirschberg
    --  reconstructs the optimum in linear space beyond that depth.
    procedure Optimal_Matches

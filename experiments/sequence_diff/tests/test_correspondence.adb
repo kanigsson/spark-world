@@ -1,5 +1,7 @@
 with Ada.Command_Line;
 with Ada.Text_IO;              use Ada.Text_IO;
+with Character_Bands;
+with Character_Shortest_Scripts;
 with Character_Diffs;          use Character_Diffs;
 with Character_Correspondence; use Character_Correspondence;
 with Test_Checks;              use Test_Checks;
@@ -93,8 +95,27 @@ procedure Test_Correspondence is
    procedure Compare_All (A, B : Sequence) is
       Map      : Table (1 .. A'Length, 0 .. B'Length);
       Distance : Natural;
+      Found    : Boolean;
+      P, Q     : Character_Diffs.Count;
    begin
       Analyze_All (A, B, Map, Distance);
+      if Distance > 0 then
+         Character_Shortest_Scripts.Probe (A, B, Distance - 1, Found, P, Q);
+         Check (not Found);
+      end if;
+      Character_Shortest_Scripts.Probe (A, B, Distance, Found, P, Q);
+      Check
+        (Found and then P + Q = Distance and then A'Length - P = B'Length - Q);
+      declare
+         Narrow : Character_Bands.Band (0 .. A'Length, -P .. Q);
+      begin
+         Character_Bands.Analyze_Band (A, B, Narrow);
+         for I in 1 .. A'Length loop
+            for J in 0 .. B'Length loop
+               Check (Character_Bands.Get (Narrow, I, J) = Map (I, J));
+            end loop;
+         end loop;
+      end;
       if A'Length = 0 then
          Check (Distance = B'Length);
       end if;
@@ -104,7 +125,9 @@ procedure Test_Correspondence is
    end Compare_All;
 begin
    Start ("line correspondence", Stop_On_Fail => True);
-   Check (Table'Component_Size = 2);
+   Check
+     (Table'Component_Size = 2
+      and then Character_Bands.Band'Component_Size = 16);
    for M in 0 .. 4 loop
       for N in 0 .. 4 loop
          for I in 0 .. 2**M - 1 loop

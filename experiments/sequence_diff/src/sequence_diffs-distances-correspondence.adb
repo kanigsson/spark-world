@@ -255,15 +255,18 @@ is
          Seen := Seen or At_Cut (J).Keep;
          pragma
            Loop_Invariant
-             (Can_Delete = (for some K in 0 .. J => At_Cut (K).Delete));
+             (Can_Delete
+                = (for some K in At_Cut'First .. J => At_Cut (K).Delete));
          pragma
-           Loop_Invariant (Seen = (for some K in 0 .. J => At_Cut (K).Keep));
+           Loop_Invariant
+             (Seen = (for some K in At_Cut'First .. J => At_Cut (K).Keep));
          pragma
            Loop_Invariant
              (Multiple
-                = (for some K in 0 .. J =>
+                = (for some K in At_Cut'First .. J =>
                      At_Cut (K).Keep
-                     and then (for some L in 0 .. K - 1 => At_Cut (L).Keep)));
+                     and then (for some L in At_Cut'First .. K - 1 =>
+                                 At_Cut (L).Keep)));
       end loop;
       return
         (if not Seen

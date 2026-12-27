@@ -171,6 +171,18 @@ with tempfile.TemporaryDirectory(prefix='spark-diff-test-') as tmp:
         p = run(['--all-lines', *args, old, new])
         check(p.returncode == 2 and p.stderr and not p.stdout, p)
     if 'checks' not in Path(BIN).parts:
+        # The full grid exceeds the allocation cap. A single extra copy
+        # permits either adjacent match, including at the two ends.
+        repeated = b'x\n' * 32768
+        all_lines(repeated, repeated + b'x\n', b'distance 1\n' + b''.join(
+            f'line {i} ambiguous keep {i}-{i+1}\n'.encode() for i in range(1, 32769)))
+        # Equal lengths allow the probe, but four edits exceed its
+        # two-edit budget. The packed fallback must retain every gap.
+        prefix = b'x\n' * 22
+        all_lines(prefix + b'a\nb\n', prefix + b'c\nd\n',
+                  b'distance 4\n' + b''.join(
+                      f'line {i} forced keep {i}\n'.encode() for i in range(1, 23))
+                  + b'line 23 deleted after 22-24\nline 24 deleted after 22-24\n')
         old.write_bytes(b'x\n' * 32768)
         new.write_bytes(b'y\n' * 32768)
         p = run(['--all-lines', old, new])

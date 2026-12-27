@@ -23,6 +23,8 @@ D.Shortest.Myers (A, B, S, Last);
 | Entry point | Result and guarantee |
 |---|---|
 | `Correspondence.Analyze` | All ways a shortest script can consume a given source element, including every possible deletion gap. |
+| `Shortest.Probe` | Exact deletion and insertion counts within an edit budget, or proof the optimum exceeds it. |
+| `Bands.Analyze_Band` | The same crossing flags as the full table, storing only reachable diagonals. |
 | `Correspondence.Analyze_All` | The global minimum distance and every keep and deletion choice for every source element. |
 | `Shortest.Myers` | A replayable script with the minimum number of insertions and deletions. |
 | `LCS.Hirschberg` | Increasing pairs of equal elements, as long as any common subsequence. |
@@ -100,6 +102,26 @@ lies in −1 .. 1. During the backward sweep, the cost at column zero is
 known, so each row can be decoded left to right. The algorithm combines
 each recovered prefix score with the current suffix score and overwrites
 the same two bits with the keep and delete flags.
+
+### Narrow edits
+
+For similar inputs, use `D.Shortest.Probe (A, B, Budget, Found, P, Q)`.
+On success every shortest script deletes P elements and inserts Q.
+Allocate `D.Bands.Band (0 .. A'Length, -P .. Q)` when P + Q fits
+`D.Bands.Max_Distance` and the table fits the caller's memory budget.
+Pass it to `D.Bands.Analyze_Band (A, B, Map)`. The result of
+`D.Bands.Get (Map, X, J)` has the same meaning as the dense entry at
+(X, J), including two false flags outside the band. To report a row,
+only visit columns max(0, X − P) through min(N, X + Q). `Classify`
+accepts that slice with its original column indices.
+
+The probe uses the Myers rolling frontier. Traceback serves as a ghost
+witness for its contract. For distance D = P + Q the two sweeps take
+O((M + 1)(D + 1)) time. Each band cell stores a 14-bit prefix score and
+two flags. One extra row holds the suffix costs. A score that cannot
+reach the other corner within D edits is represented by D + 1. The
+[CLI](../../apps/spark_diff/cli/line_query.adb) chooses the budget before
+the search and falls back to the packed table for wider changes.
 
 To time classification of every source offset on the same inputs, run
 these commands after `make test`. Use `reverse` for the second workload.

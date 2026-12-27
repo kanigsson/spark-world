@@ -26,7 +26,10 @@ package Sequence_Diffs.Distances.Correspondence with SPARK_Mode, Pure is
      Ghost,
      Pre                =>
        In_Range (A, B) and then I <= A'Length and then J <= B'Length,
-     Post               => Remaining'Result <= (A'Length - I) + (B'Length - J),
+     Post               =>
+       Remaining'Result
+       in abs ((A'Length - I) - (B'Length - J))
+        .. (A'Length - I) + (B'Length - J),
      Subprogram_Variant => (Increases => I + J);
 
    function Eligible
@@ -116,11 +119,7 @@ package Sequence_Diffs.Distances.Correspondence with SPARK_Mode, Pure is
    function Classify (At_Cut : Choices) return Classification
    with
      Global => null,
-     Pre    =>
-       At_Cut'First = 0
-       and then 0 in At_Cut'Range
-       and then not At_Cut (0).Keep
-       and then (for some C of At_Cut => C.Delete or C.Keep),
+     Pre    => (for some C of At_Cut => C.Delete or C.Keep),
      Post   =>
        (Classify'Result in Deleted | Optional)
        = (for some C of At_Cut => C.Delete)
@@ -131,6 +130,6 @@ package Sequence_Diffs.Distances.Correspondence with SPARK_Mode, Pure is
                    (Classify'Result = Ambiguous)
                    = (for some J in At_Cut'Range =>
                         At_Cut (J).Keep
-                        and then (for some K in 0 .. J - 1 =>
+                        and then (for some K in At_Cut'First .. J - 1 =>
                                     At_Cut (K).Keep)));
 end Sequence_Diffs.Distances.Correspondence;

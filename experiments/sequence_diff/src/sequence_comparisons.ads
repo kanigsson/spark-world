@@ -5,6 +5,7 @@ with Sequence_Diffs.Classes;
 with Sequence_Diffs.Distances;
 with Sequence_Diffs.Distances.Bit_Vectors;
 with Sequence_Diffs.Distances.Correspondence;
+with Sequence_Diffs.Distances.Correspondence.Bands;
 with Sequence_Diffs.Distances.Readable;
 with Sequence_Diffs.Distances.Shortest_Scripts;
 with Sequence_Diffs.Distances.Subsequences;
@@ -20,6 +21,7 @@ package Sequence_Comparisons with SPARK_Mode, Pure is
    package Edits is new Sequence_Diffs (Element, Default_Element);
    package Distances is new Edits.Distances;
    package Correspondence is new Distances.Correspondence;
+   package Bands is new Correspondence.Bands;
    package LCS is new Distances.Subsequences;
    package Shortest is new Distances.Shortest_Scripts (LCS);
    package Bit_Vectors is new Distances.Bit_Vectors;

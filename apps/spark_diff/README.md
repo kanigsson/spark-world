@@ -119,11 +119,18 @@ or deleting it before or after the first target line. An empty source
 produces just the distance. To obtain a witness for one of the choices,
 use `--line N --witness J`.
 
-The computation makes one forward and one backward sweep of the edit
-grid. The CLI limits the two-bit table to 256 MiB, or 2³⁰ cells. With
-M source lines and N target lines it needs M × (N + 1) cells. For larger
-files use `--line N`, which only retains two score rows. Both commands
-compare the same exact line bytes and use the usual diff exit codes.
+For similar files the CLI first runs a bounded Myers search. When it
+finds distance D, every shortest script stays within D + 1 diagonals.
+Both grid sweeps and row reporting visit only that band. Repeated lines
+at either end keep all their possible matches.
+
+For M source lines and N target lines the band needs two bytes per
+cell in (M + 1) × (D + 1) cells. The search budget limits this allocation
+to the smaller of 256 MiB and the size of the full packed table. If the
+band would be too wide, the CLI uses the full table with two bits per
+cell in M × (N + 1) cells. If neither fits, use `--line N` for a single
+query with two score rows. Both commands compare the same exact line
+bytes and use the usual diff exit codes.
 
 ## Applying unified patches
 

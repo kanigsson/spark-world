@@ -30,6 +30,7 @@ does not parse Ada, and GNATprove receives no assumed theorem.
 | `Remaining` | `Suffix` on the same coordinates, starting at the far corner. |
 | `Eligible`, `Through` | The same names. Column J counts target elements **after** the step, so the previous column is J for deletion and J−1 for a keep. |
 | `Analyze` | `Minimum.lower` comes from the inequalities for every eligible step. A set flag and the corresponding equality give `Minimum.attained`. Each flag is the left side of `exact_crossing`. |
+| [Bands.Analyze_Band](../src/sequence_diffs-distances-correspondence-bands.ads), `Get` | `Via.in_band` places the column after the edit in the interval X − deletions through X + insertions. The probe gives `total` and `balance`. |
 | `Analyze_All`, `Exact` | Each flag compares the cost through one eligible edge to the full prefix optimum, the left side of `global_crossing`. |
 
 `Prefix` and `Suffix` each have lower-bound and attainment proofs.
@@ -43,6 +44,14 @@ path through that edit. `exact_crossing` applies the result to one cut.
 at least one flag set. This last fact is available in Lean only. A SPARK
 caller of `Classify` can check the row for a set flag after `Read_Row`.
 
+`Path.imbalance` bounds the length difference of a path by its cost.
+Applying the bound on both sides of the crossing proves `Via.in_band`.
+The SPARK proof independently uses the length bounds on `Optimum` and
+`Remaining` to exclude all outside columns. Inside the band,
+`Lemma_Step` justifies discarding a score when its cost plus the opposite
+length difference exceeds the budget. The band postcondition covers
+every column, including those omitted from storage.
+
 ## Replay
 
 Run `make test-bridge` from `experiments/sequence_diff` with Lean on PATH
@@ -51,7 +60,8 @@ standard distribution. `make prove-lean` checks the theorems and prints
 their axiom dependencies.
 
 The [Ada test](../tests/test_correspondence.adb) enumerates every legal
-script on binary words through length four. It compares every table row
+script on binary words through length four. It checks the Myers probe at the optimum and just below it, compares
+every band cell with the full table, then compares every table row
 and the global distance against the single queries, checks both flags
 and the classification against enumeration, and emits the table rows.
 [Replay](Replay.lean) computes the global optimum and the two flags using

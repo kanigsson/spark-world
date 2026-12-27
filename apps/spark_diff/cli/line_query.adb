@@ -1,6 +1,7 @@
 with Ada.Characters.Handling;
 with Ada.Text_IO;
 with Ada.Unchecked_Deallocation;
+with Line_Bands;
 with Line_Correspondence;
 with Line_Shortest_Scripts;
 with Spark_Diffs; use Spark_Diffs;
@@ -23,16 +24,16 @@ is
       Distance : Natural;
 
       --  Consecutive destinations or deletion gaps form inclusive ranges.
-      procedure Print_Ranges (Keeps : Boolean) is
+      procedure Print_Ranges (Row : Choices; Keeps : Boolean) is
          function Present (J : Count) return Boolean
-         is (if Keeps then Cut (J).Keep else Cut (J).Delete);
-         J     : Natural := 0;
+         is (if Keeps then Row (J).Keep else Row (J).Delete);
+         J     : Natural := Row'First;
          First : Natural;
       begin
-         while J <= Cut'Last loop
+         while J <= Row'Last loop
             if Present (J) then
                First := J;
-               while J < Cut'Last and then Present (J + 1) loop
+               while J < Row'Last and then Present (J + 1) loop
                   J := J + 1;
                end loop;
                Ada.Text_IO.Put (First'Image);
@@ -48,15 +49,83 @@ is
          end loop;
       end Print_Ranges;
 
+      procedure Print_Row (I : Positive; Row : Choices) is
+         Kind : constant Classification := Classify (Row);
+      begin
+         Ada.Text_IO.Put
+           ("line"
+            & I'Image
+            & " "
+            & Ada.Characters.Handling.To_Lower (Kind'Image));
+         if Kind /= Deleted then
+            Ada.Text_IO.Put (" keep");
+            Print_Ranges (Row, True);
+         end if;
+         if Kind in Optional | Deleted then
+            Ada.Text_IO.Put
+              (if Kind = Optional then " delete after" else " after");
+            Print_Ranges (Row, False);
+         end if;
+         Ada.Text_IO.New_Line;
+      end Print_Row;
+
+      procedure Report_Band (Deletions, Insertions : Count) is
+         type Band_Access is access Line_Bands.Band;
+         procedure Free is new
+           Ada.Unchecked_Deallocation (Line_Bands.Band, Band_Access);
+         Map : Band_Access :=
+           new Line_Bands.Band (0 .. A'Length, -Deletions .. Insertions);
+      begin
+         Line_Bands.Analyze_Band (A, B, Map.all);
+         Distance := Deletions + Insertions;
+         Ada.Text_IO.Put_Line ("distance" & Distance'Image);
+         for I in 1 .. A'Length loop
+            declare
+               First       : constant Count := Integer'Max (0, I - Deletions);
+               Last_Column : constant Count :=
+                 Integer'Min (B'Length, I + Insertions);
+            begin
+               for J in First .. Last_Column loop
+                  Cut (J) := Line_Bands.Get (Map.all, I, J);
+               end loop;
+               Print_Row (I, Cut (First .. Last_Column));
+            end;
+         end loop;
+         Free (Map);
+      end Report_Band;
+
       procedure Report_All is
          type Table_Access is access Table;
          procedure Free is new
            Ada.Unchecked_Deallocation (Table, Table_Access);
-         Map  : Table_Access;
-         Kind : Classification;
+         Map : Table_Access;
+
+         --  The narrow grid stores a prefix score as well as two flags.
+         --  Spend at most the smaller of 256 MiB and the dense table size.
+         Max_Cells             : constant := 2**30;
+         Cell_Ratio            : constant Long_Long_Integer :=
+           Line_Bands.Band'Component_Size / Table'Component_Size;
+         Cells                 : constant Long_Long_Integer :=
+           Long_Long_Integer (A'Length) * (B'Length + 1);
+         Width                 : constant Natural :=
+           Natural'Min
+             (Line_Bands.Max_Distance + 1,
+              Natural
+                (Long_Long_Integer'Min (Cells, Max_Cells)
+                 / Cell_Ratio
+                 / (A'Length + 1)));
+         Found                 : Boolean;
+         Deletions, Insertions : Count;
       begin
-         --  Bound the quadratic allocation before touching the table.
-         if Long_Long_Integer (A'Length) * (B'Length + 1) > 2**30 then
+         if abs (A'Length - B'Length) < Width then
+            Line_Shortest_Scripts.Probe
+              (A, B, Width - 1, Found, Deletions, Insertions);
+            if Found then
+               Report_Band (Deletions, Insertions);
+               return;
+            end if;
+         end if;
+         if Cells > Max_Cells then
             raise Constraint_Error
               with "--all-lines table exceeds 256 MiB, use --line N";
          end if;
@@ -65,22 +134,7 @@ is
          Ada.Text_IO.Put_Line ("distance" & Distance'Image);
          for I in Map'Range (1) loop
             Read_Row (Map.all, I, Cut);
-            Kind := Classify (Cut);
-            Ada.Text_IO.Put
-              ("line"
-               & I'Image
-               & " "
-               & Ada.Characters.Handling.To_Lower (Kind'Image));
-            if Kind /= Deleted then
-               Ada.Text_IO.Put (" keep");
-               Print_Ranges (True);
-            end if;
-            if Kind in Optional | Deleted then
-               Ada.Text_IO.Put
-                 (if Kind = Optional then " delete after" else " after");
-               Print_Ranges (False);
-            end if;
-            Ada.Text_IO.New_Line;
+            Print_Row (I, Cut);
          end loop;
          Free (Map);
       end Report_All;
