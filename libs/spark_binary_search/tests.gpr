@@ -1,0 +1,22 @@
+with "../../tools/testing/measure/measurement.gpr";
+with "binary_search_compat.gpr";
+with "../../tools/testing/testing.gpr";
+
+project Tests is
+   type Profile is ("release", "checks");
+   Mode : Profile := external ("SEARCH_BUILD", "release");
+   for Object_Dir use "obj/tests/" & Mode;
+   for Exec_Dir use "bin/" & Mode;
+   for Source_Dirs use ("tests", "tests/measure");
+   package Compiler is
+      case Mode is
+         when "release" =>
+            for Default_Switches ("Ada") use ("-gnat2022", "-O3", "-gnatwa");
+         when "checks" =>
+            for Default_Switches ("Ada") use ("-gnat2022", "-O2", "-g", "-gnata", "-gnatwa");
+      end case;
+   end Compiler;
+   package Prove is
+      for Proof_Dir use "proof";
+   end Prove;
+end Tests;

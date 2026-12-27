@@ -1,0 +1,230 @@
+diff --git a/gcc/ada/libgnat/g-binsea.adb b/gcc/ada/libgnat/g-binsea.adb
+index a164311..7476233 100644
+--- a/gcc/ada/libgnat/g-binsea.adb
++++ b/gcc/ada/libgnat/g-binsea.adb
+@@ -33,29 +33,61 @@ package body GNAT.Binary_Search is
+    begin
+       if Leftmost then
+          declare
+-            function Before
++            function Probe
+               (Index : Index_Type; Element : Element_Type) return Boolean
+             is (Before (Get (Index), Element)) with Inline_Always;
+
+             function Find is new Binary_Search.Leftmost
+-              (Index_Type, Element_Type, Before);
++              (Index_Type, Element_Type, Probe);
+          begin
+             return Find (First, Last, Start, Element);
+          end;
+
+       else
+          declare
+-            function Before
++            function Probe
+               (Element : Element_Type; Index : Index_Type) return Boolean
+             is (Before (Element, Get (Index))) with Inline_Always;
+
+-            function Find is new Rightmost (Index_Type, Element_Type, Before);
++            function Find is new Rightmost (Index_Type, Element_Type, Probe);
+          begin
+             return Find (First, Last, Start, Element);
+          end;
+       end if;
+    end Index;
+
++   generic
++      type Index_Type is (<>);
++   function Middle (L, R : Index_Type) return Index_Type;
++   pragma Inline_Always (Middle);
++
++   function Middle (L, R : Index_Type) return Index_Type is
++      type Word is mod 2 ** Standard'Max_Integer_Size;
++   begin
++      --  For the widest types the distance may exceed the largest signed
++      --  integer. Use unsigned positions or add opposite signs instead.
++
++      if Index_Type'Base'Size = Standard'Max_Integer_Size then
++         if Index_Type'Pos (Index_Type'Base'First) >= 0 then
++            return Index_Type'Val
++              (Word (Index_Type'Pos (L))
++               + (Word (Index_Type'Pos (R)) - Word (Index_Type'Pos (L))) / 2);
++         elsif Index_Type'Pos (L) < 0 and then Index_Type'Pos (R) >= 0 then
++            declare
++               subtype Wide is Long_Long_Long_Integer;
++               Sum : constant Wide := Index_Type'Pos (L) + Index_Type'Pos (R);
++            begin
++               --  Round down, so that Middle (-1, 0) is -1.
++
++               return Index_Type'Val (Sum / 2 + Wide'Min (0, Sum rem 2));
++            end;
++         end if;
++      end if;
++
++      return Index_Type'Val
++        (Index_Type'Pos (L) + (Index_Type'Pos (R) - Index_Type'Pos (L)) / 2);
++   end Middle;
++
+    --------------
+    -- Leftmost --
+    --------------
+@@ -64,11 +96,29 @@ package body GNAT.Binary_Search is
+      (First, Last, Start : Index_Type;
+       Element            : Element_Type) return Index_Type'Base
+    is
++      function Mid is new Middle (Index_Type);
++
+       L : Index_Type := First;
+-      R : Index_Type := Index_Type'Succ (Last);
++      R : Index_Type := Last;
+       M : Index_Type := Start;
+    begin
+       if First <= Last then
++         --  When Last has no successor in the subtype, search the
++         --  half-open interval [First, Last) and handle Last separately.
++         --  The first probe must still be at Start.
++
++         if Last < Index_Type'Last then
++            R := Index_Type'Succ (Last);
++         elsif Start = Last then
++            if Before (M, Element) then
++               return Index_Type'Succ (M);
++            elsif L = R then
++               return L;
++            end if;
++
++            M := Mid (L, R);
++         end if;
++
+          loop
+             if Before (M, Element) then
+                L := Index_Type'Succ (M);
+@@ -78,10 +128,14 @@ package body GNAT.Binary_Search is
+
+             exit when L >= R;
+
+-            M := Index_Type'Val
+-              (Index_Type'Pos (L) +
+-               (Index_Type'Pos (R) - Index_Type'Pos (L)) / 2);
++            M := Mid (L, R);
+          end loop;
++
++         if Last = Index_Type'Last and then L = Last
++           and then Start /= Last and then Before (Last, Element)
++         then
++            return Index_Type'Succ (L);
++         end if;
+       end if;
+
+       return L;
+@@ -95,13 +149,29 @@ package body GNAT.Binary_Search is
+      (First, Last, Start : Index_Type;
+       Element            : Element_Type) return Index_Type'Base
+    is
++      function Mid is new Middle (Index_Type);
++
+       L : Index_Type := First;
+-      R : Index_Type := Index_Type'Succ (Last);
++      R : Index_Type := Last;
+       M : Index_Type := Start;
+    begin
+       if First > Last then
+          return Last;
+       else
++         --  See Leftmost for the treatment of Last.
++
++         if Last < Index_Type'Last then
++            R := Index_Type'Succ (Last);
++         elsif Start = Last then
++            if not Before (Element, M) then
++               return M;
++            elsif L = R then
++               return Index_Type'Pred (R);
++            end if;
++
++            M := Mid (L, R);
++         end if;
++
+          loop
+             if Before (Element, M) then
+                R := M;
+@@ -111,10 +181,14 @@ package body GNAT.Binary_Search is
+
+             exit when L >= R;
+
+-            M := Index_Type'Val
+-              (Index_Type'Pos (L) +
+-               (Index_Type'Pos (R) - Index_Type'Pos (L)) / 2);
++            M := Mid (L, R);
+          end loop;
++
++         if Last = Index_Type'Last and then L = Last
++           and then Start /= Last and then not Before (Element, Last)
++         then
++            return Last;
++         end if;
+       end if;
+
+       return Index_Type'Pred (R);
+diff --git a/gcc/testsuite/gnat.dg/binary_search_bounds.adb b/gcc/testsuite/gnat.dg/binary_search_bounds.adb
+new file mode 100644
+index 0000000..300e9e5
+--- /dev/null
++++ b/gcc/testsuite/gnat.dg/binary_search_bounds.adb
+@@ -0,0 +1,56 @@
++-- { dg-do run }
++
++with GNAT.Binary_Search;
++
++procedure Binary_Search_Bounds is
++   type Slot is (A, B, C);
++   function Get (I : Slot) return Integer is (Slot'Pos (I));
++   function Less (I : Slot; K : Integer) return Boolean is (Get (I) < K);
++   function More (K : Integer; I : Slot) return Boolean is (K < Get (I));
++   function L is new GNAT.Binary_Search.Leftmost (Slot, Integer, Less);
++   function R is new GNAT.Binary_Search.Rightmost (Slot, Integer, More);
++   function Find is new GNAT.Binary_Search.Index (Slot, Integer, Get, "<");
++
++   subtype Pair is Integer range 4 .. 5;
++   function Low is new GNAT.Binary_Search.Leftmost (Pair, Integer, "<");
++   function High is new GNAT.Binary_Search.Rightmost (Pair, Integer, "<");
++
++   Calls : Natural := 0;
++   function Identity (I : Integer) return Integer is
++   begin
++      Calls := Calls + 1;
++      if Calls > 10 then
++         raise Program_Error;
++      end if;
++      return I;
++   end Identity;
++
++   function Same is new GNAT.Binary_Search.Index
++     (Integer, Integer, Identity, "<");
++
++   type Word is mod 2 ** Standard'Max_Integer_Size;
++   function Bound is new GNAT.Binary_Search.Leftmost (Word, Word, "<");
++begin
++   --  The successor of the last enumeration literal does not exist.
++
++   if L (A, C, A, 1) /= B or else R (A, C, B, 1) /= B
++     or else Find (A, C, C, 2) /= C or else R (C, C, C, 3) /= C
++   then
++      raise Program_Error;
++   end if;
++
++   --  When both types coincide, the comparison must still call the
++   --  generic actual rather than recursively calling its wrapper.
++
++   if Same (1, 3, 2, 2) /= 2 then
++      raise Program_Error;
++   end if;
++
++   --  The insertion point may be outside the subtype but in its base.
++
++   if Low (4, 5, 4, 6) /= 6 or else High (4, 5, 5, 3) /= 3
++     or else Bound (0, Word'Last, 0, Word'Last) /= Word'Last
++   then
++      raise Program_Error;
++   end if;
++end Binary_Search_Bounds;

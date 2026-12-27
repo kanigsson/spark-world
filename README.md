@@ -59,6 +59,8 @@ Use `make -C tools/research time OPTIONS="--only forms"` to measure
 - [fast_strings](libs/fast_strings/README.md) provides proved byte search,
   translation tables, ASCII case-insensitive ordering and hashing, lexical
   Unix paths and streaming literal replacement.
+- [spark_binary_search](libs/spark_binary_search/README.md) implements all
+  three `GNAT.Binary_Search` generics, including full-range discrete indices.
 - [spark_patterns](libs/spark_patterns/README.md) implements the
   `GNAT.Regexp` and `GNAT.Regpat` interfaces in SPARK, including filename
   globs, ordered search, captures and backreferences.

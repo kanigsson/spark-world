@@ -1,0 +1,9 @@
+with "spark_binary_search.gpr";
+
+project Binary_Search_Compat is
+   for Source_Dirs use ("compat");
+   for Object_Dir use "obj/compat";
+   package Compiler is
+      for Default_Switches ("Ada") use ("-gnat2022", "-O3");
+   end Compiler;
+end Binary_Search_Compat;
