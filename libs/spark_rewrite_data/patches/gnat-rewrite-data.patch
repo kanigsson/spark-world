@@ -1,0 +1,142 @@
+diff --git a/gcc/ada/libgnat/g-rewdat.adb b/gcc/ada/libgnat/g-rewdat.adb
+index b2f0000..476c08b 100644
+--- a/gcc/ada/libgnat/g-rewdat.adb
++++ b/gcc/ada/libgnat/g-rewdat.adb
+@@ -197,7 +197,7 @@ package body GNAT.Rewrite_Data is
+
+       procedure Need_Space (Size : Stream_Element_Offset) is
+       begin
+-         if B.Pos_B + Size > B.Size then
++         if B.Pos_B > 0 and then Size > B.Size - B.Pos_B then
+             Do_Output (B, B.Buffer (1 .. B.Pos_B), Output);
+             B.Pos_B := 0;
+          end if;
+@@ -211,26 +211,40 @@ package body GNAT.Rewrite_Data is
+
+       else
+          for K in Data'Range loop
+-            if Data (K) = B.Pattern (B.Pos_C + 1) then
+-
+-               --  Store possible start of a match
++            if B.Pos_C > 0 and then Data (K) /= B.Pattern (B.Pos_C + 1) then
++
++               --  Keep the longest suffix of Current that can be extended
++               --  by this byte. Current already starts with the retained
++               --  prefix, so no sliding is needed. Even if Keep reaches
++               --  zero the byte may start a new match.
++
++               declare
++                  Keep : SEO := B.Pos_C - 1;
++                  Drop : SEO;
++               begin
++                  while Keep > 0
++                    and then
++                      (Data (K) /= B.Pattern (Keep + 1)
++                       or else B.Current (B.Pos_C - Keep + 1 .. B.Pos_C) /=
++                                 B.Pattern (1 .. Keep))
++                  loop
++                     Keep := Keep - 1;
++                  end loop;
++
++                  Drop := B.Pos_C - Keep;
++                  Need_Space (Drop);
++                  B.Buffer (B.Pos_B + 1 .. B.Pos_B + Drop) :=
++                    B.Current (1 .. Drop);
++                  B.Pos_B := B.Pos_B + Drop;
++                  B.Pos_C := Keep;
++               end;
++            end if;
+
++            if Data (K) = B.Pattern (B.Pos_C + 1) then
+                B.Pos_C := B.Pos_C + 1;
+                B.Current (B.Pos_C) := Data (K);
+
+             else
+-               --  Not part of pattern, if a start of a match was found,
+-               --  remove it.
+-
+-               if B.Pos_C /= 0 then
+-                  Need_Space (B.Pos_C);
+-
+-                  B.Buffer (B.Pos_B + 1 .. B.Pos_B + B.Pos_C) :=
+-                    B.Current (1 .. B.Pos_C);
+-                  B.Pos_B := B.Pos_B + B.Pos_C;
+-                  B.Pos_C := 0;
+-               end if;
+-
+                Need_Space (1);
+                B.Pos_B := B.Pos_B + 1;
+                B.Buffer (B.Pos_B) := Data (K);
+@@ -242,9 +256,17 @@ package body GNAT.Rewrite_Data is
+
+                Need_Space (B.Size_Value);
+
+-               B.Buffer (B.Pos_B + 1 .. B.Pos_B + B.Size_Value) := B.Value;
++               if B.Size_Value > B.Size then
++                  --  Flushing the buffer cannot make this value fit.
++
++                  Do_Output (B, B.Value, Output);
++
++               elsif B.Size_Value > 0 then
++                  B.Buffer (B.Pos_B + 1 .. B.Pos_B + B.Size_Value) := B.Value;
++                  B.Pos_B := B.Pos_B + B.Size_Value;
++               end if;
++
+                B.Pos_C := 0;
+-               B.Pos_B := B.Pos_B + B.Size_Value;
+             end if;
+          end loop;
+       end if;
+diff --git a/gcc/testsuite/gnat.dg/rewrite_data_overlap.adb b/gcc/testsuite/gnat.dg/rewrite_data_overlap.adb
+new file mode 100644
+index 0000000..28f5fbf
+--- /dev/null
++++ b/gcc/testsuite/gnat.dg/rewrite_data_overlap.adb
+@@ -0,0 +1,47 @@
++-- { dg-do run }
++
++with Ada.Streams; use Ada.Streams;
++with GNAT.Rewrite_Data; use GNAT.Rewrite_Data;
++
++procedure Rewrite_Data_Overlap is
++   procedure Check (Pat, Val, Text, Expect : String) is
++      Data : Stream_Element_Array (1 .. Text'Length);
++      Seen : Natural := 0;
++
++      procedure Collect (Data : Stream_Element_Array) is
++      begin
++         for C of Data loop
++            Seen := Seen + 1;
++            if Seen > Expect'Length
++              or else Character'Val (C) /= Expect (Expect'First + Seen - 1)
++            then
++               raise Program_Error;
++            end if;
++         end loop;
++      end Collect;
++
++      B : Buffer := Create (Pat, Val, Size => 1);
++   begin
++      for I in Data'Range loop
++         Data (I) := Character'Pos (Text (Text'First + Integer (I) - 1));
++      end loop;
++
++      for Cut in 0 .. Data'Last loop
++         Seen := 0;
++         Write (B, Data (1 .. Cut), Collect'Access);
++         Write (B, Data (Cut + 1 .. Data'Last), Collect'Access);
++         Flush (B, Collect'Access);
++         if Seen /= Expect'Length or else Size (B) /= 0 then
++            raise Program_Error;
++         end if;
++      end loop;
++   end Check;
++
++begin
++   Check ("ab", "X", "aab", "aX");
++   Check ("aab", "Y", "aaaab", "aaY");
++   Check ("ababx", "Z", "abababx", "abZ");
++   Check ("aa", "a", "aaaaa", "aaa");
++   Check ("aba", "", "aababa", "aba");
++   Check ("ab", "LONG", "cabd", "cLONGd");
++end Rewrite_Data_Overlap;
