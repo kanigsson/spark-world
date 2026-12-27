@@ -1,5 +1,6 @@
 with Ada.Command_Line;
 with Merge_Prefixes;
+with Merge_Witnesses;
 with Ada.Containers.Ordered_Maps;
 with Ada.Containers.Vectors;
 with Ada.Text_IO;
@@ -558,53 +559,71 @@ package body Merge_Analysis is
       end Explain_Default;
 
       procedure Replay (W : Witness; Bad : Boolean := False) is
-         LM : Matches (1 .. End_L - Start_L - 1);
-         RM : Matches (1 .. End_R - Start_R - 1);
-         Id : Natural := W.Path;
+         LM     : Matches (1 .. End_L - Start_L - 1);
+         RM     : Matches (1 .. End_R - Start_R - 1);
+         Id     : Natural := W.Path;
+         Next_L : Natural := LM'Length;
+         Next_R : Natural := RM'Length;
          procedure Record_Keep
-           (G : Graph; K, Rank, Y : Natural; Pairs : in out Matches) is
+           (G          : Graph;
+            K, Rank, Y : Natural;
+            Next       : in out Natural;
+            Pairs      : in out Matches) is
          begin
             if K /= 0 then
                declare
                   V : constant Vertex := G.Nodes (K);
                begin
-                  Pairs (V.Rank - Rank) := (V.X - First.B, V.Y - Y);
+                  if V.Rank /= Rank + Next or else Next = 0 then
+                     raise Program_Error with "missing alignment rank";
+                  end if;
+                  Pairs (Next) := (V.X - First.B, V.Y - Y);
+                  Next := Next - 1;
                end;
             end if;
          end Record_Keep;
 
          procedure Emit
-           (Source, A, D : String; EB, EL, ER : Text_Lines.Boundaries) is
+           (Source, A, D : String; EB, EL, ER : Text_Lines.Boundaries)
+         is
+            --  The graph distance is global. For a local witness, get
+            --  independent optimal lengths on just the requested slices.
+            LD     : constant Natural :=
+              (if Mode = Regions
+               then
+                 EB'Last + EL'Last - 2 * Alignment (Source, A, EB, EL)'Length
+               else LG.Distance);
+            RD     : constant Natural :=
+              (if Mode = Regions
+               then
+                 EB'Last + ER'Last - 2 * Alignment (Source, D, EB, ER)'Length
+               else RG.Distance);
+            Check  : constant Merge_Witnesses.Checked :=
+              Merge_Witnesses.Replay
+                (Source, A, D, EB, EL, ER, LM, RM, LD, RD);
+            Result : Text_Merges.Merge_Result renames Check.Output;
          begin
+            if not Check.Accepted then
+               raise Program_Error with "invalid merge witness";
+            end if;
+            if Mode = Explain
+              and then (Result.Bytes /= Candidate
+                        or else Bad /= Result.Conflicted)
+            then
+               raise Program_Error with "explanation replay mismatch";
+            end if;
             case Show is
                when Left_Patch  =>
-                  Patch (Source, A, LM, EB'Last + EL'Last - 2 * LM'Length);
+                  Patch (Source, A, LM, LD);
 
                when Right_Patch =>
-                  Patch (Source, D, RM, EB'Last + ER'Last - 2 * RM'Length);
+                  Patch (Source, D, RM, RD);
 
                when Merged      =>
                   declare
-                     Result : constant Text_Merges.Merge_Result :=
-                       Text_Merges.Merge_Path
-                         (Source,
-                          A,
-                          D,
-                          Join
-                            (EB,
-                             EL,
-                             ER,
-                             Gaps (LM, EB'Last, EL'Last),
-                             Gaps (RM, EB'Last, ER'Last)));
-                     T      : Natural := W.Text;
+                     T : Natural := W.Text;
                   begin
                      if Mode = Explain then
-                        if Result.Bytes /= Candidate
-                          or else Bad /= Result.Conflicted
-                        then
-                           raise Program_Error
-                             with "explanation replay mismatch";
-                        end if;
                         Ada.Text_IO.Put_Line
                           (if Bad
                            then "explained conflict"
@@ -645,11 +664,14 @@ package body Merge_Analysis is
             declare
                Item : constant Step := Trace (Id);
             begin
-               Record_Keep (LG, Item.L, Start_L, First.L, LM);
-               Record_Keep (RG, Item.R, Start_R, First.R, RM);
+               Record_Keep (LG, Item.L, Start_L, First.L, Next_L, LM);
+               Record_Keep (RG, Item.R, Start_R, First.R, Next_R, RM);
                Id := Item.Prior;
             end;
          end loop;
+         if Next_L /= 0 or else Next_R /= 0 then
+            raise Program_Error with "incomplete alignment witness";
+         end if;
          if Mode = Regions then
             declare
                Source : constant String (1 .. B (Last.B) - B (First.B)) :=

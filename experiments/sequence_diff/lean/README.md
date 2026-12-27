@@ -89,3 +89,30 @@ queries and 1,275 sets covering every subset of source positions on
 binary words through length three. The Ada test also checks that dense
 and banded history steps agree. This finite test checks the manual
 mapping independently of the proof.
+
+## Merge search
+
+[Merge.lean](Merge.lean) and [MergeSearch.lean](MergeSearch.lean) use the
+same notion of a legal layered graph as the [merge study](../MERGE.md).
+The mapping to [Merge_Analysis](../../../apps/spark_diff/cli/merge_analysis.adb)
+is manual.
+
+* A vertex number names a state within one layer. Layer zero starts at
+  vertex zero. One `Advance` through a base gap produces the next layer.
+  Lean lists incoming edges, while Ada discovers them from their sources.
+* Each `Extend` yields the fragments at the joint cuts. In classification,
+  `none` denotes an absorbing conflict and `some` holds clean bytes.
+  `reduce` corresponds to retaining a conflict and up to two distinct
+  clean prefixes in `Collect`. Traversal order may select different
+  witnesses. The three classification predicates are invariant.
+* For explanations, use rendered fragments including any marker bytes,
+  with the start-of-line flag and conflict status distinguished by the
+  vertices. Ada uses the last matched candidate byte to recover the flag
+  and stores the two statuses in separate slots. Two matching prefixes
+  with the same length are necessarily equal. Lean stores the actual
+  prefix where Ada stores an offset.
+* A route traces the edges back to the origin. Ada reconstructs its two
+  lists of keep coordinates from back links. The SPARK checker validates
+  the reconstructed lists and replays the selected cuts. The Lean model
+  takes the edges as inputs. It does not check the Ada storage layout,
+  the enumeration of edges, or the CLI's counts and limits.

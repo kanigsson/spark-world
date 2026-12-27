@@ -395,9 +395,11 @@ links. The 256 MiB correspondence table limit applies per comparison.
 
 The [algorithm and study](../../experiments/sequence_diff/MERGE.md)
 explain the scope. The new search is ordinary Ada. It uses the proved
-correspondence, merge and rendering operations. Lean checks two parts
-of the mathematical argument. The classification concerns exact line
-bytes and says nothing about the programmer's intent.
+correspondence, merge and rendering operations. SPARK also checks recovered
+alignment witnesses against their supplied distances. Lean proves
+classification and exact membership for a layered graph model. The
+mapping from the CLI to that graph is manual. Classification concerns
+exact line bytes and says nothing about the programmer's intent.
 
 ### Can the merge policy produce this file?
 

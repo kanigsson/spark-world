@@ -42,6 +42,7 @@ prove-lean:
 	$(LEAN) -DwarningAsError=true -R lean -o obj/lean/Correspondence.olean lean/Correspondence.lean
 	LEAN_PATH=obj/lean $(LEAN) -DwarningAsError=true -R lean -o obj/lean/History.olean lean/History.lean
 	$(LEAN) -DwarningAsError=true -R lean -o obj/lean/Merge.olean lean/Merge.lean
+	LEAN_PATH=obj/lean $(LEAN) -DwarningAsError=true -R lean -o obj/lean/MergeSearch.olean lean/MergeSearch.lean
 test-bridge: prove-lean
 	$(GPRBUILD) -p -P tests.gpr -j$(JOBS) test_correspondence.adb
 	bin/test_correspondence --trace > obj/lean/ada.txt

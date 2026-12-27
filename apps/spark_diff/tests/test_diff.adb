@@ -2,6 +2,9 @@ with Ada.Text_IO;
 with Ada.Numerics.Discrete_Random;
 with Test_Checks; use Test_Checks;
 with Spark_Diffs;
+with Merge_Paths;
+with Merge_Witnesses;
+with Text_Lines;
 with Unified_Patches;
 with Unified_Diff_Output;
 
@@ -220,6 +223,23 @@ begin
    Check (not Valid ([7], Script'(2 => (Keep, 0, 0, 7))));
    Check (not Valid (Sequence'(2 => 7), Script'[]));
    Check (not Valid (Sequence'[], [(Insert, 0, Max_Length, 7)]));
+   declare
+      Source : constant String := "a" & ASCII.LF & "b" & ASCII.LF;
+      Ends   : constant Text_Lines.Boundaries := Merge_Paths.Lines (Source);
+      Full   : constant Matches := [(1, 1), (2, 2)];
+      function Accepted (P : Matches; Cost : Natural := 0) return Boolean
+      is (Merge_Witnesses.Replay
+            (Source, Source, Source, Ends, Ends, Ends, P, Full, Cost, 0)
+            .Accepted);
+   begin
+      Check (Accepted (Full));
+      Check (not Accepted (Full, 1)); -- incorrect cost
+      Check (not Accepted ([(1, 1)])); -- shorter subsequence
+      Check (not Accepted ([(1, 2)], 2)); -- unequal lines
+      Check (not Accepted ([(1, 1), (1, 1)])); -- repeated coordinates
+      Check (not Accepted ([(2, 2), (1, 1)])); -- reversed
+      Check (not Accepted ([(1, 1), (3, 3)])); -- beyond the end
+   end;
    Ada.Text_IO.Put_Line ("test_diff:" & Cases'Image & " cases");
    Report;
 end Test_Diff;

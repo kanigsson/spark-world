@@ -96,15 +96,47 @@ attainable prefix. This includes branches which match only part of the
 last fragment. [Common](../../apps/spark_diff/src/merge_prefixes.ads)
 proves this comparison for an individual fragment.
 
+## Independent regions
+
+A keep is forced if it is the only vertex at its rank. Every longest
+chain passes through that rank, and every vertex belongs to some longest
+chain. A base line with a forced keep on each side therefore fixes all
+three coordinates. Both cuts immediately around that line are enabled,
+so the line itself passes through unchanged. Any prefix and suffix at
+those same two vertices can be spliced together. This gives independent
+choices even if adjacent regions have very different alignment counts.
+
+`--regions` finalizes the summary just before each such line and starts
+again just after it, forgetting earlier conflicts. The final sentinels
+close the last region. A witness omits the boundary keeps and rebases
+the remaining coordinates to the slice. The oracle independently
+intersects the actual keep pairs of all longest alignments. It compares
+all reported spans and labels, including insertions with an empty base.
+
 ## Evidence and limitations
 
 [Merge.lean](lean/Merge.lean) proves the rank argument for a transitive
-order. It also proves that the prefix representation preserves the three
-questions under extension, union and repeated compression. The concrete
-rank computation, cursor transitions, representation of bytes and witness
-bookkeeping in the Ada CLI are outside these theorems and the SPARK proof.
-The [correspondence bridge](lean/README.md) describes the proved input to
-the search. The existing SPARK merge contracts cover a chosen path.
+order and the summary laws. [MergeSearch.lean](lean/MergeSearch.lean)
+implements a layered search. Its `classify` theorem proves the three
+answers equivalent to quantifying over all legal paths from the origin.
+`explain_iff` proves exact result membership with prefix pruning.
+`witness` and `explanation_witness` together with `exhaustive` establish
+that every retained trace is a legal path. See the [manual mapping](lean/README.md#merge-search).
+
+[Merge_Witnesses.Replay](../../apps/spark_diff/src/merge_witnesses.ads)
+checks both reconstructed alignments before the CLI prints a search
+witness or patch. SPARK proves acceptance exactly for strictly ordered
+equal-line matches with the supplied costs, and proves the returned
+bytes and conflict bit satisfy the resulting merge plan. The costs come
+from the correspondence computations or fresh pairwise alignments on
+local slices. The quick positive path uses the ordinary alignments and
+proved merge renderer directly.
+
+The graph supplied to Lean is an assumption. There is no mechanized
+refinement from the Ada CLI to Lean. The Ada rank computation, graph
+construction, cursor and boundary handling, compressed storage, reporting
+of the first impossible byte and resource limits have differential tests.
+The Python ranking study is separate from both proofs.
 
 Run from the repository root with Lean on PATH for the proof target.
 
@@ -188,6 +220,23 @@ file replay had witnesses. One of them, GNAT Studio's
 example from `--analyze`. Both patches from its explanation reproduced
 the respective parents. A match establishes compatibility. Many different
 alignments or a manual edit can lead to those bytes.
+
+Region listing completed on 629 files. Their 451 reported regions
+across 143 files reproduced all 629 whole-file classifications when
+combined. All 831 local witness requests replayed successfully. Three
+files hit the default limit. In one of them whole-file classification
+already established an inevitable conflict.
+
+For example, GNAT Studio's `completion/core/src/engine_wrappers.adb`
+in the same merge reports the following single region.
+
+```text
+region 1 base 313 2 left 334 6 right 336 8 ambiguous, conditional conflict
+```
+
+Here `--region=1 --witness=clean-1` emits two consecutive guards on
+`Loc.File_Path = No_File`. The second clean witness emits one guard,
+as does the recorded merge.
 
 [merge_policies.py](tests/merge_policies.py) compares the following rules.
 The ordinary and strict rules can decline a merge even when a clean
