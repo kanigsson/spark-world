@@ -1,0 +1,8 @@
+project Measurement is
+   for Languages use ("Ada");
+   for Source_Dirs use (".");
+   for Object_Dir use "../obj/measure";
+   package Compiler is
+      for Default_Switches ("Ada") use ("-gnat2022", "-O2");
+   end Compiler;
+end Measurement;

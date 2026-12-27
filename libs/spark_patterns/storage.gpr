@@ -1,3 +1,4 @@
+with "../../tools/testing/measure/measurement.gpr";
 with "spark_patterns.gpr";
 
 project Storage is
