@@ -25,6 +25,22 @@ package Sequence_Diffs.Distances.Shortest_Scripts with SPARK_Mode, Pure is
                    = Optimum (A, B, A'Length, B'Length, Insert_Delete)
         else Budget < Optimum (A, B, A'Length, B'Length, Insert_Delete));
 
+   --  Default policy for exact scripts. A path of length D edits has
+   --  |M-N| more edits of one kind than the other. Bound the rectangular
+   --  traceback grid by one million counters (4 MiB for 32-bit Count).
+   Max_Trace_Cells : constant := 2**20;
+   function Adaptive_Depth (M, N : Count) return Natural
+   with
+     Global => null,
+     Post   =>
+       Adaptive_Depth'Result <= 4096
+       and then (if Adaptive_Depth'Result > 0
+                 then
+                   abs (M - N) <= Adaptive_Depth'Result
+                   and then ((Adaptive_Depth'Result - abs (M - N)) / 2 + 1)
+                            * ((Adaptive_Depth'Result + abs (M - N)) / 2 + 1)
+                            <= Max_Trace_Cells);
+
    --  Search the first Trace_Depth edit layers with Myers. Hirschberg
    --  reconstructs the optimum in linear space beyond that depth.
    procedure Optimal_Matches

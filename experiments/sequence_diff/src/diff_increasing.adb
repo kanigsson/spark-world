@@ -1,3 +1,5 @@
+with Ada.Unchecked_Deallocation;
+
 package body Diff_Increasing
   with SPARK_Mode
 is
@@ -85,7 +87,9 @@ is
    procedure Longest
      (Values : Numbers; Chosen, Pile : out Numbers; Last : out Natural)
    is
-      Tails, Previous : Numbers (Values'Range) := [others => 0];
+      type Ref is access Numbers;
+      procedure Free is new Ada.Unchecked_Deallocation (Numbers, Ref);
+      Tails, Previous : Ref := new Numbers'(Values'Range => 0);
       N               : Natural := 0;
       Node            : Natural;
       R               : Positive;
@@ -94,7 +98,8 @@ is
       Chosen := [others => 0];
       for I in Values'Range loop
          pragma
-           Loop_Invariant (N < I and then Ordered (Values, Tails, N, I - 1));
+           Loop_Invariant
+             (N < I and then Ordered (Values, Tails.all, N, I - 1));
          pragma Loop_Invariant (for all K in 1 .. N => Pile (Tails (K)) = K);
          pragma
            Loop_Invariant (Covers (Values (1 .. I - 1), Pile (1 .. I - 1), N));
@@ -107,7 +112,7 @@ is
                             Previous (J) in 1 .. J - 1
                             and then Pile (Previous (J)) = Pile (J) - 1
                             and then Values (Previous (J)) < Values (J)));
-         R := First_At_Least (Values, Tails, N, I - 1, Values (I));
+         R := First_At_Least (Values, Tails.all, N, I - 1, Values (I));
          pragma
            Assert
              (for all J in 1 .. I - 1 =>
@@ -136,5 +141,7 @@ is
             Node := Previous (Node);
          end loop;
       end if;
+      Free (Tails);
+      Free (Previous);
    end Longest;
 end Diff_Increasing;

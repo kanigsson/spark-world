@@ -100,6 +100,20 @@ with tempfile.TemporaryDirectory(prefix='spark-diff-test-') as tmp:
     # An unrestricted Myers traceback exceeded the usual 8 MiB stack here.
     # Contract builds also evaluate the expensive ghost distance recurrence.
     if 'checks' not in Path(BIN).parts:
+        # These two shortest scripts keep different copies of x. Padding
+        # changes the adaptive depth while the edit distance stays at 259.
+        for pad in (0, 700):
+            a = b'p\n' * pad + b'a\n' * 129 + b'x\nx\n'
+            b = b'p\n' * pad + b'b\n' * 129 + b'x\n'
+            automatic = compare(a, b, ['--minimal', '-U0'])
+            limited = compare(a, b, ['--max-distance', '256', '--minimal', '-U0'])
+            deeper = compare(a, b, ['--minimal', '--max-distance', '259', '-U0'])
+            check(limited.stdout != deeper.stdout, 'expected a tie in x placement')
+            check(automatic.stdout == (deeper if pad else limited).stdout, pad)
+
+        # A 2049 by 2049 traceback table must fit with an ordinary stack.
+        compare(b'a\n' * 2048, b'b\n' * 2048, ['--minimal', '--max-distance', '4096'])
+
         old_lines = b''.join(f'a{i}\n'.encode() for i in range(2400))
         new_lines = b''.join(f'b{i}\n'.encode() for i in range(2400))
         p = compare(old_lines, new_lines, ['--minimal', '-U0'])

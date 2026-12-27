@@ -1,3 +1,5 @@
+with Ada.Unchecked_Deallocation;
+
 package body Sequence_Diffs.Distances.Shortest_Scripts
   with SPARK_Mode
 is
@@ -150,8 +152,8 @@ is
           and then Find_End'Result.E.P + Find_End'Result.E.Q <= Budget
         else Budget < Optimum (A, B, A'Length, B'Length, Insert_Delete))
    is
-      Row                            : array (0 .. A'Length) of Count :=
-        [others => 0];
+      Row                            :
+        array (0 .. Natural'Min (A'Length, Budget)) of Count := [others => 0];
       D                              : Natural := 0;
       Target                         : Endpoint
       with Ghost;
@@ -296,8 +298,11 @@ is
    is
       pragma
         Annotate (GNATprove, Hide_Info, "Expression_Function_Body", Common);
-      Trace                              :
-        array (0 .. E.P, 0 .. E.Q) of Count := [others => [others => 0]];
+      type Grid is array (Natural range <>, Natural range <>) of Count;
+      type Grid_Ref is access Grid;
+      procedure Free is new Ada.Unchecked_Deallocation (Grid, Grid_Ref);
+      Trace                              : Grid_Ref :=
+        new Grid'(0 .. E.P => [0 .. E.Q => 0]);
       P                                  : Count := E.P;
       Q                                  : Count := E.Q;
       Deleted, Inserted, Start, H, Total : Count;
@@ -357,6 +362,7 @@ is
       Witnesses.Lemma_Length_Bound
         (A, B, Pairs (1 .. Total), 0, 0, A'Length, B'Length);
       Last := Total;
+      Free (Trace);
    end Traceback;
 
    procedure Probe
@@ -390,6 +396,26 @@ is
       Deletions := R.E.P;
       Insertions := R.E.Q;
    end Probe;
+
+   function Adaptive_Depth (M, N : Count) return Natural is
+      Gap : constant Natural := abs (M - N);
+      --  Myers searches quadratically many endpoints in the depth.
+      --  Avoid a long probe when Hirschberg's whole grid is small.
+      D   : Natural :=
+        Natural'Min (4096, Natural'Max (256, Natural'Min (M, N) / 2));
+   begin
+      if Gap > D then
+         return 0;
+      end if;
+      --  Only depths of the same parity as the length gap are reachable.
+      D := D - (D - Gap) mod 2;
+      while ((D - Gap) / 2 + 1) * ((D + Gap) / 2 + 1) > Max_Trace_Cells loop
+         pragma Loop_Invariant (D in Gap .. 4096 and then (D - Gap) mod 2 = 0);
+         pragma Loop_Variant (Decreases => D);
+         D := D - 2;
+      end loop;
+      return D;
+   end Adaptive_Depth;
 
    procedure Optimal_Matches
      (A, B        : Sequence;
@@ -436,11 +462,15 @@ is
       S           : out Script;
       Last        : out Natural)
    is
-      Pairs : Matches (1 .. Natural'Min (A'Length, B'Length));
+      type Matches_Ref is access Matches;
+      procedure Free is new Ada.Unchecked_Deallocation (Matches, Matches_Ref);
+      Pairs : Matches_Ref :=
+        new Matches'(1 .. Natural'Min (A'Length, B'Length) => (1, 1));
       Total : Natural;
    begin
-      Optimal_Matches (A, B, Trace_Depth, Pairs, Total);
+      Optimal_Matches (A, B, Trace_Depth, Pairs.all, Total);
       From_Matches (A, B, Pairs (1 .. Total), S, Last);
+      Free (Pairs);
    end Optimal_Script;
 
    procedure Myers (A, B : Sequence; S : out Script; Last : out Natural) is

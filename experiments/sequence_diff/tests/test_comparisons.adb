@@ -19,6 +19,19 @@ procedure Test_Comparisons is
 begin
    Start ("sequence comparisons", Stop_On_Fail => True);
    declare
+      use D.Shortest;
+   begin
+      Check (Adaptive_Depth (500, 500) = 256);
+      Check (Adaptive_Depth (2_000, 2_000) = 1_000);
+      Check (Adaptive_Depth (2_000, 2_001) = 999);
+      Check (Adaptive_Depth (Max_Length, Max_Length) = 2_046);
+      Check (Adaptive_Depth (Max_Length, 0) = 0);
+      --  A large length gap allows a much narrower traceback rectangle.
+      Check (Adaptive_Depth (10_000, 14_096) = 4_096);
+      Check (Adaptive_Depth (14_096, 10_000) = 4_096);
+      Check (Adaptive_Depth (10_000, 14_097) = 0);
+   end;
+   declare
       Items : constant Sequence :=
         [('a', False), ('b', False), ('a', False), ('a', True)];
       Id    : D.Classes.Numbers (Items'Range);

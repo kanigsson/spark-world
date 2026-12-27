@@ -1,3 +1,5 @@
+with Ada.Unchecked_Deallocation;
+
 package body Sequence_Diffs.Distances.Subsequences
   with SPARK_Mode
 is
@@ -105,8 +107,10 @@ is
           and then J <= B'Length
           and then U in X .. I
           and then V in Y .. J;
-      Row                         : array (Y .. J) of Cell :=
-        [others => (0, 0)];
+      type Cells is array (Count range <>) of Cell;
+      type Row_Ref is access Cells;
+      procedure Free is new Ada.Unchecked_Deallocation (Cells, Row_Ref);
+      Row                         : Row_Ref := new Cells'(Y .. J => (0, 0));
       Diagonal, Above, Left, Next : Cell;
       Paired                      : Natural;
    begin
@@ -175,7 +179,9 @@ is
             Left := Next;
          end loop;
       end loop;
-      return Row (J).Cut;
+      return Result : constant Count := Row (J).Cut do
+         Free (Row);
+      end return;
    end Split;
 
    procedure Join

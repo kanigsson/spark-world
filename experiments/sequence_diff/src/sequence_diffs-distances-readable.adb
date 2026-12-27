@@ -1,3 +1,5 @@
+with Ada.Unchecked_Deallocation;
+
 package body Sequence_Diffs.Distances.Readable
   with SPARK_Mode
 is
@@ -72,16 +74,18 @@ is
          end if;
          return (I - (Length - K), J - (Length - K));
       end At_Rank;
-      L      : constant Matches (1 .. Length) :=
-        [for K in 1 .. Length => At_Rank (K)];
    begin
-      for K in L'Range loop
-         pragma Assert (L (K) = At_Rank (K));
-         pragma Assert (A (L (K).X) = B (L (K).Y));
-         pragma Loop_Invariant (Common (A, B, L (1 .. K), X, Y, I, J));
-      end loop;
-      Order_Facts (A, B, X, Y, I, J, L);
-      return L;
+      return
+         L : constant Matches (1 .. Length) :=
+           [for K in 1 .. Length => At_Rank (K)]
+      do
+         for K in L'Range loop
+            pragma Assert (L (K) = At_Rank (K));
+            pragma Assert (A (L (K).X) = B (L (K).Y));
+            pragma Loop_Invariant (Common (A, B, L (1 .. K), X, Y, I, J));
+         end loop;
+         Order_Facts (A, B, X, Y, I, J, L);
+      end return;
    end Edge_Pairs;
 
    type Ends is record
@@ -155,18 +159,21 @@ is
                    Shift_Plan'Result (K)
                    = (X + Relative (K).X, Y + Relative (K).Y))
    is
-      L : constant Matches (Relative'Range) :=
-        [for K in Relative'Range => (X + Relative (K).X, Y + Relative (K).Y)];
    begin
-      for K in L'Range loop
-         pragma
-           Assert
-             (A (L (K).X) = Text (Relative (K).X)
-                and then B (L (K).Y) = Text ((I - X) + Relative (K).Y));
-         pragma Loop_Invariant (Common (A, B, L (1 .. K), X, Y, I, J));
-      end loop;
-      Order_Facts (A, B, X, Y, I, J, L);
-      return L;
+      return
+         L : constant Matches (Relative'Range) :=
+           [for K in Relative'Range =>
+              (X + Relative (K).X, Y + Relative (K).Y)]
+      do
+         for K in L'Range loop
+            pragma
+              Assert
+                (A (L (K).X) = Text (Relative (K).X)
+                   and then B (L (K).Y) = Text ((I - X) + Relative (K).Y));
+            pragma Loop_Invariant (Common (A, B, L (1 .. K), X, Y, I, J));
+         end loop;
+         Order_Facts (A, B, X, Y, I, J, L);
+      end return;
    end Shift_Plan;
 
    function Choose
@@ -189,10 +196,21 @@ is
       end if;
       declare
          N : constant Count := I - X;
-         T : constant Sequence (1 .. N + (J - Y)) :=
-           A (X + 1 .. I) & B (Y + 1 .. J);
+         type Sequence_Ref is access Sequence;
+         procedure Free is new
+           Ada.Unchecked_Deallocation (Sequence, Sequence_Ref);
+         T : Sequence_Ref :=
+           new Sequence'(1 .. N + (J - Y) => Default_Element);
       begin
-         return Shift_Plan (A, B, X, Y, I, J, T, Anchors.Plan (T, N, Method));
+         T (1 .. N) := A (X + 1 .. I);
+         T (N + 1 .. T'Last) := B (Y + 1 .. J);
+         return
+            Result : constant Matches :=
+              Shift_Plan
+                (A, B, X, Y, I, J, T.all, Anchors.Plan (T.all, N, Method))
+         do
+            Free (T);
+         end return;
       end;
    end Choose;
 
@@ -223,10 +241,14 @@ is
                      Insert_Delete)
                 = (I - X) + (J - Y)
    is
-      L       : Matches (1 .. Natural'Min (I - X, J - Y));
+      type Matches_Ref is access Matches;
+      procedure Free is new Ada.Unchecked_Deallocation (Matches, Matches_Ref);
+      L       : Matches_Ref :=
+        new Matches'(1 .. Natural'Min (I - X, J - Y) => (1, 1));
       Last, K : Natural;
    begin
-      Shortest.Optimal_Matches (A (X + 1 .. I), B (Y + 1 .. J), 64, L, Last);
+      Shortest.Optimal_Matches
+        (A (X + 1 .. I), B (Y + 1 .. J), 64, L.all, Last);
       Map := [others => 0];
       K := 0;
       for U in Map'Range loop
@@ -251,6 +273,7 @@ is
          pragma Assert (Kept (Map (X + 1 .. U)) = K);
       end loop;
       pragma Assert (K = Last and then Kept (Map) = K);
+      Free (L);
    end Fallback;
 
    function Best_Map (A, B : Sequence; X, Y, I, J : Count) return Pairing
@@ -471,13 +494,17 @@ is
    end Match;
 
    function Chosen_Matches (A, B : Sequence; Method : Style) return Matches is
-      Map   : Pairing (1 .. A'Length);
-      L     : Matches (1 .. A'Length) := [others => (1, 1)];
+      type Map_Ref is access Pairing;
+      type Matches_Ref is access Matches;
+      procedure Free is new Ada.Unchecked_Deallocation (Pairing, Map_Ref);
+      procedure Free is new Ada.Unchecked_Deallocation (Matches, Matches_Ref);
+      Map   : Map_Ref := new Pairing'(1 .. A'Length => 0);
+      L     : Matches_Ref := new Matches'(1 .. A'Length => (1, 1));
       Used  : Natural := 0;
       Index : Pairing (A'Range) := [others => 0]
       with Ghost;
    begin
-      Match (A, B, Method, Map);
+      Match (A, B, Method, Map.all);
       for K in Map'Range loop
          pragma Loop_Invariant (Used < K and then Used <= B'Length);
          pragma
@@ -501,7 +528,10 @@ is
             Index (K) := Used;
          end if;
       end loop;
-      return L (1 .. Used);
+      Free (Map);
+      return Result : constant Matches := L (1 .. Used) do
+         Free (L);
+      end return;
    end Chosen_Matches;
 
    procedure Diff

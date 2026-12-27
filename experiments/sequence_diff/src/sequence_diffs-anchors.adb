@@ -1,3 +1,4 @@
+with Ada.Unchecked_Deallocation;
 with Diff_Increasing;
 
 package body Sequence_Diffs.Anchors
@@ -117,6 +118,11 @@ is
                       Number (X) in 1 .. Used
                       and then Rows (Number (X)) = X
                       and then Cols (Number (X)) = Y)));
+         pragma
+           Assert
+             (for all Y in 1 .. Text'Length - N =>
+                (if Unique_Pair (Text, N, (I, Y))
+                 then L (Id (I)).Count = 1 and then R (Id (I)).Count = 1));
          if L (Id (I)).Count = 1 and then R (Id (I)).Count = 1 then
             Used := Used + 1;
             Rows (Used) := I;
@@ -131,6 +137,30 @@ is
          end if;
       end loop;
    end Candidates;
+
+   procedure Append_Unique
+     (Text : Sequence; N : Count; List : in out Matches; P : Matched_Pair)
+   with
+     Pre  =>
+       Fits (Text, N)
+       and then List'First = 1
+       and then List'Last in 1 .. N
+       and then Chain (Text, N, List (1 .. List'Last - 1))
+       and then (for all J in 1 .. List'Last - 1 =>
+                   Unique_Pair (Text, N, List (J)))
+       and then Unique_Pair (Text, N, P)
+       and then (if List'Last > 1
+                 then
+                   List (List'Last - 1).X < P.X
+                   and then List (List'Last - 1).Y < P.Y),
+     Post =>
+       Chain (Text, N, List)
+       and then List (List'Last) = P
+       and then (for all J in List'Range => Unique_Pair (Text, N, List (J)))
+   is
+   begin
+      List (List'Last) := P;
+   end Append_Unique;
 
    procedure Select_Unique
      (Text   : Sequence;
@@ -159,16 +189,26 @@ is
                                         (if Unique_Pair (Text, N, (U, V))
                                          then Levels (U) < Levels (X)))))))
    is
-      Id                 : Numbers (Text'Range);
-      L, R               : Entries (Text'Range);
-      Rows, Cols, Number : Numbers (1 .. N);
-      Chosen, Pile       : Numbers (1 .. N) := [others => 0];
-      Used               : Natural;
+      type Numbers_Ref is access Numbers;
+      type Entries_Ref is access Entries;
+      procedure Free is new Ada.Unchecked_Deallocation (Numbers, Numbers_Ref);
+      procedure Free is new Ada.Unchecked_Deallocation (Entries, Entries_Ref);
+      Id                               : Numbers_Ref :=
+        new Numbers'(Text'Range => 0);
+      L, R                             : Entries_Ref :=
+        new Entries'(Text'Range => (0, 0));
+      Rows, Cols, Number, Chosen, Pile : Numbers_Ref :=
+        new Numbers'(1 .. N => 0);
+      Used                             : Natural;
    begin
-      Classes.Classify (Text, Id);
-      Tally (Text, Id, 0, N, L);
-      Tally (Text, Id, N, Text'Last, R);
-      Candidates (Text, N, Id, L, R, Rows, Cols, Number, Used);
+      Classes.Classify (Text, Id.all);
+      Tally (Text, Id.all, 0, N, L.all);
+      Tally (Text, Id.all, N, Text'Last, R.all);
+      Candidates
+        (Text, N, Id.all, L.all, R.all, Rows.all, Cols.all, Number.all, Used);
+      Free (L);
+      Free (R);
+      Free (Id);
       Diff_Increasing.Longest
         (Cols (1 .. Used), Chosen (1 .. Used), Pile (1 .. Used), Last);
       pragma Assert (for all K in 1 .. Used => Number (Rows (K)) = K);
@@ -181,19 +221,20 @@ is
       end loop;
       List := [others => (1, 1)];
       for K in 1 .. Last loop
-         List (K) := (Rows (Chosen (K)), Cols (Chosen (K)));
+         Append_Unique
+           (Text, N, List (1 .. K), (Rows (Chosen (K)), Cols (Chosen (K))));
          pragma
-           Assert
-             (if K > 1
-                then
-                  Rows (Chosen (K - 1)) < Rows (Chosen (K))
-                  and then Cols (Chosen (K - 1)) < Cols (Chosen (K)));
+           Loop_Invariant (List (K) = (Rows (Chosen (K)), Cols (Chosen (K))));
+         pragma Loop_Invariant (Chain (Text, N, List (1 .. K)));
          pragma
            Loop_Invariant
-             (for all J in 1 .. K =>
-                List (J) = (Rows (Chosen (J)), Cols (Chosen (J))));
-         pragma Loop_Invariant (Chain (Text, N, List (1 .. K)));
+             (for all J in 1 .. K => Unique_Pair (Text, N, List (J)));
       end loop;
+      Free (Rows);
+      Free (Cols);
+      Free (Number);
+      Free (Chosen);
+      Free (Pile);
    end Select_Unique;
 
    type Seed is record
@@ -514,18 +555,20 @@ is
       pragma
         Annotate
           (GNATprove, Unhide_Info, "Expression_Function_Body", Maximal_Run);
-      L : constant Matches (1 .. R.Last - R.First + 1) :=
-        [for K in 1 .. R.Last - R.First + 1 =>
-           (R.First + K - 1, R.First + K - 1 + R.Shift - N)];
    begin
-      for K in L'Range loop
-         pragma
-           Assert
-             (L (K).X in R.First .. R.Last
-                and then N + L (K).Y = L (K).X + R.Shift);
-         pragma Loop_Invariant (Chain (Text, N, L (1 .. K)));
-      end loop;
-      return L;
+      return
+         L : constant Matches (1 .. R.Last - R.First + 1) :=
+           [for K in 1 .. R.Last - R.First + 1 =>
+              (R.First + K - 1, R.First + K - 1 + R.Shift - N)]
+      do
+         for K in L'Range loop
+            pragma
+              Assert
+                (L (K).X in R.First .. R.Last
+                   and then N + L (K).Y = L (K).X + R.Shift);
+            pragma Loop_Invariant (Chain (Text, N, L (1 .. K)));
+         end loop;
+      end return;
    end Run_Pairs;
 
    function Histogram_Run (Text : Sequence; N : Count) return Matches
@@ -543,19 +586,28 @@ is
                    and then Histogram_Run'Result (K).Y
                             = Histogram_Run'Result (K - 1).Y + 1)
    is
-      Id, Heads : Numbers (Text'Range);
-      Previous  : Numbers (1 .. N);
-      L         : Entries (Text'Range);
+      type Numbers_Ref is access Numbers;
+      type Entries_Ref is access Entries;
+      procedure Free is new Ada.Unchecked_Deallocation (Numbers, Numbers_Ref);
+      procedure Free is new Ada.Unchecked_Deallocation (Entries, Entries_Ref);
+      Id, Heads : Numbers_Ref := new Numbers'(Text'Range => 0);
+      Previous  : Numbers_Ref := new Numbers'(1 .. N => 0);
+      L         : Entries_Ref := new Entries'(Text'Range => (0, 0));
       S         : Seed;
 
       procedure Best_Through
-        (Y      : Positive;
-         Cache  : in out Runs;
-         Winner : out Positive;
-         Best   : out Run)
+        (Id, Heads, Previous : Numbers;
+         Y                   : Positive;
+         Cache               : in out Runs;
+         Winner              : out Positive;
+         Best                : out Run)
       with
         Pre  =>
           Fits (Text, N)
+          and then Heads'First = 1
+          and then Heads'Last = Text'Last
+          and then Previous'First = 1
+          and then Previous'Last = N
           and then Classes.Equivalent (Text, Id)
           and then Y in N + 1 .. Text'Last
           and then Heads (Id (Y)) > 0
@@ -610,27 +662,33 @@ is
          end loop;
       end Best_Through;
    begin
-      Classes.Classify (Text, Id);
-      Tally (Text, Id, 0, N, L);
-      S := Pick (Text, N, Id, L);
+      Classes.Classify (Text, Id.all);
+      Tally (Text, Id.all, 0, N, L.all);
+      S := Pick (Text, N, Id.all, L.all);
       if S.Rarity > Max_Occurrences then
          pragma
            Assert
              (for all J in N + 1 .. Text'Last =>
                 Frequency (Text, 0, N, Text (J)) not in 1 .. Max_Occurrences);
+         Free (L);
+         Free (Id);
+         Free (Heads);
+         Free (Previous);
          return [];
       end if;
-      Link_Occurrences (Id, N, Heads, Previous);
+      Link_Occurrences (Id.all, N, Heads.all, Previous.all);
       declare
-         Cache : Runs (Text'Range);
+         type Runs_Ref is access Runs;
+         procedure Free is new Ada.Unchecked_Deallocation (Runs, Runs_Ref);
+         Cache : Runs_Ref := new Runs'(Text'Range => (0, 0, 0));
          X     : Positive := S.X;
          Y     : Positive := S.Y;
          Best  : Run;
       begin
-         Reset_Cache (Text, N, Cache);
-         Candidate_Run (Text, N, X, Y, Cache, Best);
+         Reset_Cache (Text, N, Cache.all);
+         Candidate_Run (Text, N, X, Y, Cache.all, Best);
          for J in N + 1 .. Text'Last loop
-            pragma Loop_Invariant (Valid_Cache (Text, N, Cache));
+            pragma Loop_Invariant (Valid_Cache (Text, N, Cache.all));
             pragma
               Loop_Invariant
                 (Run_Bounds (Text, N, Best)
@@ -649,7 +707,8 @@ is
                   R : Run;
                begin
                   pragma Assert (Id (L (Id (J)).Last) = Id (J));
-                  Best_Through (J, Cache, I, R);
+                  Best_Through
+                    (Id.all, Heads.all, Previous.all, J, Cache.all, I, R);
                   if Length (R) > Length (Best) then
                      Best := R;
                      X := I;
@@ -663,6 +722,11 @@ is
          begin
             pragma Assert (N + List (X - Best.First + 1).Y = Y);
             Show_Seed (Text, N, List, X - Best.First + 1);
+            Free (Cache);
+            Free (L);
+            Free (Id);
+            Free (Heads);
+            Free (Previous);
             return List;
          end;
       end;

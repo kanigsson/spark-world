@@ -66,7 +66,12 @@ malformed patch or a valid patch for the wrong target.
 The library performs no I/O. Line interning owns and frees its SPARK scratch
 arrays on the heap so its line count does not consume the process stack.
 The CLI heap-allocates its line and script buffers and the default engine's bounded search workspace.
-Exact Myers also uses local arrays for its rolling search and traceback.
+Keep `spark-diff` free of Ada tasks. On GNAT Pro 28.0w the tasking runtime
+waits 10 ms at shutdown even for `--help`. Use heap scratch space for
+large inputs and keep the large-input regressions in `test_cli.py`.
+Exact Myers bounds its rolling row by the search depth and allocates
+its traceback grid on the heap. An explicit depth overrides the adaptive
+policy, including its memory budget.
 
 Directory application plans every file with the same strict applicator before
 opening any staging files. Keep Git header decoding in `cli/git_patches.adb`

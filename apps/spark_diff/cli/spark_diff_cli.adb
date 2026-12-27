@@ -20,6 +20,7 @@ procedure Spark_Diff_Cli is
    Path_Count, Label_Count : Natural := 0;
    Context                 : Natural := 3;
    Budget                  : Natural := 256;
+   Explicit_Budget         : Boolean := False;
    type Algorithm is
      (Bounded,
       Shortest,
@@ -41,33 +42,6 @@ procedure Spark_Diff_Cli is
       end if;
       Selected := Method;
    end Select_Algorithm;
-
-   procedure Readable_Script
-     (A, B  : Sequence;
-      Style : Line_Readable_Diffs.Anchors.Style;
-      Edits : out Script;
-      Last  : out Natural)
-   is
-      -- Anchor classification and traceback allocate arrays proportional to
-      -- line count. A normal process stack overflows on large source files.
-      task Worker
-        with
-          Storage_Size =>
-            2
-            **20
-            + 128
-              * (Long_Long_Integer (A'Length) + Long_Long_Integer (B'Length))is
-         entry Run;
-      end Worker;
-      task body Worker is
-      begin
-         accept Run do
-            Line_Readable_Diffs.Readable.Diff (A, B, Style, Edits, Last);
-         end Run;
-      end Worker;
-   begin
-      Worker.Run;
-   end Readable_Script;
 
    procedure Help is
       use Ada.Text_IO;
@@ -96,7 +70,8 @@ procedure Spark_Diff_Cli is
       Put_Line ("  --patience          anchor on unique matching lines");
       Put_Line ("  --histogram         anchor on rare matching lines");
       Put_Line
-        ("  --max-distance N    Myers search depth (0..4096; default 256)");
+        ("  --max-distance N    Myers depth (0..4096; default 256, adaptive");
+      Put_Line ("                      with --minimal)");
       Put_Line ("  Maximum bytes per input:" & Unified_Rows.Max_File'Image);
       Put_Line ("  --help              show this help");
       Put_Line ("  --                  end options");
@@ -197,6 +172,7 @@ begin
          elsif not Options_Done and then A = "--histogram" then
             Select_Algorithm (Histogram);
          elsif not Options_Done and then A = "--max-distance" then
+            Explicit_Budget := True;
             Budget := Number (Next, 4096);
          elsif not Options_Done and then A = "--label" then
             if Label_Count = 2 then
@@ -271,6 +247,10 @@ begin
             & " differ");
       else
          Diff_Text.Intern_Pair (Old, Target, Symbols, A, B);
+         if Selected = Shortest and then not Explicit_Budget then
+            Budget :=
+              Line_Shortest_Scripts.Adaptive_Depth (A'Length, B'Length);
+         end if;
          Budget := Natural'Min (Budget, A'Length + B'Length);
          if Source_Line > A'Length then
             raise Constraint_Error with "source line outside old file";
@@ -302,7 +282,7 @@ begin
                  (A.all, B.all, Budget, S.all, Last);
 
             when Patience | Histogram                =>
-               Readable_Script
+               Line_Readable_Diffs.Readable.Diff
                  (A.all,
                   B.all,
                   (if Selected = Patience

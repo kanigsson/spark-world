@@ -21,8 +21,10 @@ procedure Line_Query
 is
    use Line_Correspondence;
 
-   procedure Run is
-      Cut      : Choices (0 .. B'Length);
+   type Choices_Ref is access Choices;
+   procedure Free is new Ada.Unchecked_Deallocation (Choices, Choices_Ref);
+   Buffer : Choices_Ref := new Choices (0 .. B'Length);
+   procedure Run (Cut : out Choices) is
       Distance : Natural;
 
       --  Consecutive destinations or deletion gaps form inclusive ranges.
@@ -80,8 +82,11 @@ is
         (Dense : Table_Access := null; Narrow : Band_Access := null)
       is
          use Ada.Text_IO;
-         Active     : Line_History.History.Positions (1 .. A'Length);
-         Parents    : Line_History.History.Positions (1 .. B'Length);
+         subtype Positions is Line_History.History.Positions;
+         type Set_Ref is access Positions;
+         procedure Free is new Ada.Unchecked_Deallocation (Positions, Set_Ref);
+         Active     : Set_Ref := new Positions (1 .. A'Length);
+         Parents    : Set_Ref := new Positions (1 .. B'Length);
          Introduced : Boolean;
 
          procedure Parse (Text : String) is
@@ -89,7 +94,7 @@ is
             X   : Natural;
             Any : Boolean := False;
          begin
-            Active := [others => False];
+            Active.all := [others => False];
             while I <= Text'Last loop
                if Text (I) = ' ' then
                   I := I + 1;
@@ -123,10 +128,10 @@ is
             end;
             if Narrow /= null then
                Line_History.Banded.Advance
-                 (Narrow.all, Active, Parents, Introduced);
+                 (Narrow.all, Active.all, Parents.all, Introduced);
             else
                Line_History.Dense.Advance
-                 (Dense.all, Active, Parents, Introduced);
+                 (Dense.all, Active.all, Parents.all, Introduced);
             end if;
             Put (if Introduced then "origin" else "keep");
             for J in Parents'Range loop
@@ -136,6 +141,8 @@ is
             end loop;
             New_Line;
          end loop;
+         Free (Parents);
+         Free (Active);
       end Follow_Rows;
 
       procedure Report_Band (Deletions, Insertions : Count) is
@@ -220,9 +227,14 @@ is
       --  selected edge. Rebase both the suffix inputs and its script.
       procedure Reconstruct (J : Count) is
          Before  : constant Count := (if Witness = 0 then J else J - 1);
-         Right_A : constant Sequence (1 .. A'Last - X) := A (X + 1 .. A'Last);
-         Right_B : constant Sequence (1 .. B'Last - J) := B (J + 1 .. B'Last);
-         Tail    : Script (1 .. Right_A'Length + Right_B'Length);
+         type Seq_Ref is access Sequence;
+         type Script_Ref is access Script;
+         procedure Free is new Ada.Unchecked_Deallocation (Sequence, Seq_Ref);
+         procedure Free is new Ada.Unchecked_Deallocation (Script, Script_Ref);
+         Right_A : Seq_Ref := new Sequence (1 .. A'Last - X);
+         Right_B : Seq_Ref := new Sequence (1 .. B'Last - J);
+         Tail    : Script_Ref :=
+           new Script (1 .. Right_A'Length + Right_B'Length);
          N       : Natural;
       begin
          Line_Shortest_Scripts.Optimal_Script
@@ -230,11 +242,17 @@ is
          Last := Last + 1;
          S (Last) :=
            ((if Witness = 0 then Delete else Keep), X - 1, Before, A (X));
-         Line_Shortest_Scripts.Optimal_Script (Right_A, Right_B, 0, Tail, N);
+         Right_A.all := A (X + 1 .. A'Last);
+         Right_B.all := B (J + 1 .. B'Last);
+         Line_Shortest_Scripts.Optimal_Script
+           (Right_A.all, Right_B.all, 0, Tail.all, N);
+         Free (Right_A);
+         Free (Right_B);
          for E of Tail (1 .. N) loop
             Last := Last + 1;
             S (Last) := (E.Kind, E.Source + X, E.Target + J, E.Value);
          end loop;
+         Free (Tail);
          if not Describes (A, B, S (1 .. Last))
            or else Edit_Cost (S (1 .. Last)) /= Distance
          then
@@ -277,22 +295,7 @@ is
       raise Constraint_Error with "no shortest script has that correspondence";
    end Run;
 
-   --  Both score rows and Hirschberg scratch space depend on line count.
-   task Worker
-     with
-       Storage_Size =>
-         2
-         **20
-         + 128
-           * (Long_Long_Integer (A'Length) + Long_Long_Integer (B'Length))is
-      entry Start;
-   end Worker;
-   task body Worker is
-   begin
-      accept Start do
-         Run;
-      end Start;
-   end Worker;
 begin
-   Worker.Start;
+   Run (Buffer.all);
+   Free (Buffer);
 end Line_Query;

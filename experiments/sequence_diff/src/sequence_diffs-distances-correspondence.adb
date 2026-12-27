@@ -1,3 +1,5 @@
+with Ada.Unchecked_Deallocation;
+
 package body Sequence_Diffs.Distances.Correspondence
   with SPARK_Mode
 is
@@ -89,14 +91,16 @@ is
       At_Cut   : out Choices;
       Distance : out Natural)
    is
-      Prefix, Suffix : Costs (0 .. B'Length);
+      type Cost_Ref is access Costs;
+      procedure Free is new Ada.Unchecked_Deallocation (Costs, Cost_Ref);
+      Prefix, Suffix : Cost_Ref := new Costs'(0 .. B'Length => 0);
       Best           : Count := 0
       with Ghost;
       Retain         : Boolean := False
       with Ghost;
    begin
-      Prefix_Row (A, B, X - 1, Insert_Delete, Prefix);
-      Suffix_Row (A, B, X, Suffix);
+      Prefix_Row (A, B, X - 1, Insert_Delete, Prefix.all);
+      Suffix_Row (A, B, X, Suffix.all);
       Distance := Prefix (0) + 1 + Suffix (0);
       for J in 1 .. B'Length loop
          if Prefix (J) + 1 + Suffix (J) < Distance then
@@ -143,6 +147,8 @@ is
            Loop_Invariant
              (for all K in 0 .. J => Exact (A, B, X, K, Distance, At_Cut (K)));
       end loop;
+      Free (Prefix);
+      Free (Suffix);
    end Analyze;
 
    --  While filling the grid the two bits store a horizontal score
@@ -163,13 +169,15 @@ is
    is
       pragma
         Annotate (GNATprove, Hide_Info, "Expression_Function_Body", Exact);
-      Row           : Costs (0 .. B'Length);
+      type Cost_Ref is access Costs;
+      procedure Free is new Ada.Unchecked_Deallocation (Costs, Cost_Ref);
+      Row           : Cost_Ref := new Costs'(0 .. B'Length => 0);
       Left, Current : Natural;
    begin
       Map := [others => [others => (False, False)]];
-      Prefix_Row (A, B, 0, Insert_Delete, Row);
+      Prefix_Row (A, B, 0, Insert_Delete, Row.all);
       for X in Map'Range (1) loop
-         pragma Loop_Invariant (Smooth (Row));
+         pragma Loop_Invariant (Smooth (Row.all));
          pragma
            Loop_Invariant
              (for all J in Row'Range =>
@@ -186,14 +194,14 @@ is
               Loop_Invariant
                 (for all K in 1 .. J => Saved (A, B, X, K, Map (X, K)));
          end loop;
-         Advance (A, B, X, Insert_Delete, Row);
+         Advance (A, B, X, Insert_Delete, Row.all);
       end loop;
       Distance := Row (B'Length);
 
       --  Walk the suffix grid in reverse source order. Within a row
       --  recover successive prefix costs before overwriting each pair
       --  of bits with its final flags.
-      Suffix_Row (A, B, A'Length, Row);
+      Suffix_Row (A, B, A'Length, Row.all);
       for X in reverse Map'Range (1) loop
          pragma
            Loop_Invariant
@@ -230,9 +238,10 @@ is
              (for all K in Row'Range =>
                 Exact (A, B, X, K, Distance, Map (X, K)));
          if X > 1 then
-            Retreat (A, B, X - 1, Row);
+            Retreat (A, B, X - 1, Row.all);
          end if;
       end loop;
+      Free (Row);
    end Analyze_All;
 
    procedure Read_Row (Map : Table; X : Positive; At_Cut : out Choices) is

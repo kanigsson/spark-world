@@ -1,3 +1,5 @@
+with Ada.Unchecked_Deallocation;
+
 package body Sequence_Diffs.Classes
   with SPARK_Mode
 is
@@ -35,7 +37,9 @@ is
    end Prove_Equivalent;
 
    procedure Classify (Text : Sequence; Id : out Numbers) is
-      Heads, Previous : Numbers (Text'Range) := [others => 0];
+      type Ref is access Numbers;
+      procedure Free is new Ada.Unchecked_Deallocation (Numbers, Ref);
+      Heads, Previous : Ref := new Numbers'(Text'Range => 0);
       function Bucket (X : Symbol) return Positive
       is (Hash (X) mod Text'Length + 1)
       with Pre => Text'Length in 1 .. 2 * Max_Length;
@@ -86,5 +90,7 @@ is
          Heads (Slot) := I;
       end loop;
       Prove_Equivalent (Text, Id);
+      Free (Heads);
+      Free (Previous);
    end Classify;
 end Sequence_Diffs.Classes;

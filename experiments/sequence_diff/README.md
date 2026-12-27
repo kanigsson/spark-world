@@ -192,10 +192,22 @@ illustrates how to handle a history that ends with positions still live.
   with P deletions and Q insertions, traceback uses (P + 1)(Q + 1) entries.
   A ghost LCS witnesses that the search reaches the target by the grid minimum.
   `Lemma_Script_Bound` compares the optimum with any replayable script.
-  `Shortest.Optimal_Matches` lets callers cap traceback depth and use
-  Hirschberg beyond it. The separate legacy `Edits.Diff` accepts a bounded
+  `Shortest.Optimal_Matches` and `Shortest.Optimal_Script` take a depth
+  cap and use Hirschberg beyond it. The rolling frontier has at most
+  depth + 1 counters. The traceback rectangle is on the heap.
+* **Adaptive depth.** Pass `Shortest.Adaptive_Depth (M, N)` for the
+  [CLI](../../apps/spark_diff/) policy. Start with half the shorter length,
+  clamped to 256 through 4,096. If the gap G = |M − N| exceeds this
+  depth, return zero. Otherwise choose the largest reachable depth D
+  within the cap for which (1 + (D − G)/2)(1 + (D + G)/2) fits in
+  2²⁰ counters. These factors are the traceback dimensions in increasing
+  order. Both grow with depth, so earlier stops fit too. Equal lengths
+  allow 2,046 edits. A skewed change can fit more at the same memory cost.
+  Supplying a fixed depth instead controls the time and memory tradeoff
+  and can select a different shortest script.
+* **Bounded Myers.** The separate legacy `Edits.Diff` accepts a bounded
   workspace and returns a conditional minimality certificate. The CLI uses
-  exact Myers for `--minimal`. [spark_diff](../../apps/spark_diff/)
+  this mode by default.
 * **Hirschberg** bisects the source and carries the column at which an optimal
   path crossed the middle row. It releases the row before recursively
   reconstructing the two rectangles. Time is quadratic in the two lengths,

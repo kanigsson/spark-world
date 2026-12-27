@@ -32,10 +32,16 @@ git diff --no-renames BASE TIP | bin/spark-patch --directory checkout -
 bin/spark-merge base.adb left.adb right.adb > merged.adb
 ```
 
-`--minimal` selects the exact generic Myers engine. It computes a shortest
-script over the line IDs even when the distance exceeds `--max-distance`.
-Beyond that search depth it switches to linear-space Hirschberg traceback.
-The chosen depth can change where equally short edits land on repeated lines.
+`--minimal` computes a shortest script over the line IDs. Its default
+Myers search depth grows with the shorter input, up to 4,096 edits,
+with a 4 MiB budget for the traceback table. If the length difference
+alone rules out that depth, or the search exhausts it, the engine uses
+linear-space Hirschberg. See [the depth policy](../../experiments/sequence_diff/README.md#algorithms-and-proofs).
+
+An explicit `--max-distance N` (0 through 4,096) overrides that policy,
+including the table budget. The depth can change where equally short edits
+land on repeated lines. Use `--minimal --max-distance 256` to reproduce
+the earlier tie placement. The default bounded mode still uses 256 edits.
 
 `--patience` retains an ordered chain of lines unique on both sides.
 `--histogram` uses rare lines to anchor matching runs. Both apply the same
@@ -369,9 +375,10 @@ rows `0 .. Budget` and columns `-Budget .. Budget`. Input lengths are at most
 `Max_Length`; the output script buffer has exactly `A'Length + B'Length` slots.
 Only `S (1 .. Last)` is the script. Workspace contents need no initialization.
 When `Minimal` is true, the workspace retains the checked lower-bound certificate
-used by the minimality theorem. No I/O, access types, or explicit heap allocation
-occur in the library. `Apply` returns an array whose result storage is managed by the
-Ada caller/runtime; the CLI allocates large search buffers on the heap.
+used by the minimality theorem. The caller supplies storage for the bounded
+search. `Apply` returns an array whose result storage is managed by the Ada
+runtime. Exact traceback, readable diff and line correspondence allocate
+and release their large scratch arrays on the heap.
 
 Each `Keep`, `Delete`, or `Insert` includes the consumed source/output counts
 before that edit and an expected or inserted symbol. Scripts carry insertion
