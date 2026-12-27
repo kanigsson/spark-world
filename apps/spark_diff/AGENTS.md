@@ -45,6 +45,13 @@ The positions on the two sides of a base gap distinguish insertion from
 replacement. The independent edit-overlap oracle exercises that distinction
 and permits ties when repeated lines admit several longest alignments.
 
+`cli/merge_analysis.adb` explores pairs of optimal alignments in ordinary
+Ada. Keep the rank and prefix arguments in
+[the study](../../experiments/sequence_diff/MERGE.md) current. Check
+classification, pair counts and witnesses against the independent oracle
+with `MERGE_EXHAUSTIVE=1 python3 tests/test_merge.py` after a release build.
+A limit must never produce a partial classification.
+
 ## Where SPARK stops
 
 `Text_Lines` splits byte lines, and `Line_Interning` proves that names are equal

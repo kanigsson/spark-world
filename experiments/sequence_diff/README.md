@@ -51,6 +51,9 @@ For Hirschberg supply `min (A'Length, B'Length)` pair slots. Caller-provided
 buffers start at 1. Scratch arrays and recursive calls also need runtime
 storage, especially on dissimilar inputs.
 
+The [three-way merge experiment](MERGE.md) combines the possible keeps
+from two comparisons to find alternative clean outputs and conflicts.
+
 ## Which matches are forced?
 
 A shortest script from `"a"` to `"aba"` can keep the source at target

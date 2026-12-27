@@ -344,6 +344,61 @@ storage. The proof covers the byte-buffer operations under their public
 bounds. Command-line handling, allocation by the runtime, and OS I/O are
 outside that proof.
 
+### Does another shortest alignment change the result?
+
+The experimental `--analyze` mode varies both alignments, keeping the
+same merge policy. Suppose the base has two identical increments. The
+left side deletes one and the right inserts a doubling between them.
+
+```sh
+d=$(mktemp -d)
+printf 'X := X + 1;\n' > "$d/left"
+cat "$d/left" "$d/left" > "$d/base"
+{ cat "$d/left"; echo 'X := 2 * X;'; cat "$d/left"; } > "$d/right"
+set -- "$d/base" "$d/left" "$d/right"
+bin/spark-merge --analyze "$@"
+bin/spark-merge --analyze --witness=clean-1 "$@"
+bin/spark-merge --analyze --witness=clean-2 "$@"
+bin/spark-merge --analyze --witness=clean-2 --left-patch "$@"
+```
+
+Both merges are clean. The two witnesses put the doubling on opposite
+sides of the surviving increment. The patch shows which increment the
+left alignment removed. The ordinary merge still picks one alignment.
+
+| First line | Clean byte strings | Can conflict |
+| --- | --- | --- |
+| `unique` | One | No |
+| `ambiguous` | Two or more | No |
+| `conditional conflict` | One | Yes |
+| `ambiguous, conditional conflict` | Two or more | Yes |
+| `inevitable conflict` | None | Yes |
+
+The report counts pairs of longest common subsequence alignments, with
+a lower bound at 2⁶³−1. It also gives the number of transitions visited
+and peak states in a layer. Identical sides or an unchanged side trigger
+the usual whole-file rule and print `shortcut` instead of counts.
+
+Request `--witness=clean-1`, `--witness=clean-2` or `--witness=conflict`
+for the merged bytes. Add `--left-patch` or `--right-patch` to obtain
+that witness's unified patch from the base to one side. Witness numbers
+choose examples and have no priority. Neither has to match the default.
+
+Analysis exits 0 for a report or requested witness, including a conflict.
+Missing witnesses, errors and resource limits give exit 2. The default
+`--limit=1000000` bounds vertices per side including the end sentinel
+and, separately, the sum of successor candidates scanned and joint
+transitions. Larger budgets can consume considerable time and memory.
+Independent ceilings allow 2²⁰ vertices per side including both sentinels,
+2²⁰ states per layer, and 2²³ entries each for match and output back
+links. The 256 MiB correspondence table limit applies per comparison.
+
+The [algorithm and study](../../experiments/sequence_diff/MERGE.md)
+explain the scope. The new search is ordinary Ada. It uses the proved
+correspondence, merge and rendering operations. Lean checks two parts
+of the mathematical argument. The classification concerns exact line
+bytes and says nothing about the programmer's intent.
+
 ## Library API
 
 The engine is a natural-number instance of the

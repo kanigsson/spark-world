@@ -1,0 +1,165 @@
+# Can two clean merges disagree?
+
+Yes. The [spark-merge example](../../apps/spark_diff/README.md#does-another-shortest-alignment-change-the-result)
+has two equally short ways to align the one surviving increment. In one
+merge it executes before a doubling and in the other it executes afterwards.
+
+For fixed base, left and right byte strings, vary **only** the choice of
+longest common subsequence alignment between base and each side. Use the
+same line terminators, gap cuts, equality tests and whole-file shortcuts
+as the ordinary merge. Count alignment pairs once each. Reordering the
+inserts and deletes between successive keeps does not affect the cuts.
+
+We ask whether any merge is clean, whether any conflicts, and whether
+two clean outputs differ byte for byte. We do not distinguish different
+renderings of conflicts. A unique clean answer says nothing about
+whether the changes make sense together.
+
+## Reconstructing the choices
+
+[Merge_Analysis.Build](../../apps/spark_diff/cli/merge_analysis.adb) reads
+the same dense or banded correspondence rows as `spark-diff --all-lines`.
+On each side the vertices are all possible keeps (i, j). Taking a separate
+choice from each row would allow impossible combinations. Instead require
+both coordinates to increase strictly along a chain.
+
+The maximum chain length K is (base length + side length − distance) / 2
+in lines. Every optimal alignment contributes K flagged keeps. Every chain
+of K flagged keeps is an alignment of equal lines with optimal cost.
+
+Rank a vertex by the length of the longest chain ending there. In any
+maximum chain the vertex at position k has rank k. A longer prefix could
+be spliced onto the same suffix, exceeding K. We compute ranks by scanning
+rows in increasing order and columns within a row in decreasing order.
+The latter prevents a second keep in the same row from extending the first.
+For each rank store the smallest final column so far and binary search
+for the first rank ending at or beyond the current column.
+
+Add start and end sentinels. At each vertex scan the next rank and choose
+any strictly increasing successor. This gives all optimal alignments and
+no others. No edges need to be materialized.
+
+## Walking both graphs
+
+At base gap G a state records one cursor per side and the byte offsets
+at the last joint cut. A cursor at row G chooses its next keep. A cursor
+beyond G is already committed to that keep. In the latter case the edit's
+opening cut has passed. Its closing cut depends only on the pending keep,
+so we can forget the preceding one.
+
+Evaluate [Gap_Value](../../apps/spark_diff/src/merge_cuts.ads) before and
+after the gap. At each jointly enabled cut use
+[Decision](../../apps/spark_diff/src/text_merges.ads) on the three slices
+since the previous joint cut. An insertion immediately beside a deleted
+line can therefore survive. A replacement of that line may conflict.
+
+At the next gap, paths with identical state have exactly the same future
+choices. Retain the following information per state.
+
+* One witness of a conflict, if present. Conflicts persist. If all paths
+  here have conflicted, their previous cut no longer affects the answer.
+* Up to two witnesses with **distinct clean byte prefixes**. Every clean
+  continuation appends the same suffix to both, so they remain distinct.
+  If a continuation conflicts, both conflict. Keeping any third prefix
+  could never change the classification.
+* The number of incoming paths, independently of discarded witnesses.
+  This counter saturates at 2⁶³−1. No decision uses the count's magnitude.
+
+Back links record matched pairs. Clean output is a linked sequence of
+slices of the two inputs. Equality compares exact bytes backwards until
+a shared prefix, even across different slice boundaries. Replaying a
+merged witness builds the complete cut maps and runs the ordinary
+`Join` and `Merge_Path`. It checks the conflict bit and every clean output
+byte against the search. Patch witnesses go through `From_Matches`, a
+replay and cost check and the checked unified renderer.
+
+After the two correspondence tables, ranking V vertices costs O(V log(V+1))
+time. With C successor candidates scanned, T joint transitions, peak
+frontier F and B bytes inspected in slice and prefix comparisons, the
+sweep takes O(C + T log(F+1) + B) time. The maps store two layers. Back
+links and slices cost O(T) in total. F is bounded by the product of the
+vertex counts and the possible triples of cut coordinates. This is a
+polynomial bound with a large worst case. The CLI caps the work and
+returns an error on exhaustion.
+
+## Evidence and limitations
+
+[Merge.lean](lean/Merge.lean) proves the rank argument for a transitive
+order. It also proves that the prefix representation preserves the three
+questions under extension, union and repeated compression. The concrete
+rank computation, cursor transitions, representation of bytes and witness
+bookkeeping in the Ada CLI are outside these theorems and the SPARK proof.
+The [correspondence bridge](lean/README.md) describes the proved input to
+the search. The existing SPARK merge contracts cover a chosen path.
+
+Run from the repository root with Lean on PATH for the proof target.
+
+```sh
+make -C experiments/sequence_diff prove-lean
+make -C apps/spark_diff build
+(cd apps/spark_diff && MERGE_EXHAUSTIVE=1 python3 tests/test_merge.py)
+```
+
+The [independent oracle](../../apps/spark_diff/tests/test_merge.py)
+enumerates all maximum alignments and groups overlapping edit intervals.
+The extended run adds all 3,375 triples of binary-alphabet files of up to
+three lines. A separate release case yields 2⁵⁰ alignment pairs in fewer
+than 1,000 transitions.
+
+### Historical Ada files, 2026-12-27
+
+Across 43 two-parent merges there were 632 distinct triples of regular
+Ada source blobs modified differently on both sides at the same path.
+The study excluded renames, additions, deletions, merges without exactly
+one merge base, and identical side blobs. Each row counts files.
+
+| Analysis at the default limit | Default clean | Default conflict |
+| --- | ---: | ---: |
+| Unique | 486 | 0 |
+| Ambiguous only | 11 | 0 |
+| Conditional conflict only | 7 | 4 |
+| Ambiguous and conditional conflict | 22 | 13 |
+| Inevitable conflict | 0 | 87 |
+| Unresolved | 1 | 1 |
+
+Of the 527 clean default results, 33 admitted two different clean outputs.
+For all 33 the selected witnesses differed in their non-trivia Ada tokens.
+Both witnesses parsed without diagnostics in 32 cases. In GNAT Studio
+merge `b80bb32c2`, one witness in `kernel/src/gps-kernel-project.adb`
+calls `Load_Desktop` twice in succession. The other calls it once there,
+as does the recorded merge. Both parse. The file has 32,920,473,600
+alignment pairs. The analyzer visited 4,366 transitions with a peak of
+98 states.
+
+There were also seven files for which the ordinary clean result differed
+from the recorded file and a witness matched it exactly. In the same
+GNAT Studio merge, both parents introduce one declaration of
+`Highlighting_Data_Record` in `src_editor/src/src_editor_buffer.ads`.
+The ordinary merge emits two. The first clean witness and the recorded
+file each have one.
+
+That single merge accounts for 26 of the 33 cases. Excluding it leaves
+7 of 259 clean default results. This is a sample of local histories,
+with strong clustering. The numbers measure sensitivity to line alignment,
+not the rate of bugs in Git or in merged code.
+
+| Repository | Tip | Two-parent merges | File triples |
+| --- | --- | ---: | ---: |
+| GNAT Studio | `5ec02a6369` | 994 | 414 |
+| GPR | `d15075f233` | 852 | 192 |
+| GNATCOLL core | `96ae806114` | 249 | 25 |
+| GPRbuild | `e2554e9deb` | 126 | 1 |
+| SPARK2014 | `a9c89d778e` | 3,095 | 0 |
+
+[merge_history.py](tests/merge_history.py) reads Git objects without
+checking out historical trees. For example, from this directory with
+`repo` set to a GNAT Studio checkout, run
+
+```sh
+python3 tests/merge_history.py "$repo" --tip 5ec02a6369 > cases.jsonl
+python3 tests/merge_history.py "$repo" --measure cases.jsonl > results.jsonl
+```
+
+Add `--ada-tokens` to the measurement with Libadalang Python bindings
+available. It records parse diagnostic counts and compares token kinds
+and spellings after skipping trivia. It performs no semantic analysis.

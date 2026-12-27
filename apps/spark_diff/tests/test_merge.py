@@ -2,6 +2,7 @@
 from functools import lru_cache
 from itertools import product
 from pathlib import Path
+import os
 import random
 import subprocess
 import sys
@@ -126,17 +127,80 @@ with tempfile.TemporaryDirectory(prefix="spark-merge-") as tmp:
     triples += [tuple(b"".join(rng.choice([b"a\n", b"b\n", b"c\n", b"\n"])
                                 for _ in range(rng.randrange(7))) for _ in range(3))
                 for _ in range(125)]
+    if os.environ.get("MERGE_EXHAUSTIVE"):
+        words = [b"".join(w) for n in range(4)
+                 for w in product([b"a\n", b"b\n"], repeat=n)]
+        triples += list(product(words, repeat=3))
+
+    def analysis(*opts):
+        p = invoke(["--analyze", *opts, *paths])
+        checks.ok(p.returncode == 0 and not p.stderr, (opts, p))
+        return p.stdout
+
     for b, l, r in triples:
         got = merge(b, l, r)
+        report = analysis().splitlines()
+        if len({b, l, r}) < 3:
+            checks.ok(report == [b"unique", b"shortcut"], report)
         if l == r or r == b:
             checks.ok(got == (0, l), (b, l, r, got))
         elif l == b:
             checks.ok(got == (0, r), (b, l, r, got))
         else:
             base = lines(b)
-            expected = {oracle(base, a, z) for a, z in product(
-                alternatives(base, lines(l)), alternatives(base, lines(r)))}
-            checks.ok(got in expected, (b, l, r, got, expected))
+            outcomes = [oracle(base, a, z) for a, z in product(
+                alternatives(base, lines(l)), alternatives(base, lines(r)))]
+            checks.ok(got in outcomes, (b, l, r, got, outcomes))
+            clean = {data for status, data in outcomes if not status}
+            conflicts = {data for status, data in outcomes if status}
+            labels = []
+            if len(clean) > 1:
+                labels.append(b"ambiguous")
+            if conflicts:
+                labels.append(b"conditional conflict" if clean else b"inevitable conflict")
+            checks.ok(report[0] == b", ".join(labels or [b"unique"]),
+                      (b, l, r, report, outcomes))
+            checks.ok(report[1] == f"alignments {len(outcomes)}".encode(), report)
+            if clean:
+                one = analysis("--witness=clean-1")
+                checks.ok(one in clean, (one, clean))
+                if len(clean) > 1:
+                    two = analysis("--witness=clean-2")
+                    checks.ok(two != one and two in clean, (one, two, clean))
+            if conflicts:
+                checks.ok(analysis("--witness=conflict") in conflicts, conflicts)
+
+    # Each witness has two patches that individually reconstruct their sides.
+    inc, double = b"X := X + 1;\n", b"X := 2 * X;\n"
+    merge(inc * 2, inc, inc + double + inc)
+    checks.ok(analysis().splitlines()[0] == b"ambiguous")
+    outputs, deletions = set(), set()
+    for option in ("--witness=clean-1", "--witness=clean-2"):
+        outputs.add(analysis(option))
+        for which, target in zip(("--left-patch", "--right-patch"), paths[1:]):
+            patch = analysis(option, which)
+            applied = subprocess.check_output([Path(BIN).with_name("spark-patch"),
+                                               paths[0], "-"], input=patch)
+            checks.ok(applied == target.read_bytes(), patch)
+            if which == "--left-patch":
+                deletions.add(patch)
+    checks.ok(outputs == {inc + double, double + inc} and len(deletions) == 2)
+    for opts in (["--analyze", "--limit=1"], ["--analyze", "--limit=4"],
+                 ["--analyze", "--witness=conflict"], ["--witness=clean-1"],
+                 ["--analyze", "--left-patch"], ["--analyze", "--limit=0"]):
+        p = invoke([*opts, *paths])
+        checks.ok(p.returncode == 2 and not p.stdout and p.stderr, (opts, p))
+
+    # Independent duplicated lines create exponentially many paths that
+    # repeatedly rejoin. All produce the same clean bytes.
+    # Executable contracts recompute the reference grid on small inputs.
+    n = 4 if "checks" in Path(BIN).parts else 50
+    blocks = [f"line {i}\n".encode() for i in range(n)]
+    base = b"".join(x * 2 for x in blocks)
+    merge(base, b"".join(blocks), base + b"tail\n")
+    report = analysis().splitlines()
+    checks.ok(report[:2] == [b"unique", f"alignments {2**n}".encode()], report)
+    checks.ok(int(report[2].split()[1]) < 1000, report)
 
     if "checks" not in Path(BIN).parts:
         # Both pairwise diffs exceed the 64-edit Myers search.

@@ -7,9 +7,11 @@ with Line_History;
 with Line_Shortest_Scripts;
 with Spark_Diffs; use Spark_Diffs;
 
---  X = 0 requests a report on all lines. For a single line,
---  Witness = -1 requests the complete set of choices. Otherwise build a
---  shortest script that maps X to Witness (zero selects a deletion).
+--  X = 0 requests a report on all lines.
+--  Visit consumes the rows of an all-lines query instead of printing
+--  them. Last then returns the distance and S is unused.
+--  For a single line, Witness = -1 requests all choices. Otherwise build
+--  a shortest script mapping X to Witness (zero selects a deletion).
 
 procedure Line_Query
   (A, B    : Sequence;
@@ -17,7 +19,10 @@ procedure Line_Query
    Witness : Integer;
    S       : in out Script;
    Last    : out Natural;
-   Follow  : Boolean)
+   Follow  : Boolean;
+   Visit   :
+     access procedure (I : Positive; Row : Line_Correspondence.Choices) :=
+       null)
 is
    use Line_Correspondence;
 
@@ -56,6 +61,10 @@ is
       procedure Print_Row (I : Positive; Row : Choices) is
          Kind : constant Classification := Classify (Row);
       begin
+         if Visit /= null then
+            Visit (I, Row);
+            return;
+         end if;
          Ada.Text_IO.Put
            ("line"
             & I'Image
@@ -158,7 +167,9 @@ is
             return;
          end if;
          Distance := Deletions + Insertions;
-         Ada.Text_IO.Put_Line ("distance" & Distance'Image);
+         if Visit = null then
+            Ada.Text_IO.Put_Line ("distance" & Distance'Image);
+         end if;
          for I in 1 .. A'Length loop
             declare
                First       : constant Count := Integer'Max (0, I - Deletions);
@@ -215,7 +226,9 @@ is
             Free (Map);
             return;
          end if;
-         Ada.Text_IO.Put_Line ("distance" & Distance'Image);
+         if Visit = null then
+            Ada.Text_IO.Put_Line ("distance" & Distance'Image);
+         end if;
          for I in Map'Range (1) loop
             Read_Row (Map.all, I, Cut);
             Print_Row (I, Cut);
@@ -262,7 +275,7 @@ is
    begin
       if X = 0 then
          Report_All;
-         Last := 0;
+         Last := (if Visit = null then 0 else Distance);
          return;
       end if;
       Analyze (A, B, X, Cut, Distance);
