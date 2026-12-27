@@ -22,20 +22,22 @@ is
      (Work : out Builder; Count : Natural; Message : String := "");
    procedure Add_File
      (Work                              : in out Builder;
-      Number                            : Positive;
       Old, New_Text, Old_Name, New_Name : String;
       Context                           : Natural;
       Method                            : Text_Diffs.Algorithm;
       Force_Header                      : Boolean := False;
       Binary                            : Boolean := False;
       Diagnostic                        : Boolean := False;
-      Extra                             : String := "");
+      Extra                             : String := "";
+      View                              : Review_Assembly.Comparison_View :=
+        Review_Assembly.Ordinary);
    procedure Finish (Work : in out Builder; D : out Document);
 private
    type Files_Ref is access Review_Assembly.Changes;
    type Builder is limited record
       Message : Ada.Strings.Unbounded.Unbounded_String;
       Lines   : Natural := 0;
+      Used    : Natural := 0;
       Files   : Files_Ref;
       Styles  : Token_Vectors.Vector;
       Bytes   : Natural := 0;

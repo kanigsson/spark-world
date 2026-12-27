@@ -1,3 +1,6 @@
+with Review_Assembly;
+with Merge_Analysis;
+with Review_Merges;
 with Ada.Strings.Unbounded; use Ada.Strings.Unbounded;
 with Git_Changes.History;
 with Git_Changes.Revisions;
@@ -40,20 +43,55 @@ is
       Context      : Natural;
       Method       : Text_Diffs.Algorithm;
       D            : in out Review_Documents.Document;
-      Show_Message : Boolean)
+      Show_Message : Boolean;
+      Merge_Limit  : Natural)
    is
-      Work    : Review_Documents.Builder;
-      Message : Unbounded_String;
-      Changes : Change_Set;
-      Error   : Error_Info;
-      Options : Capture_Options := Default_Options;
+      Work     : Review_Documents.Builder;
+      Message  : Unbounded_String;
+      Changes  : Change_Set;
+      Error    : Error_Info;
+      Options  : Capture_Options := Default_Options;
+      Inputs   : Review_Merges.Inputs;
+      Note     : Unbounded_String;
+      Examples : Merge_Analysis.Review_Result;
+
+      procedure Alternatives (Name : String) is
+         use Merge_Analysis;
+         Matches       : constant Boolean :=
+           Examples.Recorded in First_Example | Second_Example;
+         Reverse_Order : constant Boolean :=
+           Examples.Recorded = Second_Example;
+      begin
+         if Examples.Ambiguities > 0 then
+            Review_Documents.Add_File
+              (Work,
+               To_String
+                 (if Reverse_Order then Examples.Second else Examples.First),
+               To_String
+                 (if Reverse_Order then Examples.First else Examples.Second),
+               Name,
+               Name,
+               Context,
+               Method,
+               Extra => To_String (Note),
+               View  =>
+                 (if Matches
+                  then Review_Assembly.Recorded_Alternative
+                  else Review_Assembly.Clean_Examples));
+         end if;
+      end Alternatives;
    begin
       Options.Max_Content_Bytes := 8 * 1024 * 1024;
       Options.Staleness := Fail_If_Stale;
       Capture (Repo, Comparison, Paths, Options, Changes, Error);
       Check (Error);
+      if Merge_Limit > 0 then
+         Review_Merges.Prepare (Inputs, Repo, Changes, Paths, Options);
+      end if;
       if Show_Message
-        and then (Paths'Length = 0 or else File_Count (Changes) > 0)
+        and then (Paths'Length = 0
+                  or else File_Count (Changes) > 0
+                  or else Review_Merges.Count (Inputs) > 0)
       then
          declare
             Author, Date : Unbounded_String;
@@ -71,7 +109,10 @@ is
             Check (Error);
          end;
       end if;
-      Review_Documents.Start (Work, File_Count (Changes), To_String (Message));
+      Review_Documents.Start
+        (Work,
+         File_Count (Changes) + Review_Merges.Count (Inputs),
+         To_String (Message));
       for F in 1 .. File_Count (Changes) loop
          declare
             Old, New_Text, Old_Path, New_Path, Extra : Unbounded_String;
@@ -116,9 +157,30 @@ is
                   Check (Error);
                end if;
             end if;
+            if Merge_Limit > 0 then
+               Review_Merges.Take
+                 (Inputs,
+                  To_String (Old_Path),
+                  Merge_Limit,
+                  State    =>
+                    (if File_Kind (Changes, F) = Modified
+                       and then not Is_Binary (Changes, F)
+                       and then Mode (Changes, F, New_Side)
+                                in "100644" | "100755"
+                     then Review_Merges.Changed
+                     else Review_Merges.Excluded),
+                  Parent   => Old,
+                  Recorded => New_Text,
+                  Note     => Note,
+                  Examples => Examples);
+               if Examples.Ambiguities > 0 then
+                  Append (Extra, "  clean alternatives below");
+               elsif Length (Note) > 0 then
+                  Append (Extra, "  " & Note);
+               end if;
+            end if;
             Review_Documents.Add_File
               (Work,
-               F,
                To_String (Old),
                To_String (New_Text),
                To_String (Old_Path),
@@ -129,6 +191,40 @@ is
                Binary       => Is_Binary (Changes, F),
                Diagnostic   => Diagnostic,
                Extra        => To_String (Extra));
+            Alternatives (To_String (New_Path));
+         end;
+      end loop;
+      --  A merge may have kept the first parent's file verbatim. Its
+      --  ambiguity is just as relevant even though no ordinary hunk exists.
+      while Review_Merges.Count (Inputs) /= 0 loop
+         declare
+            Name : constant String := Review_Merges.Next_Path (Inputs);
+         begin
+            Review_Merges.Take
+              (Inputs,
+               Name,
+               Merge_Limit,
+               Review_Merges.Unchanged,
+               Parent   => Null_Unbounded_String,
+               Recorded => Null_Unbounded_String,
+               Note     => Note,
+               Examples => Examples);
+            if Examples.Ambiguities > 0 then
+               Append (Note, "  unchanged from first parent");
+               Alternatives (Name);
+            elsif Length (Note) > 0 then
+               Review_Documents.Add_File
+                 (Work,
+                  "",
+                  "",
+                  Name,
+                  Name,
+                  Context,
+                  Method,
+                  Diagnostic => True,
+                  Extra      =>
+                    To_String (Note) & "  unchanged from first parent");
+            end if;
          end;
       end loop;
       Review_Documents.Finish (Work, D);

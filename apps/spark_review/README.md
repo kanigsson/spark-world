@@ -13,6 +13,8 @@ bin/spark-review --staged              # HEAD against index, including unborn HE
 bin/spark-review HEAD                  # HEAD against working files
 bin/spark-review --commit              # changes introduced by HEAD
 bin/spark-review --commit HEAD~2 -- src  # that commit's changes under src
+bin/spark-review --merge               # review HEAD and alternative clean merges
+bin/spark-review --merge REV -- src    # restrict a merge review to src
 bin/spark-review HEAD~2 HEAD~1 --diff=myers
 bin/spark-review OLD NEW -- src        # two revisions, restricted paths
 bin/spark-review --repo /path/to/repo
@@ -68,6 +70,59 @@ driver replaces a wide head clipped in the final column with U+FFFD.
 Exit status is 0 for a completed view, 2 for trouble; `--exit-code` returns 1
 when the view contains changes. Input/comparison errors are reported before a document is written.
 
+## Reviewing a merge
+
+Use `--merge [REV]` for a two-parent commit with one best common
+ancestor. The default is HEAD. The view starts with the same message and
+first-parent changes as `--commit`. Press **a** or **A** to jump to the
+next or previous alternative comparison. The status bar counts files
+with alternatives. In plain output search for `AMBIGUOUS MERGE`.
+
+For example, this command reviews the repeated guard from the
+[historical study](../../experiments/sequence_diff/MERGE.md) in a local
+GNAT Studio checkout.
+
+```sh
+spark-review --repo "$repo" --merge b80bb32c2014 -- completion/core/src/engine_wrappers.adb
+```
+
+After the recorded changes, a second comparison shows the effect of
+choosing another shortest alignment. Here the extra green lines would
+introduce a second copy of the guard.
+
+```text
+AMBIGUOUS MERGE  completion/core/src/engine_wrappers.adb
+1 region  conflict also possible  recorded is clean
+--- recorded
++++ clean alternative
+@@ -342,6 +342,10 @@
+```
+
+The viewer uses [spark-merge](../../apps/spark_diff/README.md) in process.
+It varies the two shortest line alignments and holds the merge policy
+fixed. It picks two examples that differ in each independent ambiguous
+region, then compares the complete files with the selected `--diff`
+algorithm and context. A region can produce several display hunks.
+When the recorded bytes match either example, removals show the recorded
+version and additions show the alternative. Otherwise the comparison
+labels both clean examples and reports whether the recorded bytes are
+another possible result. A clean result can still contain a mistake.
+
+The extra analysis covers regular text files changed differently at the
+same path by both parents, with a regular text result. A result identical
+to the first parent can still be ambiguous. Such paths are listed after
+the ordinary changes. Additions, deletions, detected renames, binary
+files and submodules retain their ordinary review behavior. Use literal
+path filters after `--` to narrow a large review.
+
+A note flags a possible or inevitable conflict under this line policy.
+`--merge-limit N` changes the search budget per file (default 1,000,000
+per search, with the same independent ceilings as spark-merge). An
+exhausted budget produces an explicit unresolved note. If only the
+recorded-file check runs out of budget, the two examples remain available.
+`--exit-code` counts displayed file blocks, including alternatives and
+diagnostics. The command never writes a resolution to Git or to disk.
+
 ## Proof scope
 
 The following are functional SPARK contracts, proved without assumed lemmas or
@@ -91,12 +146,18 @@ Myers. Their anchor choices can differ from Git's. Width correctness is relative
 to the shipped tables. The remaining app-kit/pane APIs
 are outside this viewer's computational path and retain their documented scope.
 
-The row models include text, file and hunk markers, change polarity, metadata
+The row models include text, file, alternative and hunk markers, change polarity, metadata
 flags and the byte ranges used for highlighting. `Headers` also defines the
 complete rows for binary, metadata-only and diagnostic files. `Byte_Model`
 defines the serialized document. If a row would exceed 64 MiB, the core
 returns the number of complete rows that fit and the CLI rejects the view
 before printing anything.
+
+The assembly model also specifies the alternative header, navigation marker
+and the labels for recorded versus example comparisons. Selecting the
+parents and merge base, joining the file lists and choosing which examples
+to display are adapter operations. The [merge proof boundary](../../experiments/sequence_diff/MERGE.md#evidence-and-limitations)
+applies to the underlying search and witness replay.
 
 The Git adapter supplies the message, file order, names, mode summaries,
 diagnostics and contents. The proof starts from those inputs. Choosing the
@@ -121,6 +182,11 @@ make prove             # core and required dependency proof gates
 make flow
 make format-check
 ```
+
+The Git dependency gate can also schedule unrelated Ore bit routines.
+[Ore's proof notes](../../libs/ore/AGENTS.md#december-2026-replay) describe
+the outstanding checks on those routines. The focused viewer receipt
+covers the header model, including the clean comparison labels.
 
 Tests include independent patch application, read-only index/repository checks,
 all supported Git endpoint combinations, separate multiline lexer states,

@@ -11,12 +11,12 @@ package Review_Assembly
   with SPARK_Mode, Always_Terminates
 is
    type Row is record
-      Text                             : Unbounded_String;
-      Kind                             : Review_Style.Polarity :=
-        Review_Style.Context;
-      File_Start, Hunk_Start, Metadata : Boolean := False;
+      Text                                                : Unbounded_String;
+      Kind                                                :
+        Review_Style.Polarity := Review_Style.Context;
+      File_Start, Hunk_Start, Alternative_Start, Metadata : Boolean := False;
       --  Byte range for highlighting a source row (excluding its LF).
-      First, Last                      : Natural := 0;
+      First, Last                                         : Natural := 0;
    end record;
    type Rows is array (Positive range <>) of Row;
    --  GNATprove's built-in logical equality is substitutive even for
@@ -49,12 +49,14 @@ is
                 = Review_Text.Model (Normalize (Text), Text'Length);
 
    function Meta
-     (Text : String; File_Start, Hunk_Start : Boolean := False) return Row
-   is ((Text       => To_Unbounded_String (Text),
-        File_Start => File_Start,
-        Hunk_Start => Hunk_Start,
-        Metadata   => True,
-        others     => <>));
+     (Text                                      : String;
+      File_Start, Hunk_Start, Alternative_Start : Boolean := False) return Row
+   is ((Text              => To_Unbounded_String (Text),
+        File_Start        => File_Start,
+        Alternative_Start => Alternative_Start,
+        Hunk_Start        => Hunk_Start,
+        Metadata          => True,
+        others            => <>));
 
    type File_Kind is (Silent, Diagnostic, Binary, Mode_Only, Text_Change);
    function Classify
@@ -72,9 +74,11 @@ is
        then Mode_Only
        else Text_Change);
 
+   type Comparison_View is (Ordinary, Recorded_Alternative, Clean_Examples);
    type File_Info is record
       Kind                      : File_Kind;
       Old_Name, New_Name, Extra : Unbounded_String;
+      View                      : Comparison_View := Ordinary;
    end record;
 
    function Fits (Info : File_Info) return Boolean
@@ -99,6 +103,21 @@ is
        begin
          (if Info.Kind = Silent
           then []
+          elsif Info.View /= Ordinary and then Info.Kind = Text_Change
+          then
+            [Meta
+               ("AMBIGUOUS MERGE  " & Safe (New_Name),
+                File_Start        => True,
+                Alternative_Start => True),
+             Meta (Extra),
+             Meta
+               (if Info.View = Recorded_Alternative
+                then "--- recorded"
+                else "--- clean example 1"),
+             Meta
+               (if Info.View = Recorded_Alternative
+                then "+++ clean alternative"
+                else "+++ clean example 2")]
           elsif Info.Kind = Diagnostic
           then
             [Meta ("file: " & Safe (New_Name), File_Start => True),

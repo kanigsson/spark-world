@@ -68,6 +68,9 @@ is
    end Start;
 
    procedure Finish (Work : in out Builder; D : out Document) is
+      --  Start reserves an upper bound. Only some files have a second
+      --  comparison, so pass just the populated prefix to the assembler.
+      Files   : Changes renames Work.Files (1 .. Work.Used);
       Written : Natural;
       Ends    : Ends_Ref := new Text_Lines.Boundaries (0 .. Work.Lines);
       Prefix  : Rows_Ref :=
@@ -75,11 +78,10 @@ is
               (1 .. (if Work.Lines = 0 then 0 else Work.Lines + 1));
    begin
       D.Rows :=
-        new Review_Assembly.Rows
-              (1 .. Prefix'Length + Natural (Size (Work.Files.all)));
+        new Review_Assembly.Rows (1 .. Prefix'Length + Natural (Size (Files)));
       Assemble
         (To_String (Work.Message),
-         Work.Files.all,
+         Files,
          Ends.all,
          Prefix.all,
          D.Rows.all,
@@ -87,7 +89,7 @@ is
          Written);
       Free_Rows (Prefix);
       Free_Ends (Ends);
-      for F of Work.Files.all loop
+      for F of Files loop
          Free_Rows (F.Items);
       end loop;
       Free_Files (Work.Files);
@@ -106,14 +108,15 @@ is
 
    procedure Add_File
      (Work                              : in out Builder;
-      Number                            : Positive;
       Old, New_Text, Old_Name, New_Name : String;
       Context                           : Natural;
       Method                            : Text_Diffs.Algorithm;
       Force_Header                      : Boolean := False;
       Binary                            : Boolean := False;
       Diagnostic                        : Boolean := False;
-      Extra                             : String := "")
+      Extra                             : String := "";
+      View                              : Review_Assembly.Comparison_View :=
+        Review_Assembly.Ordinary)
    is
 
       type Sequence_Ref is access Sequence;
@@ -141,12 +144,13 @@ is
       Old_Buffer, New_Buffer  : Buffer_Ref;
       Last, H_Last            : Natural;
 
-      File : Block renames Work.Files (Number);
+      File : Block renames Work.Files (Work.Used + 1);
       Info : constant File_Info :=
         (Classify (Old, New_Text, Force_Header, Binary, Diagnostic),
          To_Unbounded_String (Old_Name),
          To_Unbounded_String (New_Name),
-         To_Unbounded_String (Extra));
+         To_Unbounded_String (Extra),
+         View);
 
       --  The proved rows select byte spans. Copy the lexer colours across
       --  the expanded escape sequences while both token buffers are alive.
@@ -164,6 +168,7 @@ is
          Account (Work, Item, Styles);
       end Colour;
    begin
+      Work.Used := Work.Used + 1;
       if not Fits (Info) then
          raise Constraint_Error with "display text exceeds input limit";
       end if;

@@ -259,6 +259,97 @@ def commit_tests(tmp):
               'empty message adds no blank rows')
 
 
+def merge_tests(tmp):
+    repo = tmp / 'merges'
+    git(tmp, 'init', '-qb', 'main', str(repo))
+    git(repo, 'config', 'user.email', 'test@example.invalid')
+    git(repo, 'config', 'user.name', 'Fixture')
+    # Two independent regions. The four possible clean byte strings
+    # are known without relying on the analyzer's enumeration order.
+    base, left, right = b'a\na\n#\nb\nb\n', b'a\n#\nb\n', b'a\nx\na\n#\nb\ny\nb\n'
+    choices = {a + b'#\n' + b for a in (b'a\nx\n', b'x\na\n')
+               for b in (b'b\ny\n', b'y\nb\n')}
+    files = {
+        'a.adb': (base, left, right, b'a\nx\n#\nb\ny\n'),
+        'b.adb': (base, left, right, b'x\na\n#\nb\ny\n'),
+        'kept.adb': (base, left, right, left),
+        'manual.txt': (base, left, right, b'hand edited\n'),
+        'conditional.txt': (b'a\n', b'a\na\n', b'a\nb\n', b'a\na\nb\n'),
+        'conflict.txt': (b'old\n', b'left\n', b'right\n', b'both\n'),
+        'simple.txt': (b'A\nB\n', b'L\nB\n', b'A\nR\n', b'L\nR\n'),
+        'binary': (b'\x00old', b'\x00left', b'\x00right', b'\x00both'),
+        'odd\x1b.py': (b'z\nz\n', b'z\n', b'z\n\x1b[31m\nz\n', b'z\n\x1b[31m\n'),
+    }
+
+    def commit(i, *parents):
+        for name, values in files.items():
+            (repo / name).write_bytes(values[i])
+        git(repo, 'add', '.')
+        tree = git(repo, 'write-tree').strip().decode()
+        return git(repo, 'commit-tree', tree, '-m', 'Merge fixture',
+                   *[arg for p in parents for arg in ('-p', p)]).strip().decode()
+
+    root = commit(0)
+    l, r = commit(1, root), commit(2, root)
+    merged = commit(3, l, r)
+    octopus = commit(3, l, r, root)
+    unrelated = commit(1)
+    disjoint = commit(3, l, unrelated)
+    git(repo, 'update-ref', 'refs/heads/main', merged)
+    git(repo, 'tag', '-a', 'selected', '-m', 'annotated')
+    (repo / 'a.adb').write_bytes(b'staged\n')
+    git(repo, 'add', 'a.adb')
+    (repo / 'a.adb').write_bytes(b'unstaged\n')
+    before = (repo / '.git/index').read_bytes()
+    ordinary = run(['--commit'], repo)
+    checks.ok(b'AMBIGUOUS MERGE' not in ordinary and b'kept.adb' not in ordinary)
+    out = run(['--merge', '--exit-code'], repo, code=1)
+    checks.ok(out.startswith(b'Merge fixture\n\n') and out.count(b'AMBIGUOUS MERGE') == 5, out)
+    checks.ok(b'one clean result, conflict also possible  recorded is clean' in out)
+    checks.ok(b'inevitable conflict' in out and b'Binary file change' in out)
+    checks.ok(b'\x1b' not in out and b'odd\\x1b.py' in out and b'\\x1b[31m' in out)
+    checks.ok(SGR.sub(b'', run(['--merge', 'selected', '--color=always'], repo)) == out)
+    checks.ok(run(['--merge', '--', 'simple.txt'], repo) ==
+              run(['--commit', '--', 'simple.txt'], repo))
+    checks.ok(run(['--merge', '--', 'missing'], repo) == b'')
+    checks.ok(run(['--merge', '--', 'binary'], repo) == run(['--commit', '--', 'binary'], repo))
+    checks.ok(b'unchanged from first parent' in run(['--merge', '--', 'kept.adb'], repo))
+    checks.ok(b'recorded outside line policy' in run(['--merge', '--', 'manual.txt'], repo))
+    for name in ('a.adb', 'b.adb'):
+        view = run(['--merge', 'selected', '-U10', '--', name], repo)
+        header, block = view.split(b'AMBIGUOUS MERGE  ' + name.encode() + b'\n')
+        checks.ok(b'diff --git' in header and b'2 regions' in block)
+        # Recover the two full alternatives from the context-rich hunk.
+        rows = block.split(b'@@\n', 1)[1].splitlines(keepends=True)
+        old, new = [b''.join(line[1:] for line in rows if line[:1] in kinds)
+                    for kinds in (b' -', b' +')]
+        checks.ok({old, new} <= choices and all(x != y for x, y in
+                  zip(old.split(b'#\n'), new.split(b'#\n'))), (old, new))
+        if name == 'a.adb':
+            checks.ok(old == files[name][3] and b'--- recorded\n+++ clean alternative' in block)
+        else:
+            checks.ok(files[name][3] not in (old, new) and b'recorded is another clean result' in block
+                      and b'--- clean example 1\n+++ clean example 2' in block)
+    limited = run(['--merge', '--merge-limit', '1', '--', 'a.adb'], repo)
+    checks.ok(b'unresolved' in limited and b'AMBIGUOUS' not in limited and b'@@' in limited)
+    for args in (['--merge', root], ['--merge', l], ['--merge', octopus], ['--merge', disjoint],
+                 ['--merge', '--commit'], ['--merge', '--staged'], ['--merge', l, r],
+                 ['--merge-limit', '1'], ['--merge', '--merge-limit', '0'],
+                 ['--merge', '--merge-limit', '1_000']):
+        checks.ok(not run(args, repo, code=2))
+    checks.ok((repo / '.git/index').read_bytes() == before
+              and (repo / 'a.adb').read_bytes() == b'unstaged\n')
+    s = Session(repo, '--merge', '--', 'a.adb', 'b.adb')
+    try:
+        s.wait(b'a/A alternatives 2')
+        s.key(b'a', b'AMBIGUOUS MERGE  a.adb')
+        s.key(b'a', b'AMBIGUOUS MERGE  b.adb')
+        s.key(b'A', b'AMBIGUOUS MERGE  a.adb')
+        s.close()
+    finally:
+        if s.p.poll() is None: s.p.kill(); s.p.wait()
+
+
 def assembly_tests(tmp):
     repo = tmp / 'assembly'
     git(tmp, 'init', '-qb', 'main', str(repo))
@@ -408,6 +499,7 @@ with tempfile.TemporaryDirectory(prefix='spark-review-test-') as directory:
     file_tests(tmp)
     repo = repository_tests(tmp)
     commit_tests(tmp)
+    merge_tests(tmp)
     assembly_tests(tmp)
     pager_tests(repo)
     large_inputs(tmp)

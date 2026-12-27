@@ -16,5 +16,6 @@ is
       Context      : Natural;
       Method       : Text_Diffs.Algorithm;
       D            : in out Review_Documents.Document;
-      Show_Message : Boolean);
+      Show_Message : Boolean;
+      Merge_Limit  : Natural);
 end Review_Repository;

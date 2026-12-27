@@ -9,6 +9,7 @@ with Interfaces.C;
 with Git_Changes;
 with Git_Changes.Repositories;
 with Git_Changes.Revisions;
+with Merge_Analysis;
 with Review_Documents;
 with Review_Repository;
 with Review_Display;
@@ -26,8 +27,9 @@ procedure Spark_Review_Main with SPARK_Mode => Off is
    Scheme                   : Review_Style.Theme := Review_Style.Light;
    Context                  : Natural := 3;
    Method                   : Text_Diffs.Algorithm := Text_Diffs.Histogram;
-   type Comparison_Mode is (Default, Staged, Commit, No_Index);
+   type Comparison_Mode is (Default, Staged, Commit, Merge, No_Index);
    Mode                     : Comparison_Mode := Default;
+   Merge_Limit              : Natural := 0;
    After_Options, Exit_Code : Boolean := False;
    I                        : Positive := 1;
    D                        : Review_Documents.Document;
@@ -70,7 +72,8 @@ procedure Spark_Review_Main with SPARK_Mode => Off is
    begin
       if Mode /= Default and then Mode /= Selected then
          raise Constraint_Error
-           with "choose only one of --staged, --commit and --no-index";
+           with
+             "choose only one of --staged, --commit, --merge and --no-index";
       end if;
       Mode := Selected;
    end Select_Mode;
@@ -79,6 +82,7 @@ procedure Spark_Review_Main with SPARK_Mode => Off is
    begin
       Put_Line ("Usage: spark-review [OPTIONS] [OLD [NEW]] [-- PATH...]");
       Put_Line ("       spark-review [OPTIONS] --commit [REV] [-- PATH...]");
+      Put_Line ("       spark-review [OPTIONS] --merge [REV] [-- PATH...]");
       Put_Line ("       spark-review [OPTIONS] --no-index OLD_FILE NEW_FILE");
       Put_Line ("Read Git changes with syntax colours.");
       Put_Line
@@ -89,6 +93,12 @@ procedure Spark_Review_Main with SPARK_Mode => Off is
         ("  --commit [REV]         show message and changes for REV (default HEAD)");
       Put_Line
         ("                         against its first parent or the empty tree");
+      Put_Line
+        ("  --merge [REV]          review a two-parent commit and clean alternatives");
+      Put_Line
+        ("  --merge-limit N        search budget per file (default"
+         & Merge_Analysis.Default_Limit'Image
+         & ")");
       Put_Line
         ("  --repo DIR             repository (default current directory)");
       Put_Line
@@ -107,6 +117,7 @@ procedure Spark_Review_Main with SPARK_Mode => Off is
         ("Pager: q quit; arrows or hjkl; space/b page; d/u half page; g/G ends;");
       Put_Line
         ("       / literal search, n/N repeat; [/] previous/next hunk, {/} file.");
+      Put_Line ("       a/A next/previous clean alternative comparison.");
       Put_Line
         ("Ada/SPARK, Python and OCaml use independent full-file lexer state.");
       Put_Line
@@ -136,6 +147,23 @@ begin
             Select_Mode (Staged);
          elsif Arg = "--commit" then
             Select_Mode (Commit);
+         elsif Arg = "--merge" then
+            Select_Mode (Merge);
+         elsif Arg = "--merge-limit" then
+            declare
+               Value : constant String := Next;
+            begin
+               if Value'Length = 0
+                 or else (for some C of Value => C not in '0' .. '9')
+               then
+                  raise Constraint_Error;
+               end if;
+               Merge_Limit := Positive (Integer'Value (Value));
+            exception
+               when Constraint_Error =>
+                  raise Constraint_Error
+                    with "--merge-limit requires a positive integer";
+            end;
          elsif Arg = "--no-index" then
             Select_Mode (No_Index);
          elsif Arg = "--no-pager" then
@@ -173,6 +201,9 @@ begin
       end;
       I := I + 1;
    end loop;
+   if Merge_Limit /= 0 and then Mode /= Merge then
+      raise Constraint_Error with "--merge-limit requires --merge";
+   end if;
    if Pager_Mode = Always and then not TTY then
       raise Constraint_Error with "the pager requires a terminal";
    end if;
@@ -192,23 +223,16 @@ begin
       begin
          Review_Documents.Start (Work, 1);
          Review_Documents.Add_File
-           (Work,
-            1,
-            Old,
-            New_Text,
-            Operands (1),
-            Operands (2),
-            Context,
-            Method);
+           (Work, Old, New_Text, Operands (1), Operands (2), Context, Method);
          Review_Documents.Finish (Work, D);
       end;
    else
       if Operands.Length > 2
-        or else (Mode in Staged | Commit and then Operands.Length > 1)
+        or else (Mode in Staged | Commit | Merge and then Operands.Length > 1)
       then
          raise Constraint_Error
            with
-             "expected at most two revisions (one with --staged or --commit)";
+             "expected at most two revisions (one with --staged, --commit or --merge)";
       end if;
       declare
          use Git_Changes;
@@ -225,7 +249,7 @@ begin
             raise Constraint_Error
               with Operation (Error) & ": " & Detail (Error);
          end if;
-         if Mode = Commit then
+         if Mode in Commit | Merge then
             Comparison :=
               Review_Repository.Commit_Change
                 (Repo, (if Operands.Is_Empty then "HEAD" else Operands (1)));
@@ -261,7 +285,13 @@ begin
             Context,
             Method,
             D,
-            Show_Message => Mode = Commit);
+            Show_Message => Mode in Commit | Merge,
+            Merge_Limit  =>
+              (if Mode /= Merge
+               then 0
+               elsif Merge_Limit = 0
+               then Merge_Analysis.Default_Limit
+               else Merge_Limit));
       end;
    end if;
    Review_Display.Show

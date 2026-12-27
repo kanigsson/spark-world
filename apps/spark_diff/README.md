@@ -424,6 +424,10 @@ It can therefore find a result beyond the two clean examples reported by
 explanation establishes compatibility with this policy. It cannot
 recover the actual choices or manual edits that produced a file.
 
+To inspect a recorded two-parent Git merge with alternatives inline, use
+[`spark-review --merge REV`](../../apps/spark_review/README.md#reviewing-a-merge).
+It shares this analyzer and performs the recorded-file check in memory.
+
 ### Where are the independent choices?
 
 ```sh

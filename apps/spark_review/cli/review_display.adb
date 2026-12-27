@@ -55,7 +55,8 @@ is
       type Markers_Ref is access Review_Navigation.Markers;
       procedure Free_Markers is new
         Ada.Unchecked_Deallocation (Review_Navigation.Markers, Markers_Ref);
-      Files, Hunks                    : Markers_Ref;
+      Files, Hunks, Alternatives      : Markers_Ref;
+      Alternative_Count               : Natural := 0;
       Total                           : constant Tui.Text.Line_Total :=
         D.Rows'Length;
 
@@ -81,21 +82,19 @@ is
          end if;
       end Search;
 
-      procedure Jump (File : Boolean; Forward : Boolean) is
+      procedure Jump (Marks : Markers_Ref; Label : String; Forward : Boolean)
+      is
          From   : constant Tui.Text.Line_Number :=
            (if Last_Jump > 0 then Last_Jump else V.Top);
          Target : constant Natural :=
-           Review_Navigation.Jump
-             ((if File then Files.all else Hunks.all), From, Forward);
+           Review_Navigation.Jump (Marks.all, From, Forward);
       begin
          if Target > 0 then
             Last_Jump := Target;
             Last_Hit := 0;
             Review_Navigation.Go_To (V, Total, Target);
          else
-            Message :=
-              To_Unbounded_String
-                ("no further " & (if File then "file" else "hunk"));
+            Message := To_Unbounded_String ("no further " & Label);
          end if;
       end Jump;
 
@@ -174,6 +173,9 @@ is
                  & Number (V.Top)
                  & "/"
                  & Number (Total)
+                 & (if Alternative_Count > 0
+                    then "  a/A alternatives " & Number (Alternative_Count)
+                    else "")
                  & "  q quit  / search  n/N  [/] hunk  {/} file");
             Bytes    : constant Tui.Text.Buffer := Tui.Text.To_Buffer (Status);
             Index    : Tui.Text.Index (1);
@@ -265,13 +267,15 @@ is
             elsif C = Character'Pos ('N') then
                Search (False, True);
             elsif C = Character'Pos (']') then
-               Jump (False, True);
+               Jump (Hunks, "hunk", True);
             elsif C = Character'Pos ('[') then
-               Jump (False, False);
+               Jump (Hunks, "hunk", False);
             elsif C = Character'Pos ('}') then
-               Jump (True, True);
+               Jump (Files, "file", True);
             elsif C = Character'Pos ('{') then
-               Jump (True, False);
+               Jump (Files, "file", False);
+            elsif C = Character'Pos ('a') or else C = Character'Pos ('A') then
+               Jump (Alternatives, "alternative", C = Character'Pos ('a'));
             elsif C = Character'Pos ('j') then
                Move (Review_Navigation.Line_Down);
             elsif C = Character'Pos ('k') then
@@ -389,14 +393,20 @@ is
       end if;
       Files := new Review_Navigation.Markers (1 .. Total);
       Hunks := new Review_Navigation.Markers (1 .. Total);
+      Alternatives := new Review_Navigation.Markers (1 .. Total);
       for I in 1 .. Total loop
          Files (I) := D.Rows (I).File_Start;
          Hunks (I) := D.Rows (I).Hunk_Start;
+         Alternatives (I) := D.Rows (I).Alternative_Start;
+         if Alternatives (I) then
+            Alternative_Count := Alternative_Count + 1;
+         end if;
       end loop;
       Tui.Term.Event_Loop.Run
         (Paint'Unrestricted_Access, On_Key'Unrestricted_Access);
       Tui.Text.Free (Doc);
       Free_Markers (Files);
       Free_Markers (Hunks);
+      Free_Markers (Alternatives);
    end Show;
 end Review_Display;
