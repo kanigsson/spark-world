@@ -1,7 +1,7 @@
 with Ada.Command_Line;
 with Interfaces; use Interfaces;
 with Native;     use Native;
-
+with Encode_Windows_Command;
 with Policy;
 
 procedure Slotrun
@@ -165,119 +165,6 @@ is
       end loop;
    end Parse_Options;
 
-   --  Copy UTF-16 units verbatim, doubling backslashes before a quote
-   --  or the closing delimiter. Reserve the last unit for the NUL.
-   procedure Encode (Valid : out Boolean)
-   with
-     Pre  => Count = Arg_Count and Files.Command in 1 .. Count,
-     Post => Command (Command'Last) = 0
-   is
-      Quoted  : Boolean;
-      Quote   : constant := 34;
-      Slash   : constant := 92;
-      Last    : Natural := 0;
-      Slashes : Natural;
-      C       : Unsigned_16;
-
-      --  Emit a run of backslashes and the following code unit. Before
-      --  a quote, the low bit distinguishes a literal from a delimiter.
-      procedure Append
-        (Ch : Unsigned_16; Run : Natural := 0; Delimiter : Boolean := False)
-      with
-        Pre  =>
-          Last < Command'Last
-          and Run < Command'Last
-          and Ch /= Slash
-          and (if Delimiter then Ch = Quote)
-          and Command (Command'Last) = 0,
-        Post =>
-          Last < Command'Last
-          and then Command (Command'Last) = 0
-          and then (if Valid
-                    then
-                      Last > Last'Old
-                      and then Command (Last) = Ch
-                      and then Command (1 .. Last'Old)
-                               = Command'Old (1 .. Last'Old)
-                      and then (for all I in Last'Old + 1 .. Last - 1 =>
-                                  Command (I) = Slash)
-                      and then (if Ch /= Quote
-                                then Last - Last'Old - 1 = Run
-                                else
-                                  (Last - Last'Old - 1) / 2 = Run
-                                  and ((Last - Last'Old - 1) mod 2 = 0)
-                                      = Delimiter))
-      is
-         Copies : constant Natural :=
-           (if Ch /= Quote
-            then Run
-            elsif Delimiter
-            then 2 * Run
-            else 2 * Run + 1);
-      begin
-         Valid := Last + Copies + 1 < Command'Last;
-         if Valid then
-            Command (Last + 1 .. Last + Copies) := (others => Slash);
-            Last := Last + Copies + 1;
-            Command (Last) := Ch;
-         end if;
-      end Append;
-   begin
-      Command (Command'Last) := 0;
-      for Arg in Files.Command .. Count loop
-         pragma
-           Loop_Invariant (Last < Command'Last and Command (Command'Last) = 0);
-         if Arg > Files.Command then
-            Append (32);
-            if not Valid then
-               return;
-            end if;
-         end if;
-         --  Some programs (including cmd.exe) handle quotes around
-         --  ordinary words literally. Leave simple arguments untouched.
-         Quoted :=
-           Length (Arg) = 0
-           or else (for some I in 1 .. Length (Arg) =>
-                      Element (Arg, I) in 0 .. 32 | Quote | Slash);
-         if Quoted then
-            Append (Quote, Delimiter => True);
-            if not Valid then
-               return;
-            end if;
-         end if;
-         Slashes := 0;
-         for Pos in 1 .. Length (Arg) loop
-            pragma
-              Loop_Invariant
-                (Slashes < Command'Last
-                   and Last < Command'Last
-                   and Command (Command'Last) = 0);
-            C := Element (Arg, Pos);
-            if C = Slash then
-               if Slashes = Command'Last - 1 then
-                  Valid := False;
-                  return;
-               end if;
-               Slashes := Slashes + 1;
-            else
-               Append (C, Slashes);
-               if not Valid then
-                  return;
-               end if;
-               Slashes := 0;
-            end if;
-         end loop;
-         if Quoted then
-            Append (Quote, Slashes, Delimiter => True);
-            if not Valid then
-               return;
-            end if;
-         end if;
-      end loop;
-      Command (Last + 1) := 0;
-      Valid := True;
-   end Encode;
-
    --  Local requests need no pool. Otherwise leave the file open for
    --  Release_Pool on every path, including cancellation while waiting.
    procedure Acquire (Admitted : out Boolean)
@@ -416,7 +303,7 @@ begin
    end if;
    Parse_Options (Valid);
    if Valid and Wide /= 0 then
-      Encode (Valid);
+      Encode_Windows_Command (Files.Command, Command, Valid);
    end if;
    if not Valid then
       Help (1);

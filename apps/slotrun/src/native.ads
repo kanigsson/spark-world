@@ -186,8 +186,9 @@ is
      Pre               => not Writing,
      Post              => Writing = (OK /= 0);
 
-   type Command_Line is array (1 .. 32_767) of Unsigned_16
+   type Code_Units is array (Positive range <>) of Unsigned_16
    with Convention => C;
+   subtype Command_Line is Code_Units (1 .. 32_767);
 
    procedure Launch
      (Command : Command_Line;

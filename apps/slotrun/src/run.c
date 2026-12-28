@@ -50,11 +50,18 @@ int runner_arg_count(void)
 
 int runner_length(int arg)
 {
+    /* Element's checked precondition asks for the length at every
+       position. argv is immutable and only the main thread reads it. */
+    static int previous, length;
+    if (arg != previous) {
 #ifdef _WIN32
-    return (int)wcslen(args[arg]);
+        length = (int)wcslen(args[arg]);
 #else
-    return (int)strlen(args[arg]);
+        length = (int)strlen(args[arg]);
 #endif
+        previous = arg;
+    }
+    return length;
 }
 
 uint16_t runner_element(int arg, int pos)
