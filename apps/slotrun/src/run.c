@@ -19,26 +19,25 @@ static int argc;
 paths files;
 static bool reporting;
 
-void runner_init(int *count, int *wide)
+void runner_init(int *count, enum platform *host)
 {
     files = (paths){0};
 #ifdef _WIN32
     /* Do not round-trip paths through the active ANSI code page. */
     args = CommandLineToArgvW(GetCommandLineW(), &argc);
-    *wide = 1;
+    *host = WINDOWS_HOST;
 #else
+    *host = UNIX_HOST;
     /* Reserve the standard descriptors before opening a status file,
        pool or pipe. Never give a child a control descriptor as stdio. */
     for (int fd = 0; fd <= STDERR_FILENO; ++fd) {
         if (fcntl(fd, F_GETFD) < 0 && open("/dev/null", O_RDWR) != fd) {
             *count = -1;
-            *wide = 0;
             return;
         }
     }
     args = gnat_argv;
     argc = gnat_argc;
-    *wide = 0;
 #endif
     *count = args ? argc - 1 : -1;
 }

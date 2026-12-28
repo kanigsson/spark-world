@@ -4,10 +4,12 @@
 #include <ntstatus.h>
 #include <stdlib.h>
 #include "run.h"
+#include <assert.h>
 
 static HANDLE owner, permit = INVALID_HANDLE_VALUE;
 static OVERLAPPED slot;
-static bool locked, stopped;
+static bool locked;
+static enum process_state phase;
 static HANDLE interrupt;
 static ULONGLONG start;
 
@@ -156,7 +158,8 @@ static HANDLE stream(DWORD channel, DWORD access)
                        &inherit, OPEN_EXISTING, 0, NULL);
 }
 
-void runner_launch(const uint16_t *command, uint32_t cpu, uint64_t memory, int *ok)
+void runner_launch(const uint16_t *command, uint32_t cpu, uint64_t memory,
+                   enum launch_result *result)
 {
     /* CreateProcessW requires a writable copy. */
     wchar_t line[32767];
@@ -166,7 +169,7 @@ void runner_launch(const uint16_t *command, uint32_t cpu, uint64_t memory, int *
     PROCESS_INFORMATION proc = { 0 };
     STARTUPINFOEXW startup = { .StartupInfo.cb = sizeof(startup) };
     bool attributes_ready = false;
-    *ok = 0;
+    *result = NO_CHILD;
     sample_cpu = cpu != 0;
     if ((SIZE_T)memory != memory) {
         fputs("command memory limit out of range\n", stderr);
@@ -242,14 +245,15 @@ void runner_launch(const uint16_t *command, uint32_t cpu, uint64_t memory, int *
         goto cleanup;
     }
     CloseHandle(proc.hThread);
+    phase = ACTIVE;
     process = proc.hProcess;
-    *ok = 1;
+    *result = LAUNCHED;
 
 cleanup:
     if (attributes_ready)
         DeleteProcThreadAttributeList(startup.lpAttributeList);
     free(startup.lpAttributeList);
-    if (!*ok && job)
+    if (*result == NO_CHILD && job)
         CloseHandle(job);
     if (input != INVALID_HANDLE_VALUE)
         CloseHandle(input);
@@ -291,45 +295,62 @@ void runner_poll(int ms, observation *seen)
     }
 }
 
-void runner_stop(void)
+void runner_stop(enum stop_target target, enum termination *result)
 {
-    stopped = true;
-    if (!TerminateJobObject(job, ERROR_REQUEST_ABORTED)) {
+    assert(target == WINDOWS_JOB);
+    phase = STOP_REQUESTED;
+    if (TerminateJobObject(job, ERROR_REQUEST_ABORTED))
+        *result = STOP_SENT;
+    else {
         diagnose("terminating command job");
         /* Trigger KILL_ON_JOB_CLOSE before waiting for the process. */
-        CloseHandle(job);
+        if (!CloseHandle(job))
+            diagnose("closing command job");
         job = NULL;
+        *result = STOP_FAILED;
     }
 }
 
-void runner_reap(cleanup *final)
+void runner_drain_step(enum drain_result *result)
 {
-    /* Stop closed the job on termination failure. We can still collect
-       the leader, but cannot verify that the job drained. */
-    *final = (cleanup){ .state = job ? COLLECTED : REAP_FAILED };
-    if (job) {
-        JOBOBJECT_BASIC_ACCOUNTING_INFORMATION accounting;
-        for (;;) {
-            if (!QueryInformationJobObject(job, JobObjectBasicAccountingInformation,
-                                           &accounting, sizeof(accounting), NULL)) {
-                diagnose("checking command job cleanup");
-                final->state = REAP_FAILED;
-                break;
-            }
-            if (!accounting.ActiveProcesses)
-                break;
-            Sleep(1);
-        }
-        CloseHandle(job);
-    }
-    if (WaitForSingleObject(process, INFINITE) != WAIT_OBJECT_0) {
+    JOBOBJECT_BASIC_ACCOUNTING_INFORMATION accounting;
+    if (!QueryInformationJobObject(job, JobObjectBasicAccountingInformation,
+                                   &accounting, sizeof(accounting), NULL)) {
+        diagnose("checking command job cleanup");
+        *result = DRAIN_FAILED;
+    } else if (accounting.ActiveProcesses) {
+        Sleep(1);
+        *result = MORE;
+    } else
+        *result = DRAINED;
+}
+
+void runner_wait_leader(enum leader_result *result, double *cpu)
+{
+    /* Closing the job also triggers kill-on-close if the query failed. */
+    bool closed = !job || CloseHandle(job);
+    if (!closed)
+        diagnose("closing command job");
+    job = NULL;
+    phase = WAITED;
+    *result = LEADER_FAILED;
+    *cpu = 0;
+    if (WaitForSingleObject(process, INFINITE) != WAIT_OBJECT_0)
         diagnose("waiting for command cleanup");
-        final->state = REAP_FAILED;
-    } else if (!process_cpu_time(process, &final->cpu))
-        final->state = REAP_FAILED;
-    CloseHandle(process);
+    else if (process_cpu_time(process, cpu) && closed)
+        *result = LEADER_REAPED;
+}
+
+void runner_release_child(enum leader_result leader, enum release_result *result)
+{
+    (void)leader;
+    if (CloseHandle(process))
+        *result = RELEASED;
+    else {
+        diagnose("closing command process");
+        *result = RELEASE_FAILED;
+    }
     process = NULL;
-    stopped = false;
 }
 
 /* Observations for assertion-enabled builds. */
@@ -340,6 +361,6 @@ enum pool_state runner_permit(void)
 
 enum process_state runner_life(void)
 {
-    return !process ? IDLE : stopped ? STOP_REQUESTED : ACTIVE;
+    return !process ? IDLE : phase;
 }
 #endif

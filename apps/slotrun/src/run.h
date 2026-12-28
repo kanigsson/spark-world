@@ -20,11 +20,13 @@ typedef struct {
     double sample;
 } observation;
 
-enum reap_state { COLLECTED, LAUNCH_FAILED, REAP_FAILED };
-typedef struct {
-    enum reap_state state;
-    double cpu;
-} cleanup;
+enum platform { UNIX_HOST, WINDOWS_HOST };
+enum launch_result { NO_CHILD, LAUNCHED, ABORT_LAUNCH };
+enum stop_target { UNIX_GROUP, UNIX_LEADER, WINDOWS_JOB };
+enum termination { STOP_SENT, TARGET_ABSENT, STOP_FAILED };
+enum leader_result { LEADER_REAPED, LEADER_FAILED };
+enum drain_result { DRAINED, MORE, INTERRUPTED, DRAIN_FAILED };
+enum release_result { RELEASED, LAUNCH_MARKER, RELEASE_FAILED };
 
 enum reason { ERROR_RUNNER, EXITED, SIGNALED, CPU_LIMIT, WALL_LIMIT, CANCEL, PARENT_LOST };
 typedef struct {
@@ -38,7 +40,7 @@ typedef struct {
 } paths;
 
 enum pool_state { CLOSED, SEARCHING, LOCKED };
-enum process_state { IDLE, ACTIVE, STOP_REQUESTED };
+enum process_state { IDLE, ACTIVE, GROUP_ATTEMPTED, STOP_REQUESTED, WAITED };
 enum pool_state runner_permit(void);
 enum process_state runner_life(void);
 int runner_writing(void);
@@ -50,7 +52,7 @@ extern path_char **args;
 extern paths files;
 extern FILE *status;
 
-void runner_init(int *count, int *wide);
+void runner_init(int *count, enum platform *host);
 int runner_arg_count(void);
 int runner_length(int arg);
 uint16_t runner_element(int arg, int pos);
@@ -65,10 +67,13 @@ void runner_pause(int ms);
 void runner_release(void);
 void runner_open_status(int *ok);
 void runner_started(void);
-void runner_launch(const uint16_t *command, uint32_t cpu, uint64_t bytes, int *ok);
+void runner_launch(const uint16_t *command, uint32_t cpu, uint64_t bytes,
+                   enum launch_result *result);
 uint64_t runner_elapsed(void);
 void runner_poll(int ms, observation *seen);
-void runner_stop(void);
-void runner_reap(cleanup *final);
+void runner_stop(enum stop_target target, enum termination *result);
+void runner_wait_leader(enum leader_result *result, double *cpu);
+void runner_drain_step(enum drain_result *result);
+void runner_release_child(enum leader_result leader, enum release_result *result);
 void runner_finish(const answer *result, int *ok);
 #endif

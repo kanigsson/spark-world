@@ -1,6 +1,7 @@
 #ifndef _WIN32
 #define _GNU_SOURCE
 #include "run.h"
+#include <assert.h>
 #include <errno.h>
 #include <fcntl.h>
 #include <signal.h>
@@ -16,7 +17,8 @@
 #endif
 
 static pid_t owner, child;
-static bool locked, stopped;
+static bool locked;
+static enum process_state phase;
 static int permit = -1, failure;
 static struct timespec start;
 static sigset_t original, waiting;
@@ -185,10 +187,11 @@ static void execute(pid_t runner, uint32_t cpu, uint64_t bytes, int fd)
     fail(fd, "executing command");
 }
 
-void runner_launch(const uint16_t *command, uint32_t cpu, uint64_t bytes, int *ok)
+void runner_launch(const uint16_t *command, uint32_t cpu, uint64_t bytes,
+                   enum launch_result *result)
 {
     (void)command;
-    *ok = 0;
+    *result = NO_CHILD;
     if ((rlim_t)bytes != bytes) {
         fputs("memory limit out of range\n", stderr);
         return;
@@ -222,10 +225,15 @@ void runner_launch(const uint16_t *command, uint32_t cpu, uint64_t bytes, int *o
         execute(runner, cpu, bytes, pipefd[1]);
     }
     close(pipefd[1]);
+    phase = ACTIVE;
     failure = pipefd[0];
-    if (setpgid(child, child) < 0 && errno != EACCES && errno != ESRCH)
-        kill(child, SIGKILL);
-    *ok = 1;
+    if (setpgid(child, child) < 0 && errno != EACCES && errno != ESRCH) {
+        /* The fork succeeded. The driver must still stop and reap the child. */
+        perror("setting command group");
+        *result = ABORT_LAUNCH;
+        return;
+    }
+    *result = LAUNCHED;
     return;
 
 close_pipe:
@@ -272,41 +280,77 @@ void runner_poll(int ms, observation *seen)
         seen->kind = info.si_status == SIGXCPU ? XCPU_STATUS : SIGNAL_STATUS;
 }
 
-void runner_stop(void)
+void runner_stop(enum stop_target target, enum termination *result)
 {
-    /* WNOWAIT reserves the child's PID until reap. Target the original
-       group and the child itself. It may have joined another group,
-       including our own, which we must never signal as a whole. */
-    kill(-child, SIGKILL);
-    kill(child, SIGKILL);
-    stopped = true;
+    assert(target == UNIX_GROUP || target == UNIX_LEADER);
+    bool group = target == UNIX_GROUP;
+    phase = group ? GROUP_ATTEMPTED : STOP_REQUESTED;
+    if (kill(group ? -child : child, SIGKILL) == 0)
+        *result = STOP_SENT;
+    else if (errno == ESRCH)
+        *result = TARGET_ABSENT;
+    else {
+        perror(group ? "stopping command group" : "stopping command");
+        *result = STOP_FAILED;
+    }
 }
 
-void runner_reap(cleanup *final)
+void runner_wait_leader(enum leader_result *result, double *cpu)
 {
-    *final = (cleanup){ .state = REAP_FAILED };
     struct rusage usage;
+    phase = WAITED;
     while (wait4(child, NULL, 0, &usage) < 0) {
         if (errno != EINTR) {
             perror("reaping command");
-            goto cleanup;
+            *result = LEADER_FAILED;
+            *cpu = 0;
+            return;
         }
     }
-#ifdef __linux__
-    while (waitpid(-child, NULL, 0) >= 0 || errno == EINTR)
-        ;
-#endif
-    char marker;
-    ssize_t count = read(failure, &marker, 1);
-    if (count >= 0)
-        final->state = count ? LAUNCH_FAILED : COLLECTED;
-    final->cpu = usage.ru_utime.tv_sec + usage.ru_utime.tv_usec / 1e6
-               + usage.ru_stime.tv_sec + usage.ru_stime.tv_usec / 1e6;
+    *cpu = usage.ru_utime.tv_sec + usage.ru_utime.tv_usec / 1e6
+         + usage.ru_stime.tv_sec + usage.ru_stime.tv_usec / 1e6;
+    *result = LEADER_REAPED;
+}
 
-cleanup:
-    close(failure);
+void runner_drain_step(enum drain_result *result)
+{
+#ifdef __linux__
+    /* Only Linux makes this runner a subreaper. */
+    if (waitpid(-child, NULL, 0) >= 0)
+        *result = MORE;
+    else if (errno == EINTR)
+        *result = INTERRUPTED;
+    else if (errno == ECHILD)
+        *result = DRAINED;
+    else {
+        perror("waiting for command group");
+        *result = DRAIN_FAILED;
+    }
+#else
+    *result = DRAINED;
+#endif
+}
+
+void runner_release_child(enum leader_result leader, enum release_result *result)
+{
+    /* Do not block on a pipe whose writer may still be running. */
+    *result = RELEASE_FAILED;
+    if (leader == LEADER_REAPED) {
+        char marker;
+        ssize_t count;
+        do {
+            count = read(failure, &marker, 1);
+        } while (count < 0 && errno == EINTR);
+        if (count < 0)
+            perror("reading launch status");
+        else
+            *result = count ? LAUNCH_MARKER : RELEASED;
+    }
+    if (close(failure) < 0) {
+        perror("closing launch pipe");
+        *result = RELEASE_FAILED;
+    }
     child = 0;
-    stopped = false;
 }
 
 /* Observations for assertion-enabled builds. */
@@ -317,6 +361,6 @@ enum pool_state runner_permit(void)
 
 enum process_state runner_life(void)
 {
-    return child <= 0 ? IDLE : stopped ? STOP_REQUESTED : ACTIVE;
+    return child <= 0 ? IDLE : phase;
 }
 #endif

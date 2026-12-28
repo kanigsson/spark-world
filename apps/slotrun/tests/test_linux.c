@@ -56,7 +56,11 @@ static void cycle(enum fault inject)
     int before = descriptor_count();
     int ok;
     observation seen;
-    cleanup final;
+    enum termination stop;
+    enum leader_result leader;
+    enum drain_result group;
+    enum release_result release;
+    double cpu;
     uint32_t first, slots;
     enum attempt lock;
     answer result = { ERROR_RUNNER, 0, 0 };
@@ -69,17 +73,27 @@ static void cycle(enum fault inject)
     assert(lock == ACQUIRED && runner_permit() == LOCKED);
 
     static const uint16_t unused_windows_command[32767];
-    runner_launch(unused_windows_command, 0, 0, &ok);
-    assert(ok == (fault != SETUP));
-    if (ok) {
+    enum launch_result spawn;
+    runner_launch(unused_windows_command, 0, 0, &spawn);
+    assert(spawn == (fault == SETUP ? NO_CHILD : LAUNCHED));
+    if (spawn == LAUNCHED) {
         assert(runner_life() == ACTIVE);
         runner_started();
         runner_poll(3000, &seen);
         assert(seen.kind == EXIT_STATUS && seen.code == 0);
-        runner_stop();
-        assert(runner_life() == STOP_REQUESTED);
-        runner_reap(&final);
-        assert(final.state == (fault == REAP ? REAP_FAILED : COLLECTED));
+        runner_stop(UNIX_GROUP, &stop);
+        assert(stop != STOP_FAILED && runner_life() == GROUP_ATTEMPTED);
+        runner_stop(UNIX_LEADER, &stop);
+        assert(stop != STOP_FAILED && runner_life() == STOP_REQUESTED);
+        runner_wait_leader(&leader, &cpu);
+        assert(leader == (fault == REAP ? LEADER_FAILED : LEADER_REAPED));
+        assert(runner_life() == WAITED);
+        if (leader == LEADER_REAPED) {
+            runner_drain_step(&group);
+            assert(group == DRAINED);
+        }
+        runner_release_child(leader, &release);
+        assert(release == (fault == REAP ? RELEASE_FAILED : RELEASED));
     }
     assert(runner_life() == IDLE);
     runner_finish(&result, &ok);
@@ -97,8 +111,10 @@ int main(void)
         return 1;
     }
     close(fd);
-    int count, wide, ok;
-    runner_init(&count, &wide);
+    int count, ok;
+    enum platform host;
+    runner_init(&count, &host);
+    assert(host == UNIX_HOST);
     runner_configure(&(paths){ .pool = 1, .command = 2 });
     runner_watch(0, &ok);
     assert(ok);

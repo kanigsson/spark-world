@@ -116,9 +116,9 @@ make format-check
 
 `make test` exercises the result policy for both platforms, including
 simultaneous events, failed cleanup and ambiguous CPU limit evidence.
-On Linux, it also checks the native bindings in one process.
-The test repeats the launch cycle and uses linker wrappers to inject
-setup and wait failures, then checks for stale state and leaked descriptors.
+On Linux, it repeats the native launch cycle in one process to check for
+stale state and leaked descriptors. A separate test binary injects signal
+and wait errors and checks the CLI exit code, diagnostics and status log.
 
 The [Windows workflow](../../.github/workflows/slotrun.yml) builds with
 GPRbuild and runs the policy and CLI tests on a native Windows host. It tests
@@ -132,11 +132,17 @@ in [native.ads](src/native.ads). This covers argument bounds, Windows
 escaping of backslashes and quotes, slot scan arithmetic, time budgets,
 and the ordering of admission, launch, stop, reap and release.
 
-The native wait reports an observation. Cleanup independently reports
-whether collection succeeded and the final CPU time. SPARK proves how
-[the policy](src/policy.ads) combines them into the reported reason and
-code. A failed cleanup overrides an observed command exit. An earlier
-wall, cancellation or parent-loss decision survives a cleanup failure.
+The native wait reports an observation. [Collect](src/collect.adb) sequences
+cleanup in SPARK. It checks both Unix signal attempts or the Windows job
+termination, the leader wait, descendant cleanup and resource release.
+A failed step cannot become a successful collection when a later step
+succeeds. On Linux, only ECHILD completes the group wait. On Windows,
+closing the job after a denied termination leaves cleanup unverified.
+
+SPARK proves how [the policy](src/policy.ads) combines the observation
+and cleanup result into the reported reason and code. A failed cleanup
+overrides an observed command exit. An earlier wall, cancellation or
+parent-loss decision survives a cleanup failure.
 A Windows quota exit code counts as a CPU timeout only with a configured
 limit and a final measurement at or above it.
 
@@ -150,7 +156,9 @@ the direct child's user and kernel CPU time every 10 ms. The Job Object
 also limits each process's user time. Descendants rely on that kernel
 check alone, which can run several seconds late. Use a wall limit too
 when elapsed time matters. A cancellation file adds a 20 ms check
-while running. Platform scheduling and cleanup can delay return.
+while running. Platform scheduling and cleanup can delay return. If the OS
+denies termination, the runner can wait indefinitely for a live command
+or descendant and holds its slot during that wait.
 
 Unix cleanup targets the direct child and its original process group.
 Linux also reaps adopted descendants in that group. Descendants can

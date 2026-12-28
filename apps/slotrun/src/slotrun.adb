@@ -3,6 +3,7 @@ with Interfaces; use Interfaces;
 with Native;     use Native;
 with Encode_Windows_Command;
 with Policy;
+with Collect;
 
 procedure Slotrun
 with
@@ -10,7 +11,8 @@ with
   Always_Terminates => False,
   Post              => Permit = Closed and Life = Idle and not Writing
 is
-   Count, Wide, OK        : Integer;
+   Count, OK              : Integer;
+   Host                   : Platform;
    PID, CPU, Wall, Memory : Unsigned_32 := 0;
    Files                  : Paths := (others => 0);
    Command                : Command_Line := (others => 0);
@@ -214,7 +216,7 @@ is
       Wall_Ms   : constant Unsigned_64 := Unsigned_64 (Wall) * 1000;
       Cap       : constant Positive :=
         (if Files.Cancel /= 0 then 20 else Integer'Last);
-      Spawned   : Integer;
+      Spawned   : Launch_Result;
       Seen      : Observation;
       Final     : Cleanup;
       Condition : Client_State;
@@ -227,10 +229,15 @@ is
          return;
       end if;
       Launch (Command, CPU, Unsigned_64 (Memory) * 2**20, Spawned);
-      if Spawned = 0 then
+      if Spawned = No_Child then
          return;
       end if;
       Started;
+      if Spawned = Abort_Launch then
+         Collect (Host, Final);
+         Result := (Runner_Error, 0, Final.CPU);
+         return;
+      end if;
       loop
          Used := Elapsed;
          Budget := Policy.Wait_Ms (Wall_Ms, Used, Cap);
@@ -239,14 +246,13 @@ is
          Check_Client (Condition);
          exit when Condition /= Alive or Budget = 0;
       end loop;
-      Stop;
-      Reap (Final);
+      Collect (Host, Final);
       Result := Policy.Classify (Seen, Final, CPU, Condition, Budget = 0);
    end Supervise;
 
    Valid, Admitted : Boolean;
 begin
-   Initialize (Count, Wide);
+   Initialize (Count, Host);
    Ada.Command_Line.Set_Exit_Status (125);
    if Count = 1 and then Matches (1, "--help") then
       Help (0);
@@ -258,7 +264,7 @@ begin
       return;
    end if;
    Parse_Options (Valid);
-   if Valid and Wide /= 0 then
+   if Valid and Host = Windows then
       Encode_Windows_Command (Files.Command, Command, Valid);
    end if;
    if not Valid then

@@ -10,7 +10,10 @@ package Native
     Abstract_State => (Arguments, Client, Pool, Status, Child, Options)
 is
    type Pool_State is (Closed, Searching, Locked) with Convention => C;
-   type Process_State is (Idle, Active, Stop_Requested) with Convention => C;
+   type Platform is (Unix, Windows) with Convention => C;
+   type Process_State is
+     (Idle, Active, Group_Attempted, Stop_Requested, Waited)
+   with Convention => C;
    type Attempt is (Busy, Acquired, Failed) with Convention => C;
 
    --  Poll reports what the OS observed. A quota code may be an ordinary
@@ -31,13 +34,11 @@ is
    with Convention => C;
 
    --  Reaping can uncover a launch failure even after observing exit.
-   type Reap_State is (Collected, Launch_Failed, Reap_Failed)
-   with Convention => C;
+   type Reap_State is (Collected, Launch_Failed, Reap_Failed);
    type Cleanup is record
       State : Reap_State;
       CPU   : Long_Float;
-   end record
-   with Convention => C;
+   end record;
 
    type Reason is
      (Runner_Error,
@@ -76,7 +77,7 @@ is
      External_Name => "runner_life",
      Global        => Child;
 
-   procedure Initialize (Count : out Integer; Wide : out Integer)
+   procedure Initialize (Count : out Integer; Host : out Platform)
    with
      Import,
      Convention        => C,
@@ -221,11 +222,15 @@ is
    with Convention => C;
    subtype Command_Line is Code_Units (1 .. 32_767);
 
+   --  Abort_Launch still owns a live child and requires normal cleanup.
+   type Launch_Result is (No_Child, Launched, Abort_Launch)
+   with Convention => C;
+
    procedure Launch
      (Command : Command_Line;
       CPU     : Unsigned_32;
       Bytes   : Unsigned_64;
-      OK      : out Integer)
+      Result  : out Launch_Result)
    with
      Import,
      Convention        => C,
@@ -238,7 +243,7 @@ is
        and then Life = Idle
        and then (if Has_Pool /= 0 then Permit = Locked)
        and then Command (Command'Last) = 0,
-     Post              => Life = (if OK /= 0 then Active else Idle);
+     Post              => Life = (if Result = No_Child then Idle else Active);
 
    procedure Started
    with
@@ -268,24 +273,62 @@ is
      Global            => (Input => (Client, Child)),
      Pre               => Life = Active;
 
-   procedure Stop
+   --  These phases record attempts. Success comes from the separate
+   --  results, including when the Windows job had to be closed early.
+   type Stop_Target is (Unix_Group, Unix_Leader, Windows_Job)
+   with Convention => C;
+   type Termination is (Stop_Sent, Target_Absent, Stop_Failed)
+   with Convention => C;
+   type Leader_Result is (Leader_Reaped, Leader_Failed) with Convention => C;
+   type Drain_Result is (Drained, More, Interrupted, Drain_Failed)
+   with Convention => C;
+   type Release_Result is (Released, Launch_Marker, Release_Failed)
+   with Convention => C;
+
+   procedure Stop (Target : Stop_Target; Result : out Termination)
    with
      Import,
      Convention        => C,
      Always_Terminates => False,
      External_Name     => "runner_stop",
      Global            => (In_Out => Child),
-     Pre               => Life = Active,
-     Post              => Life = Stop_Requested;
+     Pre               =>
+       Life = (if Target = Unix_Leader then Group_Attempted else Active),
+     Post              =>
+       Life
+       = (if Target = Unix_Group then Group_Attempted else Stop_Requested);
 
-   procedure Reap (Final : out Cleanup)
+   procedure Wait_Leader (Result : out Leader_Result; CPU : out Long_Float)
    with
      Import,
      Convention        => C,
      Always_Terminates => False,
-     External_Name     => "runner_reap",
+     External_Name     => "runner_wait_leader",
      Global            => (In_Out => Child),
      Pre               => Life = Stop_Requested,
+     Post              => Life = Waited;
+
+   --  Windows checks the job before the leader wait. On Linux the
+   --  leader must first be reaped so the group wait cannot consume it.
+   procedure Drain_Step (Result : out Drain_Result)
+   with
+     Import,
+     Convention        => C,
+     Always_Terminates => False,
+     External_Name     => "runner_drain_step",
+     Global            => (In_Out => Child),
+     Pre               => Life in Stop_Requested | Waited,
+     Post              => Life = Life'Old;
+
+   procedure Release_Child
+     (Leader : Leader_Result; Result : out Release_Result)
+   with
+     Import,
+     Convention        => C,
+     Always_Terminates => False,
+     External_Name     => "runner_release_child",
+     Global            => (In_Out => Child),
+     Pre               => Life = Waited,
      Post              => Life = Idle;
 
    procedure Finish (Result : Answer; OK : out Integer)
