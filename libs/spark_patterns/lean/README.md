@@ -1,5 +1,9 @@
 # Exporting a SPARK model to Lean
 
+The [standalone HTML guide](../docs/spark-to-lean.html) includes a worked
+lemma proof and side-by-side Ada and Lean declarations for the Regexp
+example at commit `3b9bfa1`.
+
 Give [export.py](export.py) one or more `FILE:NAME` arguments. Each names a
 unique declaration in a package's visible part or body. Libadalang resolves
 references using the Ada files in the selected directories. The exporter

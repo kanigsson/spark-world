@@ -1,0 +1,662 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>From SPARK to Lean · A guide to the declaration exporter</title>
+<style>
+:root{--ink:#142c39;--mute:#475f69;--teal:#006958;--edge:#cbd8d7;--rust:#984921;--mono:"SFMono-Regular",Consolas,"Liberation Mono",monospace;--paper:#fbfbf7}
+*{box-sizing:border-box}
+html{scroll-padding-top:18px}
+body{margin:0;color:var(--ink);font:16.5px/1.64 system-ui,sans-serif;background:var(--paper)}
+a{color:var(--teal);text-decoration-thickness:1px;text-underline-offset:3px}
+a:focus-visible,summary:focus-visible{outline:3px solid #ce733f;outline-offset:4px}
+.skip{position:absolute;top:-5rem;background:white;padding:10px}.skip:focus{top:0}
+header{background:#132f3d;color:white;border-top:5px solid #61ceaf}
+.head,.layout{width:min(1290px,92%);margin:auto}
+.head{padding:30px 0 46px}
+.meta,.kicker,.tag,.small,nav a:before,.kind{font:600 12px/1.5 var(--mono);letter-spacing:.07em;text-transform:uppercase}
+.meta{display:flex;justify-content:space-between;gap:10px;flex-wrap:wrap;color:#9bdfcd}
+.meta span:last-child{color:#c1d3d8}
+h1,h2{font:normal clamp(2.25rem,5.7vw,5rem)/1.1 Georgia,serif;letter-spacing:-.04em;margin:30px 0 12px}
+h1 span{color:#82ddbf;white-space:nowrap}
+.lead{max-width:790px;color:#deeaec;font-size:clamp(17px,1.6vw,21px);line-height:1.55;margin:0}
+.layout{display:grid;grid-template-columns:225px minmax(0,1fr);gap:clamp(24px,4.7vw,85px);align-items:start}
+nav{position:sticky;top:26px;padding:45px 0 20px;counter-reset:s}
+nav a{display:block;color:var(--mute);padding:10px 0;font-size:14px;text-decoration:none;border-bottom:1px solid var(--edge)}
+nav a:before{counter-increment:s;content:counter(s,decimal-leading-zero);color:var(--teal);margin-right:9px}
+nav a:hover{color:var(--teal);text-decoration:underline}
+nav .small{margin-bottom:11px}
+main{min-width:0;padding-bottom:70px}
+section{border-bottom:1px solid var(--edge);padding:44px 0 50px}
+section:target .kicker{color:var(--rust)}
+.kicker,.small{color:var(--teal)}
+h2{font-size:clamp(31px,3.4vw,48px);margin:8px 0 24px;letter-spacing:-.035em}
+h3{margin:30px 0 9px;font-size:21px;line-height:1.35;letter-spacing:-.025em}
+p,li{max-width:81ch}p{margin:12px 0 18px}
+ul,ol{padding-left:1.25rem}li{padding-left:4px;margin:.45rem 0}li::marker{color:var(--teal);font-weight:bold}
+code{font: .9em/1.5 var(--mono);color:#11594f;overflow-wrap:anywhere}
+p code,li code,aside code{background:#e7efea;padding:2px 4px;border-radius:3px}
+.flow{display:grid;grid-template-columns:1fr 1fr 1fr;gap:22px;margin:24px 0}
+.flow>div{position:relative;border-top:3px solid var(--ink);background:#edf1f0;padding:16px}
+.flow>div:nth-child(2){border-color:var(--rust);background:#f7ede1}
+.flow>div:last-child{border-color:var(--teal);background:#e2f1eb}
+.flow>div+div:before{position:absolute;content:"→";left:-21px;top:41%;font:20px/1 system-ui}
+.flow strong{display:block;margin:7px 0 4px;font-size:18px}
+.flow p{font-size:14.5px;line-height:1.55;margin:0}
+.flow .small{color:var(--mute)}
+aside{margin:23px 0 0;background:#fff1e2;border-left:4px solid #bc602d;padding:15px 20px;font-size:16px}
+aside strong{color:#87401b}aside code{background:transparent;padding:0}
+.pair{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px;margin:20px 0}
+.src{border-radius:7px;overflow:hidden;background:#142f3e;color:#f3f7f9;margin:18px 0}
+.pair>.src{margin:0}
+.tag{background:#1e4252;color:#c4e6ea;padding:10px 16px;letter-spacing:.045em;overflow-wrap:anywhere}
+.lean .tag{color:#a5f2d8;background:#154b4a}
+pre{margin:0;padding:17px;white-space:pre-wrap;overflow-wrap:anywhere;tab-size:3;font:13.5px/1.6 var(--mono)}
+pre code{font:inherit;color:inherit}
+pre b{font-weight:500;color:#8ed9ff}pre em{color:#ffce87;font-style:normal}
+.tbl{border:1px solid var(--edge);border-radius:7px;overflow:hidden;margin:20px 0}
+table{border-collapse:collapse;width:100%;font-size:15px;line-height:1.55;text-align:left;background:#fff}
+th,td{padding:12px 15px;vertical-align:top;overflow-wrap:anywhere}
+th{color:#324e59;background:#e7eeed;font-size:14px}
+td{border-top:1px solid #dbe2df}td:first-child{font-weight:600;width:24%}
+td code{font-size:.94em}tr:nth-child(even) td{background:#f7f9f7}
+details{margin:9px 0;border:1px solid var(--edge);border-radius:6px;background:white}
+summary{cursor:pointer;padding:13px 16px;line-height:1.4}
+summary::marker{color:var(--teal)}
+summary code{font-size:16px;font-weight:bold}
+summary:hover{background:#edf5f1}
+details[open]>summary{background:#e7f0ec}
+details[open]{padding-bottom:9px}
+details p{margin:14px 16px}
+details .pair,details>.src{margin:10px}
+details pre{font-size:12.75px}
+.kind{float:right;font-size:11px;padding:3px 6px;color:var(--mute)}
+.contract{color:var(--rust);background:#fff0df}
+.flat{font-size:14px;color:var(--mute);margin-left:1em}
+footer{margin-top:24px;display:flex;justify-content:space-between;align-items:center;font-size:14px;flex-wrap:wrap;gap:10px}
+@media(max-width:1050px){.layout{display:block}.pair{grid-template-columns:1fr 1fr}nav{position:static;display:grid;grid-template-columns:repeat(3,1fr);gap:0 18px;padding:24px 0 0}nav .small{display:none}}
+@media(max-width:750px){.head{padding:23px 0 30px}nav{grid-template-columns:repeat(2,minmax(0,1fr));gap:0 8px}nav a{font-size:13px}nav a:before{margin-right:4px;font-size:10px}.pair,.flow{grid-template-columns:1fr}.flow>div+div:before{left:48%;top:-25px;content:"↓"}section{padding:32px 0}pre{font-size:13px;padding:13px}th,td{padding:10px 8px;font-size:14px}.flat{display:block;margin:5px 0 0 17px}.kind{letter-spacing:0}.tbl{overflow-x:auto}table{min-width:0}td:first-child{width:31%}body{font-size:16px}}
+@media print{body{font-size:10pt;color:black}.layout,.head{display:block;width:100%}nav,footer,.skip{display:none}header,.head,.lead,h1 span,.meta span:last-child,.meta{background:white;color:black}header{border:0}.head,section{padding:12pt 0}h1{font-size:32pt}h2{font-size:23pt}h3{font-size:14pt}h2,h3,summary,.kicker{break-after:avoid}tr,.flow,aside{break-inside:avoid}pre,details pre{font-size:8pt}td,th{font-size:9pt}pre,pre b,pre em,.src,.tag,.lean .tag{background:#f1f3f2;color:#111}.pair{display:block}.pair>.src{margin-bottom:8px}details::details-content{display:block;content-visibility:visible}.src{overflow:visible}}
+
+nav{max-height:calc(100vh - 40px);overflow:auto;padding-top:27px}
+nav a{padding:8px 0}
+h1{font-size:clamp(2.3rem,5.3vw,4.7rem)}
+h2{overflow-wrap:anywhere}
+.head{padding-bottom:35px}
+header{background:linear-gradient(114deg,#102a39 24%,#154543)}
+.tools{display:flex;gap:12px;flex-wrap:wrap;margin-top:25px}
+.tools a{color:#e2fff7;border:1px solid #78c3af;font:600 14px/1.4 system-ui;padding:9px 14px;border-radius:5px;text-decoration:none}
+.tools a:first-child,.tools a:hover{background:#a1f0d7;color:#133c39}
+.gridlinks{display:flex;flex-wrap:wrap;gap:6px 10px;margin:18px 0}
+.gridlinks a{font-size:14px;background:#e4efeb;padding:5px 9px;border-radius:4px;text-decoration:none}
+.gridlinks a:hover{text-decoration:underline}
+summary{overflow-wrap:anywhere}
+details:target{border-color:#06806d;box-shadow:0 0 0 2px #9de3ce}
+summary .kind{margin-left:5px}
+td{hyphens:auto}
+@media(max-width:1050px){nav{max-height:none;overflow:visible}}
+@media(max-width:750px){nav a{display:flex;align-items:center} summary code{font-size:14px}.kind{font-size:10px}.tools{gap:7px}.tools a{padding:8px 10px;font-size:13px}.meta{font-size:11px}}
+@media print{.tools,.gridlinks{display:none}header{background:white}nav{display:none}}
+</style></head><body id="top">
+<a class="skip" href="#workflow">Skip to guide</a>
+<header><div class="head"><div class="meta"><span>spark_patterns &nbsp; / &nbsp; proof tools</span><span>Translator snapshot &nbsp; · &nbsp; 3b9bfa1</span></div>
+<h1>From SPARK <span>to Lean</span></h1>
+<p class="lead">Choose the declarations you need. Follow a ghost lemma from its Ada contract to a Lean proof, then see how a separate language model gives Regexp its meaning.</p>
+<div class="tools"><a href="#counter">Try the counter example ↓</a><a href="#catalogue">Browse 44 translations</a><a href="#verify">Run the checks</a></div>
+</div></header>
+<div class="layout"><nav aria-label="Contents"><div class="small">Contents</div><a href="#workflow">The proof workflow</a><a href="#counter">A first lemma</a><a href="#selection">Selecting declarations</a><a href="#types">Types and arrays</a><a href="#expressions">Expressions</a><a href="#checks">Runtime checks</a><a href="#contracts">Function contracts</a><a href="#termination">Termination</a><a href="#wrapper">The Regexp proof</a><a href="#catalogue">All 44 translations</a><a href="#verify">Checking an export</a></nav><main>
+<section id="workflow"><div class="kicker">§ 01</div><h2>The proof workflow</h2><p>The exporter turns a selected piece of a SPARK model into a Lean module. A function gives you a definition you can use. An input-only ghost procedure with a postcondition gives you a proposition you still have to prove.</p><div class="flow" aria-label="Division of the proof work">
+<div><div class="small">01 &nbsp; SPARK</div><strong>Write the model</strong><p>Specify the behavior of the implementation. Run GNATprove and identify the lemma whose proof needs more work.</p></div>
+<div><div class="small">02 &nbsp; Python</div><strong>Export the statement</strong><p>Select declarations by file and name. The script follows references and emits Lean definitions, premises and proof obligations.</p></div>
+<div><div class="small">03 &nbsp; Lean</div><strong>Prove the result</strong><p>Check the generated module. Prove the statement directly or transfer the result through an equivalence proof.</p></div></div><aside><strong>The two proof runs are independent.</strong> An open GNATprove obligation stays open there. Lean checks a theorem about the exported statement. The Python translation and its interpretation of Ada remain trusted, and there is no mechanism here to send a proof back to GNATprove.</aside>
+<h3>What changed in this version</h3><p>The earlier bridge listed the expected Regexp signatures, layouts and contracts in Python. This version reads them from Ada. Even byte-set membership comes from the source. The reusable code lives in <code>lean/spark.py</code>, <code>lean/export.py</code> and <code>lean/positions/Ada.lean</code>. The Regexp choices live in <code>lean/check.py</code> and the handwritten wrapper.</p></section>
+<section id="counter"><div class="kicker">§ 02</div><h2>A first lemma</h2><p>Start with a counter whose maximum is 12. A tick must increase the counter, and the result must still fit in its subtype. The example comes from <code>lean/test_export.py</code>. Save this package as <code>counter.ads</code> to follow along.</p><div class="src "><div class="tag">counter.ads · SPARK</div><pre><code>package Counter <b>with</b> SPARK_Mode <b>is</b>
+   Limit : constant := 12;
+   subtype Count <b>is</b> Natural range 0 .. Limit;
+   type Reading <b>is</b> record
+      Amount : Count;
+      Valid : Boolean;
+   <b>end</b> record;
+   <b>function</b> Tick (Item : Count) <b>return</b> Reading <b>is</b> ((Item + 1, True))
+     <b>with</b> <em>Pre</em> =&gt; Item &lt; Limit;
+   procedure Progress (Item : Count)
+     <b>with</b> Ghost, <em>Pre</em> =&gt; Item &lt; Limit, <em>Post</em> =&gt; Tick (Item).Amount &gt; Item;
+   procedure All_Valid <b>with</b> Ghost,
+     <em>Post</em> =&gt; (<b>for all</b> K <b>in</b> Count =&gt; (<b>if</b> K &lt; Limit <b>then</b> Tick (K).Valid <b>else</b> True));
+   <b>function</b> Unselected <b>return</b> Integer <b>is</b> (-1);
+<b>end</b> Counter;</code></pre></div><div class="src "><div class="tag">From libs/spark_patterns</div><pre><code>python3 -B lean/export.py counter.ads:Progress counter.ads:All_Valid &gt; Generated.lean</code></pre></div><p>The two procedures depend on <code>Tick</code>, which uses <code>Reading</code>, <code>Count</code> and <code>Limit</code>. The unrelated signed function <code>Unselected</code> never enters the export. Here are the generated declarations in dependency order.</p><div class="src lean"><div class="tag">Generated.lean · representation and transition</div><pre><code><b>abbrev</b> Count := {v : Nat // (0 ≤ v ∧ v ≤ 12)}
+
+<b>abbrev</b> Limit : Nat := 12
+
+<b>structure</b> Reading where
+  Amount : {v : Nat // (0 ≤ v ∧ v ≤ 12)}
+  Valid : Bool
+
+<b>def</b> Tick (Item' : Nat) (_h0 : (0 ≤ Item' ∧ Item' ≤ 12)) (_h1 : (Item' &lt; Limit)) : Reading :=
+  ⟨⟨(add Item' 1 (<b>by</b> <b>have</b> _copy1 := _h1; <em>ada_bounds</em> [Limit])), <b>by</b> <b>have</b> _copy1 := _h1; <em>ada_bounds</em> [Limit]⟩, true⟩</code></pre></div><p><code>_h0</code> bounds the input. <code>_h1</code> supplies the stricter precondition. The inner <code>add</code> checks arithmetic overflow, and the enclosing pair supplies a separate proof that the field fits in <code>0 .. 12</code>. If you change <code>Item + 1</code> to <code>Item + 2</code>, input 11 gives 13. The result field check fails even though the addition fits in a machine integer.</p><div class="src lean"><div class="tag">Generated · Progress</div><pre><code><b>def</b> Progress : Prop :=
+  ∀ (Item' : Nat) (_h0 : (0 ≤ Item' ∧ Item' ≤ 12)) (_h1 : (Item' &lt; Limit)),  (((Tick Item' (<b>by</b> <b>have</b> _copy1 := _h1; <em>ada_bounds</em> [Limit]) (<b>by</b> <b>have</b> _copy1 := _h1; <em>ada_bounds</em> [Limit])).Amount.val &gt; Item'))</code></pre></div><div class="src lean"><div class="tag">Generated · All_Valid</div><pre><code><b>def</b> All_Valid : Prop :=
+   ((∀ (K' : Nat) (_hi : (0 ≤ K' ∧ K' ≤ 12)), ((<b>if</b> _h : (K' &lt; Limit) <b>then</b> (Tick K' (<b>by</b> <em>ada_bounds</em> [Limit]) (<b>by</b> <em>ada_bounds</em> [Limit])).Valid <b>else</b> true) = true)))</code></pre></div><p>Read <code>∀</code> as “for every”. The statement <code>Progress</code> quantifies over a number and two proofs. It asserts that the result’s amount exceeds the input. <code>All_Valid</code> has no procedure parameters. Its postcondition explicitly quantifies over the subtype and guards the call at the upper endpoint.</p><div class="src lean"><div class="tag">Proof.lean · handwritten proofs</div><pre><code>import Generated
+
+<b>theorem</b> progress : Ada.Progress := <b>by</b>
+  intro item bound ready
+  simp [Ada.Tick, Ada.add]
+
+<b>theorem</b> valid : Ada.All_Valid := <b>by</b>
+  intro k bound
+  simp [Ada.Tick]</code></pre></div><p>The proofs introduce the quantified variables and simplify the definition of <code>Tick</code>. There is no need for a separate mathematical counter model. Keep this file separate so that each regeneration checks the same proofs against the latest statements.</p><details><summary>What if the SPARK lemma is false?</summary><p>Change <code>Amount &gt; Item</code> to <code>Amount = Item</code>. The translation still yields a proposition. This proof from the negative test instantiates it at zero and derives a contradiction. A false lemma supplies no assumption to other proofs.</p><div class="src lean"><div class="tag">After the mutation · lean/test_export.py</div><pre><code><b>theorem</b> counterexample : ¬ Ada.Progress := <b>by</b>
+  intro bad
+  <b>have</b> h := bad 0 (<b>by</b> decide) (<b>by</b> decide)
+  contradiction</code></pre></div></details></section>
+<section id="selection"><div class="kicker">§ 03</div><h2>Selecting declarations</h2><p>The command accepts one or more <code>FILE:NAME</code> selectors. For Regexp, these two declarations bring in the full token-level language recurrence and a lemma about a single step.</p><div class="src "><div class="tag">Regexp · select the language and the step lemma</div><pre><code>build=$(mktemp -d)
+python3 -B lean/export.py src/regexp_positions.ads:Language \
+    src/regexp_positions.adb:Lemma_Step &gt; "$build/Generated.lean"</code></pre></div><div class="tbl"><table><thead><tr><th>Stage</th><th>What happens</th></tr></thead><tbody><tr><td>Resolve roots</td><td><code>spark.roots</code> splits each argument at the last colon. A case-insensitive name must identify one canonical declaration in the package visible part or body. Ambiguous overloads cannot serve as roots.</td></tr>
+<tr><td>Find dependencies</td><td>Libadalang indexes <code>*.ad?</code> files from the selected directories. <code>Module.use</code> follows resolved declarations and emits dependencies first. This is a directory-based source lookup, so include the relevant source directories in the selection.</td></tr>
+<tr><td>Join declarations</td><td><code>parts_of</code> follows a separate completion and compares the two subprogram specifications by tokens, ignoring case and trivia. The exporter inspects the expression body when present. For an imperative function it looks for a defining contract.</td></tr>
+<tr><td>Choose names</td><td>Lean declarations live under <code>Ada</code>. A prime separates local names such as <code>Item'</code> from global names. A collision can introduce a package prefix, as in <code>Pattern_Bytes_Mask</code> and <code>Regexp_Positions_Same</code>.</td></tr>
+<tr><td>Emit and rebuild</td><td>Generated comments identify the source file and line. The exporter writes to standard output. Rebuild both <code>Generated.lean</code> and its proof clients when the model changes.</td></tr></tbody></table></div>
+<h3>A dependency you can inspect</h3><p>A token holds a 32-element byte array. <code>Test</code> calls <code>Contains</code>, which calls <code>Part</code> and <code>Mask</code>. The latter shares its name with a Regexp array type. These definitions show how the exporter resolves that collision and implements the packed bit test.</p><div class="pair"><div class="src "><div class="tag">pattern_bytes.ads:26–28</div><pre><code><b>function</b> Mask (C : Character) <b>return</b> Byte_Value
+<b>is</b> (2**(Character'Pos (C) mod 8))
+<b>with</b> Inline;</code></pre></div><div class="src lean"><div class="tag">Generated.lean · Pattern_Bytes_Mask</div><pre><code><b>def</b> Pattern_Bytes_Mask (C' : Byte) : Byte_Value :=
+  <b>have</b> _byteC' := C'.isLt;
+  ((2 : Byte_Value) ^ (C'.val % 8))</code></pre></div></div><div class="pair"><div class="src "><div class="tag">pattern_bytes.ads:29–31</div><pre><code><b>function</b> Contains (Set : Byte_Set; C : Character) <b>return</b> Boolean
+<b>is</b> ((Set (Part (C)) and Mask (C)) /= 0)
+<b>with</b> Inline;</code></pre></div><div class="src lean"><div class="tag">Generated.lean · Contains</div><pre><code><b>def</b> Contains (Set' : Byte_Set) (C' : Byte) : Bool :=
+  <b>have</b> _byteC' := C'.isLt;
+  (decide ((((<b>have</b> _ix := (Part C'); <b>have</b> _p := _ix.property; Set' ⟨_ix.val, <b>by</b> <em>ada_bounds</em> []⟩) : Byte_Value) &amp;&amp;&amp; (Pattern_Bytes_Mask C')) ≠ 0))</code></pre></div></div></section>
+<section id="types"><div class="kicker">§ 04</div><h2>Types and arrays</h2><p>The target assumptions are a signed 32-bit <code>Standard.Integer</code> and an 8-bit <code>Character</code>. Most arithmetic uses Lean naturals. Signed array bounds are preserved because Ada permits unusual bounds on null arrays.</p><div class="tbl"><table><thead><tr><th>SPARK construct</th><th>Lean representation and restrictions</th></tr></thead><tbody><tr><td><code>Boolean</code> and <code>Character</code></td><td><code>Bool</code> and <code>Byte</code>, where <code>Byte</code> abbreviates <code>Fin 256</code>. <code>Character'Pos (C)</code> takes the underlying natural number.</td></tr>
+<tr><td><code>Natural</code>, <code>Positive</code> and static subranges</td><td>Scalar formals use <code>Nat</code> plus a range premise. Scalar results and record components package the value with a proof. A named subtype requires nonempty static bounds inside its parent range. Predicate constraints fall outside this fragment.</td></tr>
+<tr><td>Named numbers and constants</td><td>The static evaluator handles plain decimal literals, named numbers, <code>Natural'Last</code>, parentheses and checked <code>+</code>, <code>-</code>, <code>*</code>, <code>/</code>. Each intermediate must lie in <code>0 .. 2147483647</code>. A typed constant needs one name, a plain type indication and an initializer.</td></tr>
+<tr><td>Power-of-two modular types</td><td>A modulus of <code>2ⁿ</code> with n positive yields <code>BitVec n</code>. The modulus must pass static evaluation. An explicit <code>Size</code> must agree with the computed width.</td></tr>
+<tr><td>Simple enumerations</td><td>An inductive type has one constructor per literal and derives <code>DecidableEq</code>. References use the resolved type and constructor.</td></tr>
+<tr><td>Plain records</td><td>A Lean structure preserves component order. The prototype excludes discriminants, variants, tagged or limited records, field defaults and field aspects. Positional aggregates supply every field.</td></tr>
+<tr><td>Fixed arrays</td><td>A single named index subtype <code>0 .. k</code> gives <code>Fin (k+1) → α</code>. <code>Pack</code> leaves the logical value unchanged. The element type must require neither a separate scalar bound nor dynamic array bounds.</td></tr>
+<tr><td>Unconstrained arrays</td><td>One index subtype <code>lo .. hi</code> gives <code>Arr lo hi α</code>. The same element restriction applies. The index subtype describes allowed non-null bounds. Each value stores its own actual bounds.</td></tr>
+<tr><td><code>String</code></td><td><code>Ada.Text</code> abbreviates <code>Arr 1 maxInt Byte</code>. Its first index can differ from one. The same array rules apply to text and user-defined unconstrained arrays.</td></tr></tbody></table></div>
+<h3>An empty array can still have observable bounds</h3><div class="src lean"><div class="tag">lean/positions/Ada.lean · generic representation</div><pre><code><b>structure</b> Arr (lo hi : Nat) (α : Type) where
+  first : Int
+  last : Int
+  data : List α
+  bounds : data.length = (last + 1 - first).toNat ∧
+    (first ≤ last → ↑lo ≤ first ∧ last ≤ ↑hi) ∧
+    -2147483648 ≤ first ∧ first ≤ 2147483647 ∧
+    -2147483648 ≤ last ∧ last ≤ 2147483647
+
+<b>abbrev</b> Text := Arr 1 maxInt Byte</code></pre></div><p><code>first</code> and <code>last</code> fit in signed Integer. The list length is the nonnegative part of <code>last + 1 − first</code>. For a non-null array both endpoints must lie within the index subtype. For example, the ranges <code>1 .. 0</code> and <code>5 .. 3</code> both yield an empty list, but their attributes differ. No element can be read in either case.</p><div class="pair"><div class="src "><div class="tag">regexp_positions.ads:17</div><pre><code>type Frontier <b>is</b> array (Chunk range &lt;&gt;) of Mask;</code></pre></div><div class="src lean"><div class="tag">Generated.lean · Frontier</div><pre><code><b>abbrev</b> Frontier := Arr 0 33554431 Mask</code></pre></div></div><p>The lower bound 0 and upper bound 33,554,431 here belong to <code>Chunk</code>. A particular frontier can occupy a much smaller range. The exported <code>Fits</code> predicate determines that range for a particular token stream.</p></section>
+<section id="expressions"><div class="kicker">§ 05</div><h2>Expressions</h2><p>The supported fragment is intentionally small. The translator uses Libadalang’s resolution of names, types and operators. A valid Ada program can still require a construct outside the fragment.</p><div class="tbl"><table><thead><tr><th>Source expression</th><th>Translation rule</th></tr></thead><tbody><tr><td>Names, fields and calls</td><td>Resolve local names, constants, enumeration literals, record components and selected functions. Positional arguments are followed by proofs of scalar ranges and preconditions. Read a checked return through <code>.val</code> and reuse its guarantee through <code>.property</code>.</td></tr>
+<tr><td><code>if … then … else …</code></td><td>Both branches are required. The selected branch carries evidence for the condition or its negation. The prototype accepts no <code>elsif</code> alternatives.</td></tr>
+<tr><td><code>case</code></td><td>A Lean <code>match</code> with a single enumeration literal per arm. Multiple choices and <code>others</code> fall outside the accepted case syntax.</td></tr>
+<tr><td><code>declare … begin</code></td><td>A sequence of local constants becomes local bindings. A checked call can supply a proof for a later expression. The reader rejects local shadowing in these declarations.</td></tr>
+<tr><td><code>and</code>, <code>or</code>, <code>not</code></td><td>Boolean operations use <code>&amp;&amp;</code>, <code>||</code>, <code>!</code>. Conjunctions in propositions use <code>∧</code>. Ordinary Boolean operands must each be well-defined. Fixed Boolean arrays support pointwise <code>and</code> and <code>or</code>.</td></tr>
+<tr><td><code>and then</code>, <code>or else</code></td><td>Nested dependent conditionals give the later operand access to the guard on its evaluation path. A top-level <code>and then</code> chain in a precondition gives ordered proof arguments.</td></tr>
+<tr><td><code>=</code>, <code>/=</code>, <code>&lt;</code>, <code>&lt;=</code>, <code>&gt;</code>, <code>&gt;=</code></td><td>Relations give propositions, with <code>decide</code> where a Boolean value is needed. Bound comparisons use signed integers. The exporter restricts direct equality on composite types. Logical equality has a separate structural check.</td></tr>
+<tr><td>Membership</td><td><code>in L .. U</code> and <code>in A'Range</code> give two inclusive inequalities. A list of enumeration literals gives a disjunction of equalities. The range attribute here requires an unconstrained array.</td></tr>
+<tr><td>Array attributes</td><td><code>'First</code> and <code>'Last</code> read signed bounds. Arithmetic in <code>Nat</code> requires proof of nonnegativity. <code>'Length</code> reads the list length, with an extra range check if the index subtype could span more than Integer'Last elements.</td></tr>
+<tr><td>Array construction</td><td>A fixed bracket aggregate uses individual static index choices followed by <code>others</code>. A dynamic bracket aggregate uses one forward, unfiltered <code>for I in L .. U</code> association. <code>Arr.build</code> requires a nonempty range inside the index subtype.</td></tr>
+<tr><td><code>for all</code> in contracts</td><td>Supported domains include a named bounded scalar subtype or an unconstrained array’s range. A logical goal quantifies over an index and a range proof. A defining array equation instead builds one value for each index.</td></tr>
+<tr><td>Modular operators</td><td>Modular <code>and</code>, <code>or</code> and <code>**</code> become bit-vector <code>&amp;&amp;&amp;</code>, <code>|||</code> and exponentiation. The bit width comes from the declaration.</td></tr></tbody></table></div><aside><strong>Outside this version.</strong> Examples include arbitrary signed intermediate arithmetic, named call arguments, slices and updates, general existential contracts, recursive groups of functions and procedural control flow. Regpat’s ordered search still uses a separate manual correspondence.</aside></section>
+<section id="checks"><div class="kicker">§ 06</div><h2>Runtime checks</h2><p>The generated definitions require evidence at the point where Ada could fail. For a call outside its precondition, the required argument is missing. For an index outside its range, no proof of the index condition exists. The translation supplies no fallback value.</p><div class="src lean"><div class="tag">Ada.lean · arithmetic and range helpers</div><pre><code><b>abbrev</b> add (x y : Nat) (_ : x + y ≤ maxInt) := x + y
+<b>abbrev</b> sub (x y : Nat) (_ : y ≤ x) := x - y
+<b>abbrev</b> mul (x y : Nat) (_ : x * y ≤ maxInt) := x * y
+<b>abbrev</b> natBound (i : Int) (_ : 0 ≤ i) := i.toNat
+<b>abbrev</b> checked (lo hi i : Nat) (_ : lo ≤ i ∧ i ≤ hi) := i</code></pre></div><div class="tbl"><table><thead><tr><th>Operation</th><th>Required evidence</th></tr></thead><tbody><tr><td><code>X + Y</code>, <code>X * Y</code></td><td>The intermediate result must be at most 2,147,483,647. Lean can calculate larger numbers, so the proof argument enforces the source bound.</td></tr>
+<tr><td><code>X - Y</code></td><td>Prove <code>Y ≤ X</code> before using natural subtraction. This deliberately rules out some legal signed Ada intermediates and prevents truncation to zero.</td></tr>
+<tr><td><code>X / D</code>, <code>X mod D</code></td><td>Python evaluates the divisor statically and requires it to be strictly positive. The generated expression uses <code>/</code> or <code>%</code> with the computed numeral.</td></tr>
+<tr><td>Subtype check</td><td>Prove both endpoints at a scalar call boundary, local binding, record component or return. A valid base-type operation can still violate a narrower subtype.</td></tr>
+<tr><td><code>A (I)</code></td><td>Supply the bound for a <code>Fin</code> index or both inequalities for <code>Arr.get</code>. The latter converts the Ada index to a zero-based list offset only after the range proof.</td></tr>
+<tr><td>Function call</td><td>Prove the callee’s preconditions. For a result with a postcondition, Lean checks the returned value and a proof that the postcondition holds.</td></tr></tbody></table></div>
+<h3>A one-character input at the upper limit</h3><p>Let the first and last indices both be <code>Integer'Last</code> and let <code>N = 1</code>. The two forms below yield the same final index in unbounded arithmetic. Only one keeps every intermediate representable.</p><div class="pair"><div class="src "><div class="tag">Accepted · Reached</div><pre><code>Text (Text'First + (N - 1))
+
+-- 1 - 1 = 0
+-- 2147483647 + 0 = 2147483647</code></pre></div><div class="src "><div class="tag">Rejected · mutation test</div><pre><code>Text ((Text'First + N) - 1)
+
+-- 2147483647 + 1 overflows
+-- Subtraction comes too late</code></pre></div></div><p>In <code>Reached</code>, the recursive branch gives <code>N ≠ 0</code>. Combined with <code>N ≤ Text'Length</code>, this establishes a nonempty string, a nonnegative origin, a safe subtraction, a safe addition and an in-range read. Each operation gets its own proof.</p>
+<h3>Why the guard matters</h3><div class="src "><div class="tag">regexp_positions.ads:79–83</div><pre><code><b>function</b> Test
+  (Code : Symbols; C : Character; B : Chunk; J : Bit) <b>return</b> Boolean
+<b>is</b> (B * Width + J <b>in</b> Code'Range
+    <b>and then</b> Code (B * Width + J).Op = Letter
+    <b>and then</b> Pattern_Bytes.Contains (Code (B * Width + J).Bytes, C));</code></pre></div><p>The first guard proves that the computed index belongs to <code>Code</code>. Both later reads see that fact. Replacing the first <code>and then</code> with ordinary <code>and</code> requires the second operand to be safe without the guard. The regression test verifies that Lean rejects the changed expression.</p><details><summary>Inspect the array operations and proof tactic</summary><div class="src lean"><div class="tag">Ada.lean · access and construction</div><pre><code><b>abbrev</b> get (a : Arr lo hi α) (i : Nat) (h : a.first ≤ ↑i ∧ ↑i ≤ a.last) : α :=
+  a.data[i - a.first.toNat]'(<b>by</b> <b>have</b> := a.bounds; <em>omega</em>)
+
+<b>def</b> build (l u : Nat) (h : lo ≤ l ∧ l ≤ u ∧ u ≤ hi ∧ hi ≤ maxInt)
+    (f : ∀ i : Nat, l ≤ i ∧ i ≤ u → α) : Arr lo hi α :=
+  ⟨l, u, List.ofFn <b>fun</b> j : Fin (u+1-l) =&gt; f (l+j.val) (<b>by</b> <em>omega</em>),
+    <b>by</b> rw [List.length_ofFn]; <em>omega</em>⟩</code></pre></div><div class="src lean"><div class="tag">Ada.lean · proof search</div><pre><code><b>macro</b> "<em>ada_bounds</em>" "[" extra:Lean.Parser.Tactic.simpLemma,* "]" : tactic =&gt;
+  `(tactic| first | assumption |
+    ((try simp only [Bool.and_eq_true, decide_eq_true_eq, $extra,*] at *) &lt;;&gt;
+     (try simp +zetaDelta only [add, mul, sub, checked, natBound,
+      Arr.first_build, Arr.last_build, Int.natCast_zero, and_true, true_and] at *) &lt;;&gt; <em>omega</em>))</code></pre></div><p><code>ada_bounds</code> tries an assumption, simplifies predicates and arithmetic helpers, then uses <code>omega</code> for integer arithmetic. Some generated proofs copy hypotheses so that simplification can unfold them. A tactic failure can also indicate a true fact that needs a stronger proof.</p></details></section>
+<section id="contracts"><div class="kicker">§ 07</div><h2>Function contracts</h2><p>The reader collects <code>Pre</code> and <code>Post</code> aspects, including their <code>Static</code> forms, and adjacent <code>Precondition</code> and <code>Postcondition</code> pragmas. It examines the specification and a separate completion together. The meaning of the result depends on the declaration.</p><div class="tbl"><table><thead><tr><th>Declaration</th><th>How the contract is used</th></tr></thead><tbody><tr><td>Expression function</td><td>Translate the expression. The result type includes any required range and postcondition proofs. A caller may use these guarantees.</td></tr>
+<tr><td>Function defined by contract</td><td>Derive a value from complete equations, then check the remaining postconditions. The Ada body stays on the GNATprove side.</td></tr>
+<tr><td>Ghost lemma procedure</td><td>Require input-only parameters and a postcondition. Emit a universally quantified <code>Prop</code> with subtype and precondition premises. Neither the procedure body nor its assertions become proof terms.</td></tr></tbody></table></div>
+<h3>How an equation determines a value</h3><p><code>Translation.equations</code> recognizes a result on the left of a built-in equality, a validated logical equality, or a negated Boolean result denoting false. The right-hand side must be independent of the result. A conjunction can define separate record fields. Duplicate definitions and missing fields are rejected.</p><div class="tbl"><table><thead><tr><th>Regexp example</th><th>Coverage required by the generic rule</th></tr></thead><tbody><tr><td><code>Group</code></td><td>A checked equality relates the entire result to a call of <code>Denotation</code>. The result’s stopping position must also satisfy the range postcondition.</td></tr>
+<tr><td><code>Leaf</code></td><td>Four equations determine all fields in declaration order. The negated <code>Nullable</code> field becomes false. A universal equation determines every bit of <code>First</code>.</td></tr>
+<tr><td><code>Letters</code></td><td>A universal equation for <code>Result (J)</code> ranges over a named subtype whose bounds match the fixed array. Its right-hand side becomes the body of a finite function.</td></tr>
+<tr><td><code>Move</code></td><td>A universal equation determines the elements over the input range. The remaining postcondition must force the output to have exactly that range.</td></tr></tbody></table></div>
+<h3>Why Move has two postconditions</h3><div class="src "><div class="tag">regexp_positions.ads:108–114</div><pre><code><b>function</b> Move (Code : Symbols; A : Frontier; C : Character) <b>return</b> Frontier
+<b>with</b> <em>Pre</em> =&gt; Fits (Code, A), <em>Post</em> =&gt; Fits (Code, Move'Result);
+pragma
+  <em>Postcondition</em>
+    (Static =&gt;
+       (<b>for all</b> B <b>in</b> A'Range =&gt;
+          Identical (Move'Result (B), Delta_Word (Code, A, C, B))));</code></pre></div><p>The ordinary <code>Post</code> supplies the inexpensive shape check. The <code>Static</code> pragma supplies the pointwise correctness condition for proof. The bridge uses both. Knowing all the values on <code>A'Range</code> alone would still allow a result with additional indices.</p><div class="src lean"><div class="tag">Generated.lean · proof that the bounds are unique</div><pre><code><b>have</b> _shape : ∀ _result : Frontier, (((Fits Code' _result) = true)) → _result.first = A'.first ∧ _result.last = A'.last := <b>by</b> intro _result _post; <em>ada_bounds</em> [Fits];</code></pre></div><p>This obligation quantifies over every candidate result satisfying <code>Fits</code>. It must have the same first and last indices as the input. After this check, <code>Arr.build</code> tabulates <code>Delta_Word</code> on exactly those indices and a second proof checks the returned value. Replacing the shape postcondition with <code>True</code> breaks the proof.</p>
+<h3>What Logical_Equal permits</h3><p>Ada array equality can compare equal-length arrays with different origins. Lean structure equality compares the stored bounds too. The exporter rejects ordinary equality on unconstrained arrays and strings. It recognizes an annotated equality only after validating that its expression compares the whole value.</p><div class="pair"><div class="src "><div class="tag">regexp_positions.ads:22–26</div><pre><code><b>function</b> Same (X, Y : Frontier) <b>return</b> Boolean
+<b>is</b> (X'First = Y'First
+    <b>and then</b> X'Last = Y'Last
+    <b>and then</b> (<b>for all</b> I <b>in</b> X'Range =&gt; Identical (X (I), Y (I))))
+<b>with</b> Ghost =&gt; Static, Annotate =&gt; (GNATprove, Logical_Equal);</code></pre></div><div class="src lean"><div class="tag">Generated.lean · Regexp_Positions_Same</div><pre><code><b>def</b> Regexp_Positions_Same (X' : Frontier) (Y' : Frontier) : Prop := X' = Y'</code></pre></div></div><p>The two bounds must match before the comparison reads corresponding elements. For records, the checker follows the fields recursively and verifies that each leaf is compared once. Renaming the predicate leaves this rule unchanged.</p></section>
+<section id="termination"><div class="kicker">§ 08</div><h2>Termination</h2><p>Direct recursion requires a <code>Subprogram_Variant</code> with one bounded scalar parameter. The script emits a measure and asks Lean to prove a strict decrease at every recursive call. The input range prevents an increasing argument from escaping the machine bound.</p><div class="pair"><div class="src lean"><div class="tag">Decreases → N</div><pre><code><b>termination_by</b> N'
+<b>decreasing_by</b> all_goals <em>ada_bounds</em> [Fits]</code></pre></div><div class="src lean"><div class="tag">Increases → Offset</div><pre><code><b>termination_by</b> maxInt - Offset'
+<b>decreasing_by</b> all_goals first | exact Nat.sub_lt_sub_left (<b>by</b> <em>ada_bounds</em> [Fits]) Child'.property.1 | <em>ada_bounds</em> [Fits]</code></pre></div></div>
+<h3>A recursive result justifies the next call</h3><p><code>Reached</code> consumes a shorter prefix. <code>Denotation</code> moves forward through the tokens. When it finds an opening delimiter, it enters a child at <code>Offset + 1</code> and then resumes at the position returned by that child.</p><div class="src "><div class="tag">regexp_positions.adb · nested call</div><pre><code><b>when</b> Open   =&gt;
+                 (<b>declare</b>
+                    Child : constant Fragment :=
+                      Denotation (Code, A, B, I, None, Epsilon);
+                  <b>begin</b>
+                    Denotation
+                      (Code,
+                       A,
+                       B,
+                       Child.Through,
+                       Sum,
+                       Join (Term, Child.Value))),</code></pre></div><p>The child’s postcondition places <code>Through</code> between its starting offset and the code length. Its lower bound proves strict progress relative to the parent. Its upper bound proves that resumption stays in range. The generated tactic tries the local result’s lower-bound proof before general arithmetic. Lean checks the decrease either way.</p><aside><strong>What the variant covers.</strong> The measure belongs to the exported recursion. An imperative function used through its contract contributes no translated loop or recursive body whose termination Lean could establish.</aside></section>
+<section id="wrapper"><div class="kicker">§ 09</div><h2>The Regexp proof</h2><p>Regexp uses both proof techniques. One step of the recurrence follows directly from the export. Whole-string acceptance uses a more natural Lean model of regular languages and a separate correspondence proof.</p>
+<h3>Direct proof of the step lemma</h3><div class="src "><div class="tag">regexp_positions.adb:266–276</div><pre><code>procedure Lemma_Step
+  (Code : Symbols; Text : String; N : Positive; A : Frontier)
+<b>with</b>
+  Ghost =&gt; Static,
+  <em>Pre</em>   =&gt;
+    Fits (Code, A)
+    <b>and then</b> N &lt;= Text'Length
+    <b>and then</b> Same (A, Reached (Code, Text, N - 1)),
+  <em>Post</em>  =&gt;
+    Same
+      (Move (Code, A, Text (Text'First + (N - 1))), Reached (Code, Text, N))</code></pre></div><p>Assume a positive prefix length <code>N</code>, a suitably shaped frontier <code>A</code>, and a prefix that fits in the input. If <code>A</code> is exactly the frontier after <code>N − 1</code> characters, the next move must give the frontier after <code>N</code> characters. The translated premise uses equality of entire arrays, including both bounds.</p><details><summary>Read the full generated proposition</summary><div class="src lean"><div class="tag">Generated.lean · Lemma_Step</div><pre><code><b>def</b> Lemma_Step : Prop :=
+  ∀ (Code' : Symbols) (Text' : Ada.Text) (N' : Nat) (A' : Frontier) (_h0 : (1 ≤ N' ∧ N' ≤ 2147483647)) (_h1 : ((Fits Code' A') = true)) (_h2 : (N' ≤ Text'.data.length)) (_h3 : (<b>have</b> _arg1 := (Reached Code' Text' (sub N' 1 (<b>by</b> <em>ada_bounds</em> [Fits])) (<b>by</b> <em>ada_bounds</em> [Fits]) (<b>by</b> <em>ada_bounds</em> [Fits])); <b>have</b> _p_arg1 := _arg1.property; Regexp_Positions_Same A' _arg1.val)), <b>have</b> _boundsCode' := Code'.info; <b>have</b> _boundsText' := Text'.info; <b>have</b> _boundsA' := A'.info; ((<b>have</b> _arg2 := (Move Code' A' (Text'.get (add (natBound Text'.first (<b>by</b> <b>have</b> _copy1 := _h1; <b>have</b> _copy2 := _h2; <b>have</b> _copy3 := _h3; <em>ada_bounds</em> [Fits])) (sub N' 1 (<b>by</b> <b>have</b> _copy1 := _h1; <b>have</b> _copy2 := _h2; <b>have</b> _copy3 := _h3; <em>ada_bounds</em> [Fits])) (<b>by</b> <b>have</b> _copy1 := _h1; <b>have</b> _copy2 := _h2; <b>have</b> _copy3 := _h3; <em>ada_bounds</em> [Fits])) (<b>by</b> <b>have</b> _copy1 := _h1; <b>have</b> _copy2 := _h2; <b>have</b> _copy3 := _h3; <em>ada_bounds</em> [Fits])) (<b>by</b> <b>have</b> _copy1 := _h1; <b>have</b> _copy2 := _h2; <b>have</b> _copy3 := _h3; <em>ada_bounds</em> [Fits])); <b>have</b> _p_arg2 := _arg2.property; <b>have</b> _arg3 := (Reached Code' Text' N' (<b>by</b> <b>have</b> _copy1 := _h1; <b>have</b> _copy2 := _h2; <b>have</b> _copy3 := _h3; <em>ada_bounds</em> [Fits]) (<b>by</b> <b>have</b> _copy1 := _h1; <b>have</b> _copy2 := _h2; <b>have</b> _copy3 := _h3; <em>ada_bounds</em> [Fits])); <b>have</b> _p_arg3 := _arg3.property; Regexp_Positions_Same _arg2.val _arg3.val))</code></pre></div></details><div class="src lean"><div class="tag">Correspondence.lean · direct proof</div><pre><code>private <b>theorem</b> move_congr (x : Byte) (a' : Frontier) (fit' : Fits c a' = true)
+    (equal : a = a') : (Move c a x fit).val = (Move c a' x fit').val := <b>by</b>
+  subst a'
+  rfl
+
+<b>theorem</b> lemma_step : Lemma_Step := <b>by</b>
+  intro code text n row pos fits size same
+  simp only [Regexp_Positions_Same] at same ⊢
+  conv =&gt; rhs; rw [Reached]
+  simp only [show n ≠ 0 <b>by</b> <em>omega</em>, ↓reduceDIte]
+  exact move_congr _ _ _ _ _ _ same</code></pre></div><p><code>intro</code> introduces the parameters and premises. The proof unfolds the equality predicate and rewrites the right side with the recurrence for <code>Reached</code>. Positivity rules out the zero branch. <code>move_congr</code> then replaces equal input frontiers even though their calls carry separate proofs of <code>Fits</code>.</p>
+<h3>Transferring the language theorem</h3><p>The independent model in <code>Packed.lean</code> works with lists of symbols, languages and rows of words. The wrapper interprets each SPARK symbol, views a correctly bounded array as a native row and restricts each abstract set of positions to the 64 bits of the current word.</p><div class="tbl"><table><thead><tr><th>Proof in Correspondence.lean</th><th>What it connects</th></tr></thead><tbody><tr><td><code>choose_eq</code>, <code>join_eq</code>, <code>multiply_eq</code>, <code>leaf_eq</code></td><td>Primitive operations on packed effects agree with choice, concatenation, repetition and a single position in the native algebra.</td></tr>
+<tr><td><code>denotation_eq</code>, <code>project_eq</code></td><td>The recursive traversal agrees on both the computed effect and the position where it stops. This handles resumption after a group.</td></tr>
+<tr><td><code>letters_eq</code>, <code>move_eq</code>, <code>start_eq</code></td><td>The byte predicate, the initial frontier and each single-byte update agree at every valid word and bit index.</td></tr>
+<tr><td><code>reached_eq</code>, <code>accepting_eq</code></td><td>Induction over a prefix proves agreement of the complete rows. Both acceptance tests then make the same decision.</td></tr>
+<tr><td><code>language_eq</code>, <code>language_correct</code></td><td>Use the entire input prefix, then rewrite by the native language theorem. Empty code has the special behavior of matching every input.</td></tr></tbody></table></div><div class="src lean"><div class="tag">Correspondence.lean · the final transfer</div><pre><code><b>theorem</b> language_eq (t : Text) (hc : c.first = 1) :
+    Language c t hc = language c.native t.data := <b>by</b>
+  simp only [Language, accepting_eq, reached_eq, List.take_length]
+  rfl
+
+<b>theorem</b> language_correct (t : Text) (hc : c.first = 1) :
+    Language c t hc ↔ c.native = [] ∨ interpret (languageOps (testLetter c.native)) c.native t.data := <b>by</b>
+  rw [language_eq, Glushkov.language_correct]</code></pre></div><aside><strong>Scope of the theorem.</strong> The argument starts from a one-based stream of parsed tokens and a bounded string. It covers Boolean acceptance. Parsing raw pattern syntax, proving imperative implementations against their contracts, and Regpat capture preference are separate tasks.</aside></section>
+<section id="catalogue"><div class="kicker">§ 10</div><h2>All 44 translations</h2><p>Expand a declaration to compare the SPARK source with its exact generated Lean text. The catalogue groups the two selected roots and their dependencies by kind. For imperative bodies, the Ada panel stops at the contract. Separate expression completions appear below their specifications.</p><div class="gridlinks"><a href="#group-Lemma">Ghost lemma (1)</a><a href="#group-Contract">Functions from contracts (4)</a><a href="#group-Expression">Expression functions (20)</a><a href="#group-Equality">Logical equalities (3)</a><a href="#group-Type">Types and subtypes (13)</a><a href="#group-Constant">Constants (3)</a></div><h3 id="group-Lemma">Ghost lemma</h3>
+<details id="fn-Lemma_Step"><summary><span class="kind contract">Lemma</span><code>Lemma_Step</code></summary><div class="pair"><div class="src "><div class="tag">regexp_positions.adb:266–276</div><pre><code>procedure Lemma_Step
+  (Code : Symbols; Text : String; N : Positive; A : Frontier)
+<b>with</b>
+  Ghost =&gt; Static,
+  <em>Pre</em>   =&gt;
+    Fits (Code, A)
+    <b>and then</b> N &lt;= Text'Length
+    <b>and then</b> Same (A, Reached (Code, Text, N - 1)),
+  <em>Post</em>  =&gt;
+    Same
+      (Move (Code, A, Text (Text'First + (N - 1))), Reached (Code, Text, N))</code></pre></div><div class="src lean"><div class="tag">Generated.lean · Lemma_Step</div><pre><code><b>def</b> Lemma_Step : Prop :=
+  ∀ (Code' : Symbols) (Text' : Ada.Text) (N' : Nat) (A' : Frontier) (_h0 : (1 ≤ N' ∧ N' ≤ 2147483647)) (_h1 : ((Fits Code' A') = true)) (_h2 : (N' ≤ Text'.data.length)) (_h3 : (<b>have</b> _arg1 := (Reached Code' Text' (sub N' 1 (<b>by</b> <em>ada_bounds</em> [Fits])) (<b>by</b> <em>ada_bounds</em> [Fits]) (<b>by</b> <em>ada_bounds</em> [Fits])); <b>have</b> _p_arg1 := _arg1.property; Regexp_Positions_Same A' _arg1.val)), <b>have</b> _boundsCode' := Code'.info; <b>have</b> _boundsText' := Text'.info; <b>have</b> _boundsA' := A'.info; ((<b>have</b> _arg2 := (Move Code' A' (Text'.get (add (natBound Text'.first (<b>by</b> <b>have</b> _copy1 := _h1; <b>have</b> _copy2 := _h2; <b>have</b> _copy3 := _h3; <em>ada_bounds</em> [Fits])) (sub N' 1 (<b>by</b> <b>have</b> _copy1 := _h1; <b>have</b> _copy2 := _h2; <b>have</b> _copy3 := _h3; <em>ada_bounds</em> [Fits])) (<b>by</b> <b>have</b> _copy1 := _h1; <b>have</b> _copy2 := _h2; <b>have</b> _copy3 := _h3; <em>ada_bounds</em> [Fits])) (<b>by</b> <b>have</b> _copy1 := _h1; <b>have</b> _copy2 := _h2; <b>have</b> _copy3 := _h3; <em>ada_bounds</em> [Fits])) (<b>by</b> <b>have</b> _copy1 := _h1; <b>have</b> _copy2 := _h2; <b>have</b> _copy3 := _h3; <em>ada_bounds</em> [Fits])); <b>have</b> _p_arg2 := _arg2.property; <b>have</b> _arg3 := (Reached Code' Text' N' (<b>by</b> <b>have</b> _copy1 := _h1; <b>have</b> _copy2 := _h2; <b>have</b> _copy3 := _h3; <em>ada_bounds</em> [Fits]) (<b>by</b> <b>have</b> _copy1 := _h1; <b>have</b> _copy2 := _h2; <b>have</b> _copy3 := _h3; <em>ada_bounds</em> [Fits])); <b>have</b> _p_arg3 := _arg3.property; Regexp_Positions_Same _arg2.val _arg3.val))</code></pre></div></div></details>
+<h3 id="group-Contract">Functions from contracts</h3>
+<details id="fn-Group"><summary><span class="kind contract">Contract</span><code>Group</code></summary><div class="pair"><div class="src "><div class="tag">regexp_positions.adb:166–177</div><pre><code><b>function</b> Group
+  (Code : Symbols; A : Frontier; B : Chunk; Offset : Natural)
+   <b>return</b> Fragment
+<b>with</b>
+  <em>Pre</em>                =&gt;
+    Fits (Code, A) and B <b>in</b> A'Range and Offset &lt;= Code'Length,
+  <em>Post</em>               =&gt; Group'Result.Through <b>in</b> Offset .. Code'Length,
+  <em>Subprogram_Variant</em> =&gt; (Increases =&gt; Offset);
+pragma
+  <em>Postcondition</em>
+    (Static =&gt;
+       Same (Group'Result, Denotation (Code, A, B, Offset, None, Epsilon)));</code></pre></div><div class="src lean"><div class="tag">Generated.lean · Group</div><pre><code><b>def</b> Group (Code' : Symbols) (A' : Frontier) (B' : Nat) (Offset' : Nat) (_h0 : (0 ≤ B' ∧ B' ≤ 33554431)) (_h1 : (0 ≤ Offset' ∧ Offset' ≤ 2147483647)) (_h2 : (((Fits Code' A') = true) ∧ (A'.first ≤ ↑B' ∧ (↑B' : Int) ≤ A'.last) ∧ (Offset' ≤ Code'.data.length))) : {_result : Fragment // ((Offset' ≤ _result.Through.val ∧ _result.Through.val ≤ Code'.data.length))} :=
+  <b>have</b> _boundsCode' := Code'.info;
+  <b>have</b> _boundsA' := A'.info;
+  (<b>have</b> _r := (Denotation Code' A' B' Offset' (None) (Epsilon) (<b>by</b> <b>have</b> _copy2 := _h2; <em>ada_bounds</em> [Fits]) (<b>by</b> <b>have</b> _copy2 := _h2; <em>ada_bounds</em> [Fits]) (<b>by</b> <b>have</b> _copy2 := _h2; <em>ada_bounds</em> [Fits])); <b>have</b> _p := _r.property; ⟨_r.val, <b>by</b> <b>have</b> _copy2 := _h2; <em>ada_bounds</em> [Fits]⟩)</code></pre></div></div></details>
+
+<details id="fn-Leaf"><summary><span class="kind contract">Contract</span><code>Leaf</code></summary><div class="pair"><div class="src "><div class="tag">regexp_positions.adb:9–19</div><pre><code><b>function</b> Leaf (I : Positive; A : Frontier; B : Chunk) <b>return</b> Effect
+<b>with</b>
+  <em>Pre</em>  =&gt; I / Width <b>in</b> A'Range,
+  Inline,
+  <em>Post</em> =&gt;
+    (Static =&gt;
+       not Leaf'Result.Nullable
+       and Leaf'Result.Marked_Last = A (I / Width) (I mod Width)
+       and Leaf'Result.Targets = Zero
+       and (<b>for all</b> J <b>in</b> Bit =&gt;
+              Leaf'Result.First (J) = (B * Width + J = I)))</code></pre></div><div class="src lean"><div class="tag">Generated.lean · Leaf</div><pre><code><b>def</b> Leaf (I' : Nat) (A' : Frontier) (B' : Nat) (_h0 : (1 ≤ I' ∧ I' ≤ 2147483647)) (_h1 : (0 ≤ B' ∧ B' ≤ 33554431)) (_h2 : (A'.first ≤ ↑(I' / 64) ∧ (↑(I' / 64) : Int) ≤ A'.last)) : Effect :=
+  <b>have</b> _boundsA' := A'.info;
+  ⟨false, (<b>fun</b> _i =&gt; <b>let</b> J' := _i.val; (decide ((add (mul B' Width (<b>by</b> <b>have</b> _copy2 := _h2; <em>ada_bounds</em> [Width])) J' (<b>by</b> <b>have</b> _copy2 := _h2; <em>ada_bounds</em> [Width])) = I'))), ((A'.get (I' / 64) (<b>by</b> <b>have</b> _copy2 := _h2; <em>ada_bounds</em> [Width])) ⟨(I' % 64), <b>by</b> <b>have</b> _copy2 := _h2; <em>ada_bounds</em> [Width]⟩), Zero⟩</code></pre></div></div></details>
+
+<details id="fn-Letters"><summary><span class="kind contract">Contract</span><code>Letters</code></summary><div class="pair"><div class="src "><div class="tag">regexp_positions.ads:85–89</div><pre><code><b>function</b> Letters (Code : Symbols; C : Character; B : Chunk) <b>return</b> Mask
+<b>with</b>
+  <em>Post</em> =&gt;
+    (Static =&gt;
+       (<b>for all</b> J <b>in</b> Bit =&gt; Letters'Result (J) = Test (Code, C, B, J)));</code></pre></div><div class="src lean"><div class="tag">Generated.lean · Letters</div><pre><code><b>def</b> Letters (Code' : Symbols) (C' : Byte) (B' : Nat) (_h0 : (0 ≤ B' ∧ B' ≤ 33554431)) : Mask :=
+  <b>have</b> _boundsCode' := Code'.info;
+  <b>have</b> _byteC' := C'.isLt;
+  (<b>fun</b> _i =&gt; <b>let</b> J' := _i.val; (Test Code' C' B' J' (<b>by</b> <em>ada_bounds</em> []) (<b>by</b> <em>ada_bounds</em> [])))</code></pre></div></div></details>
+
+<details id="fn-Move"><summary><span class="kind contract">Contract</span><code>Move</code></summary><div class="pair"><div class="src "><div class="tag">regexp_positions.ads:108–114</div><pre><code><b>function</b> Move (Code : Symbols; A : Frontier; C : Character) <b>return</b> Frontier
+<b>with</b> <em>Pre</em> =&gt; Fits (Code, A), <em>Post</em> =&gt; Fits (Code, Move'Result);
+pragma
+  <em>Postcondition</em>
+    (Static =&gt;
+       (<b>for all</b> B <b>in</b> A'Range =&gt;
+          Identical (Move'Result (B), Delta_Word (Code, A, C, B))));</code></pre></div><div class="src lean"><div class="tag">Generated.lean · Move</div><pre><code><b>def</b> Move (Code' : Symbols) (A' : Frontier) (C' : Byte) (_h0 : ((Fits Code' A') = true)) : {_result : Frontier // (((Fits Code' _result) = true))} :=
+  <b>have</b> _boundsCode' := Code'.info;
+  <b>have</b> _boundsA' := A'.info;
+  <b>have</b> _byteC' := C'.isLt;
+  <b>have</b> _shape : ∀ _result : Frontier, (((Fits Code' _result) = true)) → _result.first = A'.first ∧ _result.last = A'.last := <b>by</b> intro _result _post; <em>ada_bounds</em> [Fits];
+  ⟨(Arr.build (natBound A'.first (<b>by</b> <b>have</b> _copy0 := _h0; <em>ada_bounds</em> [Fits])) (natBound A'.last (<b>by</b> <b>have</b> _copy0 := _h0; <em>ada_bounds</em> [Fits])) (<b>by</b> <b>have</b> _copy0 := _h0; <em>ada_bounds</em> [Fits]) (<b>fun</b> B' _hi =&gt; (Delta_Word Code' A' C' B' (<b>by</b> <b>have</b> _copy0 := _h0; <em>ada_bounds</em> [Fits]) (<b>by</b> <b>have</b> _copy0 := _h0; <em>ada_bounds</em> [Fits]) (<b>by</b> <b>have</b> _copy0 := _h0; <em>ada_bounds</em> [Fits])))), <b>by</b> <b>have</b> _copy0 := _h0; <em>ada_bounds</em> [Fits]⟩</code></pre></div></div></details>
+<h3 id="group-Expression">Expression functions</h3>
+<details id="fn-Accepting"><summary><span class="kind ">Expression</span><code>Accepting</code></summary><div class="pair"><div class="src "><div class="tag">regexp_positions.ads:128–130</div><pre><code><b>function</b> Accepting (Code : Symbols; A : Frontier) <b>return</b> Boolean
+<b>is</b> (Code'Length = 0 <b>or else</b> Final (Project (Code, A, 0), A (0) (0)))
+<b>with</b> <em>Pre</em> =&gt; Fits (Code, A);</code></pre></div><div class="src lean"><div class="tag">Generated.lean · Accepting</div><pre><code><b>def</b> Accepting (Code' : Symbols) (A' : Frontier) (_h0 : ((Fits Code' A') = true)) : Bool :=
+  <b>have</b> _boundsCode' := Code'.info;
+  <b>have</b> _boundsA' := A'.info;
+  (<b>if</b> _h : (Code'.data.length = 0) <b>then</b> true <b>else</b> (Final (Project Code' A' 0 (<b>by</b> <b>have</b> _copy0 := _h0; <em>ada_bounds</em> [Fits]) (<b>by</b> <b>have</b> _copy0 := _h0; <em>ada_bounds</em> [Fits]) (<b>by</b> <b>have</b> _copy0 := _h0; <em>ada_bounds</em> [Fits])) ((A'.get 0 (<b>by</b> <b>have</b> _copy0 := _h0; <em>ada_bounds</em> [Fits])) ⟨0, <b>by</b> <b>have</b> _copy0 := _h0; <em>ada_bounds</em> [Fits]⟩)))</code></pre></div></div></details>
+
+<details id="fn-Choose"><summary><span class="kind ">Expression</span><code>Choose</code></summary><div class="pair"><div class="src "><div class="tag">regexp_positions.ads:46–51</div><pre><code><b>function</b> Choose (X, Y : Effect) <b>return</b> Effect
+<b>is</b> ((X.Nullable or Y.Nullable,
+     X.First or Y.First,
+     X.Marked_Last or Y.Marked_Last,
+     X.Targets or Y.Targets))
+<b>with</b> Inline;</code></pre></div><div class="src lean"><div class="tag">Generated.lean · Choose</div><pre><code><b>def</b> Choose (X' : Effect) (Y' : Effect) : Effect :=
+  ⟨(X'.Nullable || Y'.Nullable), (arrayOr X'.First Y'.First), (X'.Marked_Last || Y'.Marked_Last), (arrayOr X'.Targets Y'.Targets)⟩</code></pre></div></div></details>
+
+<details id="fn-Contains"><summary><span class="kind ">Expression</span><code>Contains</code></summary><div class="pair"><div class="src "><div class="tag">pattern_bytes.ads:29–31</div><pre><code><b>function</b> Contains (Set : Byte_Set; C : Character) <b>return</b> Boolean
+<b>is</b> ((Set (Part (C)) and Mask (C)) /= 0)
+<b>with</b> Inline;</code></pre></div><div class="src lean"><div class="tag">Generated.lean · Contains</div><pre><code><b>def</b> Contains (Set' : Byte_Set) (C' : Byte) : Bool :=
+  <b>have</b> _byteC' := C'.isLt;
+  (decide ((((<b>have</b> _ix := (Part C'); <b>have</b> _p := _ix.property; Set' ⟨_ix.val, <b>by</b> <em>ada_bounds</em> []⟩) : Byte_Value) &amp;&amp;&amp; (Pattern_Bytes_Mask C')) ≠ 0))</code></pre></div></div></details>
+
+<details id="fn-Delta_Word"><summary><span class="kind ">Expression</span><code>Delta_Word</code></summary><div class="pair"><div class="src "><div class="tag">regexp_positions.ads:102–106</div><pre><code><b>function</b> Delta_Word
+  (Code : Symbols; A : Frontier; C : Character; B : Chunk) <b>return</b> Mask
+<b>is</b> (Intersect
+      (Eligible (Project (Code, A, B), A (0) (0)), Letters (Code, C, B)))
+<b>with</b> <em>Pre</em> =&gt; Fits (Code, A) <b>and then</b> B <b>in</b> A'Range;</code></pre></div><div class="src lean"><div class="tag">Generated.lean · Delta_Word</div><pre><code><b>def</b> Delta_Word (Code' : Symbols) (A' : Frontier) (C' : Byte) (B' : Nat) (_h0 : (0 ≤ B' ∧ B' ≤ 33554431)) (_h1 : ((Fits Code' A') = true)) (_h2 : (A'.first ≤ ↑B' ∧ (↑B' : Int) ≤ A'.last)) : Mask :=
+  <b>have</b> _boundsCode' := Code'.info;
+  <b>have</b> _boundsA' := A'.info;
+  <b>have</b> _byteC' := C'.isLt;
+  (Intersect (Eligible (Project Code' A' B' (<b>by</b> <b>have</b> _copy1 := _h1; <b>have</b> _copy2 := _h2; <em>ada_bounds</em> [Fits]) (<b>by</b> <b>have</b> _copy1 := _h1; <b>have</b> _copy2 := _h2; <em>ada_bounds</em> [Fits]) (<b>by</b> <b>have</b> _copy1 := _h1; <b>have</b> _copy2 := _h2; <em>ada_bounds</em> [Fits])) ((A'.get 0 (<b>by</b> <b>have</b> _copy1 := _h1; <b>have</b> _copy2 := _h2; <em>ada_bounds</em> [Fits])) ⟨0, <b>by</b> <b>have</b> _copy1 := _h1; <b>have</b> _copy2 := _h2; <em>ada_bounds</em> [Fits]⟩)) (Letters Code' C' B' (<b>by</b> <b>have</b> _copy1 := _h1; <b>have</b> _copy2 := _h2; <em>ada_bounds</em> [Fits])))</code></pre></div></div></details>
+
+<details id="fn-Denotation"><summary><span class="kind ">Expression</span><code>Denotation</code></summary><div class="pair"><div class="src "><div class="tag">regexp_positions.adb:115–126 · regexp_positions.adb:128–164</div><pre><code><b>function</b> Denotation
+  (Code      : Symbols;
+   A         : Frontier;
+   B         : Chunk;
+   Offset    : Natural;
+   Sum, Term : Effect) <b>return</b> Fragment
+<b>with</b>
+  Ghost              =&gt; Static,
+  <em>Pre</em>                =&gt;
+    Fits (Code, A) and B <b>in</b> A'Range and Offset &lt;= Code'Length,
+  <em>Post</em>               =&gt; Denotation'Result.Through <b>in</b> Offset .. Code'Length,
+  <em>Subprogram_Variant</em> =&gt; (Increases =&gt; Offset);
+
+<b>function</b> Denotation
+  (Code      : Symbols;
+   A         : Frontier;
+   B         : Chunk;
+   Offset    : Natural;
+   Sum, Term : Effect) <b>return</b> Fragment
+<b>is</b> (<b>if</b> Offset = Code'Length
+    <b>then</b> (Choose (Sum, Term), Offset)
+    <b>else</b>
+      (<b>declare</b>
+         I : constant Positive := Offset + 1;
+         T : constant Symbol := Code (I);
+       <b>begin</b>
+         (<b>case</b> T.Op <b>is</b>
+            <b>when</b> Letter =&gt;
+              Denotation
+                (Code,
+                 A,
+                 B,
+                 I,
+                 Sum,
+                 Join (Term, Multiply (Leaf (I, A, B), T.Repeat))),
+            <b>when</b> Open   =&gt;
+              (<b>declare</b>
+                 Child : constant Fragment :=
+                   Denotation (Code, A, B, I, None, Epsilon);
+               <b>begin</b>
+                 Denotation
+                   (Code,
+                    A,
+                    B,
+                    Child.Through,
+                    Sum,
+                    Join (Term, Child.Value))),
+            <b>when</b> Close  =&gt; (Multiply (Choose (Sum, Term), T.Repeat), I),
+            <b>when</b> Bar    =&gt;
+              Denotation (Code, A, B, I, Choose (Sum, Term), Epsilon))));</code></pre></div><div class="src lean"><div class="tag">Generated.lean · Denotation</div><pre><code><b>def</b> Denotation (Code' : Symbols) (A' : Frontier) (B' : Nat) (Offset' : Nat) (Sum' : Effect) (Term' : Effect) (_h0 : (0 ≤ B' ∧ B' ≤ 33554431)) (_h1 : (0 ≤ Offset' ∧ Offset' ≤ 2147483647)) (_h2 : (((Fits Code' A') = true) ∧ (A'.first ≤ ↑B' ∧ (↑B' : Int) ≤ A'.last) ∧ (Offset' ≤ Code'.data.length))) : {_result : Fragment // ((Offset' ≤ _result.Through.val ∧ _result.Through.val ≤ Code'.data.length))} :=
+  <b>have</b> _boundsCode' := Code'.info;
+  <b>have</b> _boundsA' := A'.info;
+  (<b>if</b> _h : (Offset' = Code'.data.length) <b>then</b> ⟨⟨(Choose Sum' Term'), ⟨Offset', <b>by</b> <b>have</b> _copy2 := _h2; <em>ada_bounds</em> [Fits]⟩⟩, <b>by</b> <b>have</b> _copy2 := _h2; <em>ada_bounds</em> [Fits]⟩ <b>else</b> (<b>let</b> I' : Nat := (checked 1 2147483647 (add Offset' 1 (<b>by</b> <b>have</b> _copy2 := _h2; <em>ada_bounds</em> [Fits])) (<b>by</b> <b>have</b> _copy2 := _h2; <em>ada_bounds</em> [Fits]));
+        <b>let</b> T' : Symbol := (Code'.get I' (<b>by</b> <b>have</b> _copy2 := _h2; <em>ada_bounds</em> [Fits]));
+        (<b>match</b> T'.Op <b>with</b>
+      | Kind.Letter =&gt; (<b>have</b> _r := (Denotation Code' A' B' I' Sum' (Join Term' (Multiply (Leaf I' A' B' (<b>by</b> <b>have</b> _copy2 := _h2; <em>ada_bounds</em> [Fits]) (<b>by</b> <b>have</b> _copy2 := _h2; <em>ada_bounds</em> [Fits]) (<b>by</b> <b>have</b> _copy2 := _h2; <em>ada_bounds</em> [Fits])) T'.Repeat)) (<b>by</b> <b>have</b> _copy2 := _h2; <em>ada_bounds</em> [Fits]) (<b>by</b> <b>have</b> _copy2 := _h2; <em>ada_bounds</em> [Fits]) (<b>by</b> <b>have</b> _copy2 := _h2; <em>ada_bounds</em> [Fits])); <b>have</b> _p := _r.property; ⟨_r.val, <b>by</b> <b>have</b> _copy2 := _h2; <em>ada_bounds</em> [Fits]⟩)
+      | Kind.Open =&gt; (<b>have</b> Child' := (Denotation Code' A' B' I' (None) (Epsilon) (<b>by</b> <b>have</b> _copy2 := _h2; <em>ada_bounds</em> [Fits]) (<b>by</b> <b>have</b> _copy2 := _h2; <em>ada_bounds</em> [Fits]) (<b>by</b> <b>have</b> _copy2 := _h2; <em>ada_bounds</em> [Fits]));
+        <b>have</b> _pChild' := Child'.property;
+        (<b>have</b> _r := (Denotation Code' A' B' Child'.val.Through.val Sum' (Join Term' Child'.val.Value) (<b>by</b> <b>have</b> _copy2 := _h2; <em>ada_bounds</em> [Fits]) (<b>by</b> <b>have</b> _copy2 := _h2; <em>ada_bounds</em> [Fits]) (<b>by</b> <b>have</b> _copy2 := _h2; <em>ada_bounds</em> [Fits])); <b>have</b> _p := _r.property; ⟨_r.val, <b>by</b> <b>have</b> _copy2 := _h2; <em>ada_bounds</em> [Fits]⟩))
+      | Kind.Close =&gt; ⟨⟨(Multiply (Choose Sum' Term') T'.Repeat), ⟨I', <b>by</b> <b>have</b> _copy2 := _h2; <em>ada_bounds</em> [Fits]⟩⟩, <b>by</b> <b>have</b> _copy2 := _h2; <em>ada_bounds</em> [Fits]⟩
+      | Kind.Bar =&gt; (<b>have</b> _r := (Denotation Code' A' B' I' (Choose Sum' Term') (Epsilon) (<b>by</b> <b>have</b> _copy2 := _h2; <em>ada_bounds</em> [Fits]) (<b>by</b> <b>have</b> _copy2 := _h2; <em>ada_bounds</em> [Fits]) (<b>by</b> <b>have</b> _copy2 := _h2; <em>ada_bounds</em> [Fits])); <b>have</b> _p := _r.property; ⟨_r.val, <b>by</b> <b>have</b> _copy2 := _h2; <em>ada_bounds</em> [Fits]⟩))))
+<b>termination_by</b> maxInt - Offset'
+<b>decreasing_by</b> all_goals first | exact Nat.sub_lt_sub_left (<b>by</b> <em>ada_bounds</em> [Fits]) Child'.property.1 | <em>ada_bounds</em> [Fits]</code></pre></div></div></details>
+
+<details id="fn-Eligible"><summary><span class="kind ">Expression</span><code>Eligible</code></summary><div class="pair"><div class="src "><div class="tag">regexp_positions.ads:72–74</div><pre><code><b>function</b> Eligible (E : Effect; Start : Boolean) <b>return</b> Mask
+<b>is</b> (<b>if</b> Start <b>then</b> E.Targets or E.First <b>else</b> E.Targets)
+<b>with</b> Inline;</code></pre></div><div class="src lean"><div class="tag">Generated.lean · Eligible</div><pre><code><b>def</b> Eligible (E' : Effect) (Start' : Bool) : Mask :=
+  (<b>if</b> _h : (Start' = true) <b>then</b> (arrayOr E'.Targets E'.First) <b>else</b> E'.Targets)</code></pre></div></div></details>
+
+<details id="fn-Epsilon"><summary><span class="kind ">Expression</span><code>Epsilon</code></summary><div class="pair"><div class="src "><div class="tag">regexp_positions.ads:41–42</div><pre><code><b>function</b> Epsilon <b>return</b> Effect
+<b>is</b> ((True, Zero, False, Zero));</code></pre></div><div class="src lean"><div class="tag">Generated.lean · Epsilon</div><pre><code><b>def</b> Epsilon  : Effect :=
+  ⟨true, Zero, false, Zero⟩</code></pre></div></div></details>
+
+<details id="fn-Final"><summary><span class="kind ">Expression</span><code>Final</code></summary><div class="pair"><div class="src "><div class="tag">regexp_positions.ads:75–77</div><pre><code><b>function</b> Final (E : Effect; Start : Boolean) <b>return</b> Boolean
+<b>is</b> (E.Marked_Last or (Start and E.Nullable))
+<b>with</b> Inline;</code></pre></div><div class="src lean"><div class="tag">Generated.lean · Final</div><pre><code><b>def</b> Final (E' : Effect) (Start' : Bool) : Bool :=
+  (E'.Marked_Last || (Start' &amp;&amp; E'.Nullable))</code></pre></div></div></details>
+
+<details id="fn-Fits"><summary><span class="kind ">Expression</span><code>Fits</code></summary><div class="pair"><div class="src "><div class="tag">regexp_positions.ads:28–30</div><pre><code><b>function</b> Fits (Code : Symbols; A : Frontier) <b>return</b> Boolean
+<b>is</b> (Code'First = 1 and A'First = 0 and A'Last = Code'Length / Width)
+<b>with</b> Inline;</code></pre></div><div class="src lean"><div class="tag">Generated.lean · Fits</div><pre><code><b>def</b> Fits (Code' : Symbols) (A' : Frontier) : Bool :=
+  <b>have</b> _boundsCode' := Code'.info;
+  <b>have</b> _boundsA' := A'.info;
+  (((decide (Code'.first = (↑1 : Int))) &amp;&amp; (decide (A'.first = (↑0 : Int)))) &amp;&amp; (decide (A'.last = (↑(Code'.data.length / 64) : Int))))</code></pre></div></div></details>
+
+<details id="fn-Intersect"><summary><span class="kind ">Expression</span><code>Intersect</code></summary><div class="pair"><div class="src "><div class="tag">regexp_positions.ads:99–101</div><pre><code><b>function</b> Intersect (X, Y : Mask) <b>return</b> Mask
+<b>is</b> (X and Y)
+<b>with</b> Inline;</code></pre></div><div class="src lean"><div class="tag">Generated.lean · Intersect</div><pre><code><b>def</b> Intersect (X' : Mask) (Y' : Mask) : Mask :=
+  (arrayAnd X' Y')</code></pre></div></div></details>
+
+<details id="fn-Join"><summary><span class="kind ">Expression</span><code>Join</code></summary><div class="pair"><div class="src "><div class="tag">regexp_positions.ads:53–58</div><pre><code><b>function</b> Join (X, Y : Effect) <b>return</b> Effect
+<b>is</b> ((X.Nullable and Y.Nullable,
+     (<b>if</b> X.Nullable <b>then</b> X.First or Y.First <b>else</b> X.First),
+     Y.Marked_Last or (Y.Nullable and X.Marked_Last),
+     X.Targets or Y.Targets or (<b>if</b> X.Marked_Last <b>then</b> Y.First <b>else</b> Zero)))
+<b>with</b> Inline;</code></pre></div><div class="src lean"><div class="tag">Generated.lean · Join</div><pre><code><b>def</b> Join (X' : Effect) (Y' : Effect) : Effect :=
+  ⟨(X'.Nullable &amp;&amp; Y'.Nullable), (<b>if</b> _h : (X'.Nullable = true) <b>then</b> (arrayOr X'.First Y'.First) <b>else</b> X'.First), (Y'.Marked_Last || (Y'.Nullable &amp;&amp; X'.Marked_Last)), (arrayOr (arrayOr X'.Targets Y'.Targets) (<b>if</b> _h : (X'.Marked_Last = true) <b>then</b> Y'.First <b>else</b> Zero))⟩</code></pre></div></div></details>
+
+<details id="fn-Language"><summary><span class="kind ">Expression</span><code>Language</code></summary><div class="pair"><div class="src "><div class="tag">regexp_positions.ads:133–135</div><pre><code><b>function</b> Language (Code : Symbols; Text : String) <b>return</b> Boolean
+<b>is</b> (Accepting (Code, Reached (Code, Text, Text'Length)))
+<b>with</b> Ghost =&gt; Static, <em>Pre</em> =&gt; Code'First = 1;</code></pre></div><div class="src lean"><div class="tag">Generated.lean · Language</div><pre><code><b>def</b> Language (Code' : Symbols) (Text' : Ada.Text) (_h0 : (Code'.first = (↑1 : Int))) : Bool :=
+  <b>have</b> _boundsCode' := Code'.info;
+  <b>have</b> _boundsText' := Text'.info;
+  (<b>have</b> _arg1 := (Reached Code' Text' Text'.data.length (<b>by</b> <b>have</b> _copy0 := _h0; <em>ada_bounds</em> []) (<b>by</b> <b>have</b> _copy0 := _h0; <em>ada_bounds</em> [])); <b>have</b> _p_arg1 := _arg1.property; Accepting Code' _arg1.val (<b>by</b> <b>have</b> _copy0 := _h0; <em>ada_bounds</em> []))</code></pre></div></div></details>
+
+<details id="fn-Multiply"><summary><span class="kind ">Expression</span><code>Multiply</code></summary><div class="pair"><div class="src "><div class="tag">regexp_positions.ads:60–67</div><pre><code><b>function</b> Multiply (X : Effect; Q : Multiplier) <b>return</b> Effect
+<b>is</b> ((X.Nullable or Q <b>in</b> Star | Maybe,
+     X.First,
+     X.Marked_Last,
+     (<b>if</b> Q <b>in</b> Star | Plus and X.Marked_Last
+      <b>then</b> X.Targets or X.First
+      <b>else</b> X.Targets)))
+<b>with</b> Inline;</code></pre></div><div class="src lean"><div class="tag">Generated.lean · Multiply</div><pre><code><b>def</b> Multiply (X' : Effect) (Q' : Multiplier) : Effect :=
+  ⟨(X'.Nullable || (decide (Q' = Multiplier.Star ∨ Q' = Multiplier.Maybe))), X'.First, X'.Marked_Last, (<b>if</b> _h : ((Q' = Multiplier.Star ∨ Q' = Multiplier.Plus) ∧ (X'.Marked_Last = true)) <b>then</b> (arrayOr X'.Targets X'.First) <b>else</b> X'.Targets)⟩</code></pre></div></div></details>
+
+<details id="fn-None"><summary><span class="kind ">Expression</span><code>None</code></summary><div class="pair"><div class="src "><div class="tag">regexp_positions.ads:43–44</div><pre><code><b>function</b> None <b>return</b> Effect
+<b>is</b> ((False, Zero, False, Zero));</code></pre></div><div class="src lean"><div class="tag">Generated.lean · None</div><pre><code><b>def</b> None  : Effect :=
+  ⟨false, Zero, false, Zero⟩</code></pre></div></div></details>
+
+<details id="fn-Part"><summary><span class="kind ">Expression</span><code>Part</code></summary><div class="pair"><div class="src "><div class="tag">pattern_bytes.ads:23–25</div><pre><code><b>function</b> Part (C : Character) <b>return</b> Block
+<b>is</b> (Character'Pos (C) / 8)
+<b>with</b> Inline;</code></pre></div><div class="src lean"><div class="tag">Generated.lean · Part</div><pre><code><b>def</b> Part (C' : Byte) : {_result : Nat // ((0 ≤ _result ∧ _result ≤ 31))} :=
+  <b>have</b> _byteC' := C'.isLt;
+  ⟨(C'.val / 8), <b>by</b> <em>ada_bounds</em> []⟩</code></pre></div></div></details>
+
+<details id="fn-Pattern_Bytes_Mask"><summary><span class="kind ">Expression</span><code>Pattern_Bytes_Mask</code><span class="flat">Ada name · Mask</span></summary><div class="pair"><div class="src "><div class="tag">pattern_bytes.ads:26–28</div><pre><code><b>function</b> Mask (C : Character) <b>return</b> Byte_Value
+<b>is</b> (2**(Character'Pos (C) mod 8))
+<b>with</b> Inline;</code></pre></div><div class="src lean"><div class="tag">Generated.lean · Pattern_Bytes_Mask</div><pre><code><b>def</b> Pattern_Bytes_Mask (C' : Byte) : Byte_Value :=
+  <b>have</b> _byteC' := C'.isLt;
+  ((2 : Byte_Value) ^ (C'.val % 8))</code></pre></div></div></details>
+
+<details id="fn-Project"><summary><span class="kind ">Expression</span><code>Project</code></summary><div class="pair"><div class="src "><div class="tag">regexp_positions.ads:69–70 · regexp_positions.adb:231–232</div><pre><code><b>function</b> Project (Code : Symbols; A : Frontier; B : Chunk) <b>return</b> Effect
+<b>with</b> <em>Pre</em> =&gt; Fits (Code, A) <b>and then</b> B <b>in</b> A'Range;
+
+<b>function</b> Project (Code : Symbols; A : Frontier; B : Chunk) <b>return</b> Effect
+<b>is</b> (Group (Code, A, B, 0).Value);</code></pre></div><div class="src lean"><div class="tag">Generated.lean · Project</div><pre><code><b>def</b> Project (Code' : Symbols) (A' : Frontier) (B' : Nat) (_h0 : (0 ≤ B' ∧ B' ≤ 33554431)) (_h1 : ((Fits Code' A') = true)) (_h2 : (A'.first ≤ ↑B' ∧ (↑B' : Int) ≤ A'.last)) : Effect :=
+  <b>have</b> _boundsCode' := Code'.info;
+  <b>have</b> _boundsA' := A'.info;
+  (Group Code' A' B' 0 (<b>by</b> <b>have</b> _copy1 := _h1; <b>have</b> _copy2 := _h2; <em>ada_bounds</em> [Fits]) (<b>by</b> <b>have</b> _copy1 := _h1; <b>have</b> _copy2 := _h2; <em>ada_bounds</em> [Fits]) (<b>by</b> <b>have</b> _copy1 := _h1; <b>have</b> _copy2 := _h2; <em>ada_bounds</em> [Fits])).val.Value</code></pre></div></div></details>
+
+<details id="fn-Reached"><summary><span class="kind ">Expression</span><code>Reached</code></summary><div class="pair"><div class="src "><div class="tag">regexp_positions.ads:116–126</div><pre><code><b>function</b> Reached
+  (Code : Symbols; Text : String; N : Natural) <b>return</b> Frontier
+<b>is</b> (<b>if</b> N = 0
+    <b>then</b> Start (Code)
+    <b>else</b>
+      Move (Code, Reached (Code, Text, N - 1), Text (Text'First + (N - 1))))
+<b>with</b>
+  Ghost              =&gt; Static,
+  <em>Pre</em>                =&gt; Code'First = 1 and N &lt;= Text'Length,
+  <em>Post</em>               =&gt; Fits (Code, Reached'Result),
+  <em>Subprogram_Variant</em> =&gt; (Decreases =&gt; N);</code></pre></div><div class="src lean"><div class="tag">Generated.lean · Reached</div><pre><code><b>def</b> Reached (Code' : Symbols) (Text' : Ada.Text) (N' : Nat) (_h0 : (0 ≤ N' ∧ N' ≤ 2147483647)) (_h1 : ((Code'.first = (↑1 : Int)) ∧ (N' ≤ Text'.data.length))) : {_result : Frontier // (((Fits Code' _result) = true))} :=
+  <b>have</b> _boundsCode' := Code'.info;
+  <b>have</b> _boundsText' := Text'.info;
+  (<b>if</b> _h : (N' = 0) <b>then</b> (<b>have</b> _r := (Start Code' (<b>by</b> <b>have</b> _copy1 := _h1; <em>ada_bounds</em> [Fits])); <b>have</b> _p := _r.property; ⟨_r.val, <b>by</b> <b>have</b> _copy1 := _h1; <em>ada_bounds</em> [Fits]⟩) <b>else</b> (<b>have</b> _r := (<b>have</b> _arg1 := (Reached Code' Text' (sub N' 1 (<b>by</b> <b>have</b> _copy1 := _h1; <em>ada_bounds</em> [Fits])) (<b>by</b> <b>have</b> _copy1 := _h1; <em>ada_bounds</em> [Fits]) (<b>by</b> <b>have</b> _copy1 := _h1; <em>ada_bounds</em> [Fits])); <b>have</b> _p_arg1 := _arg1.property; Move Code' _arg1.val (Text'.get (add (natBound Text'.first (<b>by</b> <b>have</b> _copy1 := _h1; <em>ada_bounds</em> [Fits])) (sub N' 1 (<b>by</b> <b>have</b> _copy1 := _h1; <em>ada_bounds</em> [Fits])) (<b>by</b> <b>have</b> _copy1 := _h1; <em>ada_bounds</em> [Fits])) (<b>by</b> <b>have</b> _copy1 := _h1; <em>ada_bounds</em> [Fits])) (<b>by</b> <b>have</b> _copy1 := _h1; <em>ada_bounds</em> [Fits])); <b>have</b> _p := _r.property; ⟨_r.val, <b>by</b> <b>have</b> _copy1 := _h1; <em>ada_bounds</em> [Fits]⟩))
+<b>termination_by</b> N'
+<b>decreasing_by</b> all_goals <em>ada_bounds</em> [Fits]</code></pre></div></div></details>
+
+<details id="fn-Start"><summary><span class="kind ">Expression</span><code>Start</code></summary><div class="pair"><div class="src "><div class="tag">regexp_positions.ads:91–94</div><pre><code><b>function</b> Start (Code : Symbols) <b>return</b> Frontier
+<b>is</b> ([for I <b>in</b> 0 .. Code'Length / Width =&gt;
+       (<b>if</b> I = 0 <b>then</b> Initial_Mask <b>else</b> Zero)])
+<b>with</b> <em>Pre</em> =&gt; Code'First = 1, <em>Post</em> =&gt; Fits (Code, Start'Result);</code></pre></div><div class="src lean"><div class="tag">Generated.lean · Start</div><pre><code><b>def</b> Start (Code' : Symbols) (_h0 : (Code'.first = (↑1 : Int))) : {_result : Frontier // (((Fits Code' _result) = true))} :=
+  <b>have</b> _boundsCode' := Code'.info;
+  ⟨(Arr.build 0 (Code'.data.length / 64) (<b>by</b> <b>have</b> _copy0 := _h0; <em>ada_bounds</em> [Fits]) (<b>fun</b> I' _hi =&gt; (<b>if</b> _h : (I' = 0) <b>then</b> Initial_Mask <b>else</b> Zero))), <b>by</b> <b>have</b> _copy0 := _h0; <em>ada_bounds</em> [Fits]⟩</code></pre></div></div></details>
+
+<details id="fn-Test"><summary><span class="kind ">Expression</span><code>Test</code></summary><div class="pair"><div class="src "><div class="tag">regexp_positions.ads:79–83</div><pre><code><b>function</b> Test
+  (Code : Symbols; C : Character; B : Chunk; J : Bit) <b>return</b> Boolean
+<b>is</b> (B * Width + J <b>in</b> Code'Range
+    <b>and then</b> Code (B * Width + J).Op = Letter
+    <b>and then</b> Pattern_Bytes.Contains (Code (B * Width + J).Bytes, C));</code></pre></div><div class="src lean"><div class="tag">Generated.lean · Test</div><pre><code><b>def</b> Test (Code' : Symbols) (C' : Byte) (B' : Nat) (J' : Nat) (_h0 : (0 ≤ B' ∧ B' ≤ 33554431)) (_h1 : (0 ≤ J' ∧ J' ≤ 63)) : Bool :=
+  <b>have</b> _boundsCode' := Code'.info;
+  <b>have</b> _byteC' := C'.isLt;
+  (<b>if</b> _h : (Code'.first ≤ ↑(add (mul B' Width (<b>by</b> <em>ada_bounds</em> [Width])) J' (<b>by</b> <em>ada_bounds</em> [Width])) ∧ (↑(add (mul B' Width (<b>by</b> <em>ada_bounds</em> [Width])) J' (<b>by</b> <em>ada_bounds</em> [Width])) : Int) ≤ Code'.last) <b>then</b> (<b>if</b> _h : ((Code'.get (add (mul B' Width (<b>by</b> <em>ada_bounds</em> [Width])) J' (<b>by</b> <em>ada_bounds</em> [Width])) (<b>by</b> <em>ada_bounds</em> [Width])).Op = Kind.Letter) <b>then</b> (Contains (Code'.get (add (mul B' Width (<b>by</b> <em>ada_bounds</em> [Width])) J' (<b>by</b> <em>ada_bounds</em> [Width])) (<b>by</b> <em>ada_bounds</em> [Width])).Bytes C') <b>else</b> false) <b>else</b> false)</code></pre></div></div></details>
+<h3 id="group-Equality">Logical equalities</h3>
+<details id="fn-Identical"><summary><span class="kind ">Equality</span><code>Identical</code></summary><div class="pair"><div class="src "><div class="tag">regexp_positions.ads:19–21</div><pre><code><b>function</b> Identical (X, Y : Mask) <b>return</b> Boolean
+<b>is</b> (X = Y)
+<b>with</b> Annotate =&gt; (GNATprove, Logical_Equal), Inline;</code></pre></div><div class="src lean"><div class="tag">Generated.lean · Identical</div><pre><code><b>def</b> Identical (X' : Mask) (Y' : Mask) : Prop := X' = Y'</code></pre></div></div></details>
+
+<details id="fn-Regexp_Positions_Same"><summary><span class="kind ">Equality</span><code>Regexp_Positions_Same</code><span class="flat">Ada name · Same</span></summary><div class="pair"><div class="src "><div class="tag">regexp_positions.ads:22–26</div><pre><code><b>function</b> Same (X, Y : Frontier) <b>return</b> Boolean
+<b>is</b> (X'First = Y'First
+    <b>and then</b> X'Last = Y'Last
+    <b>and then</b> (<b>for all</b> I <b>in</b> X'Range =&gt; Identical (X (I), Y (I))))
+<b>with</b> Ghost =&gt; Static, Annotate =&gt; (GNATprove, Logical_Equal);</code></pre></div><div class="src lean"><div class="tag">Generated.lean · Regexp_Positions_Same</div><pre><code><b>def</b> Regexp_Positions_Same (X' : Frontier) (Y' : Frontier) : Prop := X' = Y'</code></pre></div></div></details>
+
+<details id="fn-Same"><summary><span class="kind ">Equality</span><code>Same</code></summary><div class="pair"><div class="src "><div class="tag">regexp_positions.adb:105–111</div><pre><code><b>function</b> Same (X, Y : Fragment) <b>return</b> Boolean
+<b>is</b> (X.Through = Y.Through
+    and X.Value.Nullable = Y.Value.Nullable
+    and X.Value.Marked_Last = Y.Value.Marked_Last
+    and Identical (X.Value.First, Y.Value.First)
+    and Identical (X.Value.Targets, Y.Value.Targets))
+<b>with</b> Ghost =&gt; Static, Annotate =&gt; (GNATprove, Logical_Equal);</code></pre></div><div class="src lean"><div class="tag">Generated.lean · Same</div><pre><code><b>def</b> Same (X' : Fragment) (Y' : Fragment) : Prop := X' = Y'</code></pre></div></div></details>
+<h3 id="group-Type">Types and subtypes</h3>
+<details id="fn-Bit"><summary><span class="kind ">Type</span><code>Bit</code></summary><div class="pair"><div class="src "><div class="tag">regexp_positions.ads:12</div><pre><code>subtype Bit <b>is</b> Natural range 0 .. Width - 1;</code></pre></div><div class="src lean"><div class="tag">Generated.lean · Bit</div><pre><code><b>abbrev</b> Bit := {v : Nat // (0 ≤ v ∧ v ≤ 63)}</code></pre></div></div></details>
+
+<details id="fn-Block"><summary><span class="kind ">Type</span><code>Block</code></summary><div class="pair"><div class="src "><div class="tag">pattern_bytes.ads:15</div><pre><code>subtype Block <b>is</b> Natural range 0 .. 31;</code></pre></div><div class="src lean"><div class="tag">Generated.lean · Block</div><pre><code><b>abbrev</b> Block := {v : Nat // (0 ≤ v ∧ v ≤ 31)}</code></pre></div></div></details>
+
+<details id="fn-Byte_Set"><summary><span class="kind ">Type</span><code>Byte_Set</code></summary><div class="pair"><div class="src "><div class="tag">pattern_bytes.ads:16</div><pre><code>type Byte_Set <b>is</b> array (Block) of Byte_Value;</code></pre></div><div class="src lean"><div class="tag">Generated.lean · Byte_Set</div><pre><code><b>abbrev</b> Byte_Set := Fin 32 → Byte_Value</code></pre></div></div></details>
+
+<details id="fn-Byte_Value"><summary><span class="kind ">Type</span><code>Byte_Value</code></summary><div class="pair"><div class="src "><div class="tag">pattern_bytes.ads:14</div><pre><code>type Byte_Value <b>is</b> mod 256 <b>with</b> Size =&gt; 8;</code></pre></div><div class="src lean"><div class="tag">Generated.lean · Byte_Value</div><pre><code><b>abbrev</b> Byte_Value := BitVec 8</code></pre></div></div></details>
+
+<details id="fn-Chunk"><summary><span class="kind ">Type</span><code>Chunk</code></summary><div class="pair"><div class="src "><div class="tag">regexp_positions.ads:13</div><pre><code>subtype Chunk <b>is</b> Natural range 0 .. Natural'Last / Width;</code></pre></div><div class="src lean"><div class="tag">Generated.lean · Chunk</div><pre><code><b>abbrev</b> Chunk := {v : Nat // (0 ≤ v ∧ v ≤ 33554431)}</code></pre></div></div></details>
+
+<details id="fn-Effect"><summary><span class="kind ">Type</span><code>Effect</code></summary><div class="pair"><div class="src "><div class="tag">regexp_positions.ads:34–39</div><pre><code>type Effect <b>is</b> record
+   Nullable    : Boolean;
+   First       : Mask;
+   Marked_Last : Boolean;
+   Targets     : Mask;
+<b>end</b> record;</code></pre></div><div class="src lean"><div class="tag">Generated.lean · Effect</div><pre><code><b>structure</b> Effect where
+  Nullable : Bool
+  First : Mask
+  Marked_Last : Bool
+  Targets : Mask</code></pre></div></div></details>
+
+<details id="fn-Fragment"><summary><span class="kind ">Type</span><code>Fragment</code></summary><div class="pair"><div class="src "><div class="tag">regexp_positions.adb:100–103</div><pre><code>type Fragment <b>is</b> record
+   Value   : Effect;
+   Through : Natural;
+<b>end</b> record;</code></pre></div><div class="src lean"><div class="tag">Generated.lean · Fragment</div><pre><code><b>structure</b> Fragment where
+  Value : Effect
+  Through : {v : Nat // (0 ≤ v ∧ v ≤ 2147483647)}</code></pre></div></div></details>
+
+<details id="fn-Frontier"><summary><span class="kind ">Type</span><code>Frontier</code></summary><div class="pair"><div class="src "><div class="tag">regexp_positions.ads:17</div><pre><code>type Frontier <b>is</b> array (Chunk range &lt;&gt;) of Mask;</code></pre></div><div class="src lean"><div class="tag">Generated.lean · Frontier</div><pre><code><b>abbrev</b> Frontier := Arr 0 33554431 Mask</code></pre></div></div></details>
+
+<details id="fn-Kind"><summary><span class="kind ">Type</span><code>Kind</code></summary><div class="pair"><div class="src "><div class="tag">regexp_syntax.ads:8</div><pre><code>type Kind <b>is</b> (Letter, Open, Bar, Close);</code></pre></div><div class="src lean"><div class="tag">Generated.lean · Kind</div><pre><code>inductive Kind where
+  | Letter | Open | Bar | Close
+  deriving DecidableEq</code></pre></div></div></details>
+
+<details id="fn-Mask"><summary><span class="kind ">Type</span><code>Mask</code></summary><div class="pair"><div class="src "><div class="tag">regexp_positions.ads:14</div><pre><code>type Mask <b>is</b> array (Bit) of Boolean <b>with</b> Pack;</code></pre></div><div class="src lean"><div class="tag">Generated.lean · Mask</div><pre><code><b>abbrev</b> Mask := Fin 64 → Bool</code></pre></div></div></details>
+
+<details id="fn-Multiplier"><summary><span class="kind ">Type</span><code>Multiplier</code></summary><div class="pair"><div class="src "><div class="tag">regexp_syntax.ads:9</div><pre><code>type Multiplier <b>is</b> (Once, Maybe, Star, Plus);</code></pre></div><div class="src lean"><div class="tag">Generated.lean · Multiplier</div><pre><code>inductive Multiplier where
+  | Once | Maybe | Star | Plus
+  deriving DecidableEq</code></pre></div></div></details>
+
+<details id="fn-Symbol"><summary><span class="kind ">Type</span><code>Symbol</code></summary><div class="pair"><div class="src "><div class="tag">regexp_syntax.ads:10–14</div><pre><code>type Symbol <b>is</b> record
+   Op     : Kind;
+   Repeat : Multiplier;
+   Bytes  : Byte_Set;
+<b>end</b> record;</code></pre></div><div class="src lean"><div class="tag">Generated.lean · Symbol</div><pre><code><b>structure</b> Symbol where
+  Op : Kind
+  Repeat : Multiplier
+  Bytes : Byte_Set</code></pre></div></div></details>
+
+<details id="fn-Symbols"><summary><span class="kind ">Type</span><code>Symbols</code></summary><div class="pair"><div class="src "><div class="tag">regexp_syntax.ads:15</div><pre><code>type Symbols <b>is</b> array (Positive range &lt;&gt;) of Symbol;</code></pre></div><div class="src lean"><div class="tag">Generated.lean · Symbols</div><pre><code><b>abbrev</b> Symbols := Arr 1 2147483647 Symbol</code></pre></div></div></details>
+<h3 id="group-Constant">Constants</h3>
+<details id="fn-Initial_Mask"><summary><span class="kind ">Constant</span><code>Initial_Mask</code></summary><div class="pair"><div class="src "><div class="tag">regexp_positions.ads:16</div><pre><code>Initial_Mask : constant Mask := [0 =&gt; True, others =&gt; False];</code></pre></div><div class="src lean"><div class="tag">Generated.lean · Initial_Mask</div><pre><code><b>def</b> Initial_Mask : Mask := (<b>fun</b> _j =&gt; <b>if</b> _j.val = 0 <b>then</b> true <b>else</b> false)</code></pre></div></div></details>
+
+<details id="fn-Width"><summary><span class="kind ">Constant</span><code>Width</code></summary><div class="pair"><div class="src "><div class="tag">regexp_positions.ads:11</div><pre><code>Width        : constant := 64;</code></pre></div><div class="src lean"><div class="tag">Generated.lean · Width</div><pre><code><b>abbrev</b> Width : Nat := 64</code></pre></div></div></details>
+
+<details id="fn-Zero"><summary><span class="kind ">Constant</span><code>Zero</code></summary><div class="pair"><div class="src "><div class="tag">regexp_positions.ads:15</div><pre><code>Zero         : constant Mask := [others =&gt; False];</code></pre></div><div class="src lean"><div class="tag">Generated.lean · Zero</div><pre><code><b>def</b> Zero : Mask := (<b>fun</b> _j =&gt; false)</code></pre></div></div></details>
+</section>
+<section id="verify"><div class="kicker">§ 11</div><h2>Checking an export</h2><p>Use Lean 4 and Python 3.10 or newer with Libadalang. Run the commands from <code>libs/spark_patterns</code>. This snapshot was checked with Lean 4.37.1. The HTML is self-contained and remains a snapshot when the sources change.</p><div class="src "><div class="tag">Rebuild the Regexp export in a temporary directory</div><pre><code>build=$(mktemp -d)
+python3 -B lean/export.py src/regexp_positions.ads:Language \
+    src/regexp_positions.adb:Lemma_Step &gt; "$build/Generated.lean"
+(cd lean/positions &amp;&amp; lean -DwarningAsError=true -o "$build/Ada.olean" Ada.lean)
+(cd "$build" &amp;&amp; LEAN_PATH="$build" lean -DwarningAsError=true -o Generated.olean Generated.lean)</code></pre></div><p>For the counter example, save the package from section 2 as <code>counter.ads</code> in the working directory and the handwritten proofs as <code>Proof.lean</code>. Build them in a fresh directory so that <code>import Generated</code> resolves to the counter model.</p><div class="src "><div class="tag">Build the counter and check both proofs</div><pre><code>build=$(mktemp -d)
+python3 -B lean/export.py counter.ads:Progress counter.ads:All_Valid &gt; "$build/Generated.lean"
+cp Proof.lean "$build/"
+(cd lean/positions &amp;&amp; lean -DwarningAsError=true -o "$build/Ada.olean" Ada.lean)
+(cd "$build" &amp;&amp; export LEAN_PATH="$build" &amp;&amp;
+    lean -DwarningAsError=true -o Generated.olean Generated.lean &amp;&amp;
+    lean -DwarningAsError=true Proof.lean)</code></pre></div>
+<h3>What a successful check establishes</h3><div class="tbl"><table><thead><tr><th>Command</th><th>Evidence</th></tr></thead><tbody><tr><td><code>make prove-lean</code></td><td>Regenerates the selected definitions, builds the wrapper and native developments, treats Lean warnings as errors and audits the named theorems. The audit permits only <code>propext</code>, <code>Classical.choice</code> and <code>Quot.sound</code>.</td></tr>
+<tr><td><code>make test-export</code></td><td>Runs an independent counter example and source mutations in temporary copies. Distinguishes rejected syntax, failed Lean obligations and failed correspondence proofs.</td></tr>
+<tr><td><code>make test-bridge</code></td><td>Adds finite replay against Ada traces to the Lean build and audit. The snapshot run checked 17 position results and 59 ordered results, replaying 171 Regexp answers, 481 Regpat answers and 24,612 Regpat steps.</td></tr>
+<tr><td><code>make prove</code></td><td>Runs the separate GNATprove workflow for the Ada project. Check its own report for remaining obligations.</td></tr></tbody></table></div>
+<h3>Where a change can fail</h3><div class="tbl"><table><thead><tr><th>Stage</th><th>Example from the tests</th></tr></thead><tbody><tr><td>Python export</td><td>An existential quantifier replaces the all-indices definition, the variant disappears, or a purported logical equality compares a value with itself.</td></tr>
+<tr><td>Generated Lean</td><td>An intermediate overflows, an index loses its guard, a callee’s precondition becomes too strong, the recursion goes the wrong way or the postcondition no longer fixes the output bounds.</td></tr>
+<tr><td>Handwritten wrapper</td><td>A 32-bit word width translates successfully but disagrees with the native 64-bit representation. A different nullable operand in <code>Join</code> also passes safety checks and breaks semantic agreement.</td></tr>
+<tr><td>Independent lemma proof</td><td>A false postcondition can still be a well-formed proposition. In the counter test Lean proves its negation. An application must explicitly prove and audit the exported lemmas it relies on.</td></tr></tbody></table></div><aside><strong>When a model changes.</strong> Rerun the exporter and rebuild every proof client. Inspect changed premises and return guarantees as carefully as changed equations. A theorem over a smaller input domain can still compile.</aside></section>
+<footer><span>spark_patterns &nbsp; / &nbsp; Translator 3b9bfa1</span><a href="#top">Back to top ↑</a></footer>
+</main></div></body></html>
