@@ -139,6 +139,28 @@ def shared(root):
             proc.wait(timeout=3)
 
 
+def exit_before_cancel(root):
+    # Hold the supervisor until the command has exited and a *later*
+    # cancellation is also visible. It must report the command's exit.
+    report, cancel = root / "race", root / "late"
+    script = "import os; print(os.getpid(), flush=True); input(); raise SystemExit(37)"
+    with subprocess.Popen([runner, "--status", report, "--cancel", cancel,
+                           "--", python, "-c", script],
+                          stdin=subprocess.PIPE, stdout=subprocess.PIPE) as p:
+        child = int(p.stdout.readline())
+        p.send_signal(signal.SIGSTOP)
+        try:
+            os.waitpid(p.pid, os.WUNTRACED)
+            p.stdin.write(b"\n")
+            p.stdin.flush()
+            wait_for(lambda: Path(f"/proc/{child}/stat").read_text().split()[2] == "Z")
+            cancel.touch()
+        finally:
+            p.send_signal(signal.SIGCONT)
+        checks.ok(p.wait(timeout=3) == 37)
+    completed(report, "exit", 37)
+
+
 def cleanup(root):
     # A watched client exits only after its grandchild and the latter's
     # descendant are alive. EOF on the inherited pipe requires all to exit.
@@ -175,5 +197,6 @@ with tempfile.TemporaryDirectory() as directory:
     limits(root)
     shared(root)
     if sys.platform.startswith("linux"):
+        exit_before_cancel(root)
         cleanup(root)
 checks.passed("slotrun checks")

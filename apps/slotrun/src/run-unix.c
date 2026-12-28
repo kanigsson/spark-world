@@ -232,26 +232,35 @@ uint64_t runner_elapsed(void)
 
 void runner_poll(int ms, int *done, answer *result)
 {
-    siginfo_t info = { 0 };
-    *done = 1;
-    if (waitid(P_PID, child, &info, WEXITED | WNOWAIT | WNOHANG) == 0) {
-        if (info.si_pid) {
-            result->reason = info.si_code == CLD_EXITED ? EXITED :
-                cpu_limited && info.si_status == SIGXCPU ? CPU_LIMIT : SIGNALED;
-            result->code = info.si_status;
-            return;
-        }
-    } else if (errno != EINTR) {
-        perror("waiting for command");
-        return;
-    }
-    *done = 0;
+    /* SIGCHLD is blocked from before fork until pselect. Even if the
+       child has already exited, the pending signal wakes the first wait.
+       Observe exit before the caller considers cancellation or timeout. */
 #ifndef __linux__
     if (owner && ms > 20)
         ms = 20;
 #endif
     if (ms)
         runner_pause(ms);
+
+    siginfo_t info = { 0 };
+    *done = 1;
+    while (waitid(P_PID, child, &info, WEXITED | WNOWAIT | WNOHANG) < 0) {
+        if (errno != EINTR) {
+            perror("waiting for command");
+            return;
+        }
+    }
+    if (!info.si_pid) {
+        *done = 0;
+        return;
+    }
+    result->code = info.si_status;
+    if (info.si_code == CLD_EXITED)
+        result->reason = EXITED;
+    else if (cpu_limited && info.si_status == SIGXCPU)
+        result->reason = CPU_LIMIT;
+    else
+        result->reason = SIGNALED;
 }
 
 void runner_stop(void)
