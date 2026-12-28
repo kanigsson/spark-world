@@ -1,0 +1,179 @@
+"""Exercise the public CLI against real child processes and OS locks."""
+import json
+import os
+from pathlib import Path
+import signal
+import subprocess
+import sys
+import tempfile
+import time
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[3] / "tools"))
+import clitest
+
+app = Path(__file__).resolve().parents[1]
+runner = clitest.binary("SLOTRUN", app / "bin" / "slotrun")
+checks = clitest.Checks()
+python = sys.executable
+sleep = [python, "-c", "import time; time.sleep(15)"]
+
+
+def wait_for(predicate):
+    deadline = time.monotonic() + 5
+    while not predicate():
+        assert time.monotonic() < deadline, "supervisor made no progress"
+        time.sleep(0.01)
+
+
+def events(path):
+    return [json.loads(line) for line in path.read_text().splitlines()]
+
+
+def run(*args, code=0, **kwargs):
+    p = subprocess.run([runner, *args], capture_output=True, timeout=6, **kwargs)
+    checks.ok(p.returncode == code, (args, p))
+    return p
+
+
+def completed(path, reason, code=0, started=True):
+    records = events(path)
+    checks.ok(records[:-1] == ([{"event": "started"}] if started else []), records)
+    last = records[-1]
+    checks.ok(last["event"] == "finished" and last["reason"] == reason
+              and last["code"] == code and last["cpu_seconds"] >= 0, last)
+
+
+def interface(root):
+    checks.ok(b"--wall" in run("--help").stdout)
+    for bad in ("", "-1", "1x", "1.5", "4294967296", "18446744073709551616"):
+        run("--memory", bad, "--", python, "-V", code=125)
+    for options in ([], ["--"], ["--", ""], ["--no-such-option", "1"],
+                    ["--parent", "0"], ["--cpu", "0", "--cpu", "1"]):
+        run(*options, code=125)
+    run("--wall", "4294967295", "--", python, "-V")
+    data = root / "input with spaces"
+    data.write_bytes(b"test\n")
+    values = ["", "x y", "a\\", 'b"c', '\\\\"', "end\\\\", "λ", "--wall"]
+    script = ("import json,sys; print(json.dumps([sys.stdin.read(), *sys.argv[1:]]));"
+              "sys.exit(17)")
+    out = root / "output"
+    report = root / "events"
+    run("--input", data, "--output", out, "--status", report, "--",
+        python, "-c", script, *values, code=17)
+    checks.ok(json.loads(out.read_text()) == ["test\n", *values])
+    completed(report, "exit", 17)
+    run("--status", report, "--", python, "-V", code=125)
+    run("--output", data, "--", python, "-V", code=125)
+    checks.ok(data.read_bytes() == b"test\n")
+    p = run("--", python, "-c", "import sys; sys.stdout.write(sys.stdin.read());"
+            "sys.stderr.write('err')", input=b"abc")
+    checks.ok((p.stdout, p.stderr) == (b"abc", b"err"))
+    run("--status", root / "missing", "--", root / "absent", code=125)
+    checks.ok(events(root / "missing")[-1]["reason"] == "error")
+    run("--status", root / "real125", "--", python, "-c", "exit(125)", code=125)
+    completed(root / "real125", "exit", 125)
+
+
+def limits(root):
+    before = time.monotonic()
+    run("--wall", "1", "--status", root / "wall", "--", *sleep, code=124)
+    checks.ok(0.95 <= time.monotonic() - before < 5)
+    completed(root / "wall", "wall")
+    if os.name == "posix":
+        run("--status", root / "signal", "--", python, "-c",
+            "import os,signal; os.kill(os.getpid(), signal.SIGTERM)",
+            code=128 + signal.SIGTERM)
+        completed(root / "signal", "signal", signal.SIGTERM)
+        run("--status", root / "closed", "--", python, "-c", "print('ok')",
+            preexec_fn=lambda: os.close(1))
+        completed(root / "closed", "exit")
+        run("--", python, "-c", "exit(17)", code=17,
+            preexec_fn=lambda: signal.signal(signal.SIGCHLD, signal.SIG_IGN))
+    if sys.platform.startswith("linux"):
+        p = run("--memory", "128", "--", python, "-c",
+                "import resource; print(resource.getrlimit(resource.RLIMIT_AS)[0])")
+        checks.ok(int(p.stdout) == 128 * 2**20)
+        run("--cpu", "1", "--wall", "5", "--status", root / "cpu", "--",
+            python, "-c", "while True: pass", code=124)
+        completed(root / "cpu", "cpu", signal.SIGXCPU)
+
+
+def shared(root):
+    pool = root / "pool"
+    pool.touch()
+    run("--pool", pool, "--", python, "-V", code=125)
+    pool.write_bytes(b"xx")
+
+    def launch(name, *cmd, wall="0"):
+        return subprocess.Popen([runner, "--pool", pool, "--wall", wall, "--status", root / name,
+                                 "--cancel", root / (name + ".stop"), "--", *cmd])
+
+    def started(name):
+        log = root / name
+        return log.exists() and b"started" in log.read_bytes()
+
+    processes = {}
+    try:
+        for name in ("a", "b"):
+            processes[name] = launch(name, *sleep)
+            wait_for(lambda: started(name))
+        processes["c"] = launch("c", *sleep)
+        wait_for(lambda: (root / "c").exists())
+        (root / "c.stop").touch()
+        checks.ok(processes["c"].wait(timeout=3) == 130)
+        completed(root / "c", "cancelled", started=False)
+        processes["d"] = launch("d", python, "-c", "exit(7)", wall="1")
+        wait_for(lambda: (root / "d").exists())
+        # Waiting longer than the entire wall budget must still allow a run.
+        time.sleep(1.1)
+        checks.ok(not started("d") and processes["d"].poll() is None)
+        (root / "a.stop").touch()
+        checks.ok(processes["a"].wait(timeout=3) == 130)
+        completed(root / "a", "cancelled")
+        checks.ok(processes["d"].wait(timeout=3) == 7)
+        completed(root / "d", "exit", 7)
+        checks.ok(processes["b"].poll() is None)
+    finally:
+        for name, proc in processes.items():
+            (root / (name + ".stop")).touch(exist_ok=True)
+            proc.wait(timeout=3)
+
+
+def cleanup(root):
+    # A watched client exits only after its grandchild and the latter's
+    # descendant are alive. EOF on the inherited pipe requires all to exit.
+    ready = root / "ready"
+    report = root / "lost"
+    script = ("import os,subprocess,sys,time; from pathlib import Path; "
+              "p=subprocess.Popen([sys.executable,'-c','import time;time.sleep(15)']); "
+              "Path(sys.argv[1]).write_text(f'{os.getpid()} {p.pid}'); time.sleep(15)")
+    client = """
+import os, subprocess, sys, time
+from pathlib import Path
+p = subprocess.Popen([sys.argv[1], '--parent', str(os.getpid()), *sys.argv[2:]])
+while not Path(sys.argv[-1]).exists():
+    assert p.poll() is None
+    time.sleep(0.01)
+"""
+    p = subprocess.run([python, "-c", client, runner, "--status", report,
+                        "--", python, "-c", script, ready],
+                       capture_output=True, timeout=6)
+    checks.ok(p.returncode == 0, p)
+    completed(report, "parent-lost")
+    for pid in ready.read_text().split():
+        checks.ok(not Path("/proc", pid).exists(), pid)
+    proc = subprocess.Popen([runner, "--status", root / "term", "--", *sleep])
+    wait_for(lambda: (root / "term").exists() and events(root / "term"))
+    proc.terminate()
+    checks.ok(proc.wait(timeout=3) == 130)
+    completed(root / "term", "cancelled")
+
+
+with tempfile.TemporaryDirectory() as directory:
+    root = Path(directory)
+    interface(root)
+    limits(root)
+    shared(root)
+    if sys.platform.startswith("linux"):
+        cleanup(root)
+checks.passed("slotrun checks")
