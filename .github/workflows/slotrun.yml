@@ -32,4 +32,7 @@ jobs:
       - run: gprbuild -p -P slotrun.gpr -j4
       - run: gprbuild -p -P tests.gpr -j4
       - run: ./bin/test_policy.exe
+      - run: gcc -Wall -Wextra tests/test_windows.c obj/run.o -o obj/test_windows.exe
+      - name: Check cleanup after a denied job termination
+        run: ./obj/test_windows.exe
       - run: python tests/test_slotrun.py

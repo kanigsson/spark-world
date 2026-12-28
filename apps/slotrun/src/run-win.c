@@ -304,7 +304,9 @@ void runner_stop(void)
 
 void runner_reap(cleanup *final)
 {
-    *final = (cleanup){ .state = COLLECTED };
+    /* Stop closed the job on termination failure. We can still collect
+       the leader, but cannot verify that the job drained. */
+    *final = (cleanup){ .state = job ? COLLECTED : REAP_FAILED };
     if (job) {
         JOBOBJECT_BASIC_ACCOUNTING_INFORMATION accounting;
         for (;;) {
