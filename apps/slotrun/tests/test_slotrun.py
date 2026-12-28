@@ -48,9 +48,13 @@ def interface(root):
     checks.ok(b"--wall" in run("--help").stdout)
     for bad in ("", "-1", "1x", "1.5", "4294967296", "18446744073709551616"):
         run("--memory", bad, "--", python, "-V", code=125)
-    for options in ([], ["--"], ["--", ""], ["--no-such-option", "1"],
-                    ["--parent", "0"], ["--cpu", "0", "--cpu", "1"]):
+    for options in ([], ["--"], ["--", ""]):
         run(*options, code=125)
+    # Supply a valid command so a missing command cannot mask a parser bug.
+    for options in (["--no-such-option", "1"], ["--parent", "0"],
+                    ["--cpu", "0", "--cpu", "1"],
+                    ["--status", root / "first", "--status", root / "second"]):
+        run(*options, "--", python, "-V", code=125)
     run("--wall", "4294967295", "--", python, "-V")
     data = root / "input with spaces"
     data.write_bytes(b"test\n")

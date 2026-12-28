@@ -88,6 +88,14 @@ is
    end record
    with Convention => C;
 
+   --  A path is either omitted (zero) or refers to a consumed option.
+   function Paths_Before (Files : Paths; Pos : Positive) return Boolean
+   is (Files.Pool_File < Pos
+       and Files.Report < Pos
+       and Files.Cancel < Pos
+       and Files.Input < Pos
+       and Files.Output < Pos);
+
    function Has_Pool return Integer
    with
      Import,
@@ -103,11 +111,7 @@ is
      Global            => (Input => Arguments, Output => Options),
      Pre               =>
        Files.Command in 1 .. Arg_Count
-       and Files.Pool_File < Files.Command
-       and Files.Report < Files.Command
-       and Files.Cancel < Files.Command
-       and Files.Input < Files.Command
-       and Files.Output < Files.Command,
+       and then Paths_Before (Files, Files.Command),
      Post              => (Has_Pool /= 0) = (Files.Pool_File /= 0);
 
    procedure Help (Error : Integer)

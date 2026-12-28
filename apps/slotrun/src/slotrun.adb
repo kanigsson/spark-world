@@ -31,10 +31,12 @@ is
       return True;
    end Matches;
 
-   --  All protocol numbers are unsigned decimal. Do not let an invalid
-   --  or overflowing limit turn into zero (unlimited).
-   procedure Parse
-     (Arg : Positive; Value : out Unsigned_32; Valid : out Boolean)
+   --  Zero is a valid limit, so remember its presence separately.
+   procedure Number
+     (Arg   : Positive;
+      Value : out Unsigned_32;
+      Seen  : in out Boolean;
+      Valid : out Boolean)
    with Pre => Arg <= Arg_Count
    is
       Acc   : Long_Long_Integer := 0;
@@ -42,6 +44,10 @@ is
    begin
       Valid := False;
       Value := 0;
+      if Seen then
+         return;
+      end if;
+      Seen := True;
       for I in 1 .. Length (Arg) loop
          pragma Loop_Invariant (Acc in 0 .. 2**32 - 1);
          Digit := Long_Long_Integer (Element (Arg, I));
@@ -55,7 +61,7 @@ is
       end loop;
       Value := Unsigned_32 (Acc);
       Valid := Length (Arg) > 0;
-   end Parse;
+   end Number;
 
    procedure Parse_Options (Good : out Boolean)
    with
@@ -64,36 +70,23 @@ is
        (if Good
         then
           Files.Command in 1 .. Count
-          and Files.Pool_File < Files.Command
-          and Files.Report < Files.Command
-          and Files.Cancel < Files.Command
-          and Files.Input < Files.Command
-          and Files.Output < Files.Command)
+          and then Paths_Before (Files, Files.Command))
    is
-      I     : Positive := 1;
-      Valid : Boolean;
-      type Option is
-        (Pool_Path,
-         Report,
-         Cancel,
-         Input,
-         Output,
-         Parent,
-         Time,
-         Space,
-         Deadline);
-      Seen  : array (Option) of Boolean := (others => False);
-      Key   : Option;
+      I                                          : Positive := 1;
+      Valid                                      : Boolean;
+      Have_PID, Have_CPU, Have_Memory, Have_Wall : Boolean := False;
+
+      procedure Path (Index : in out Natural)
+      with Pre => I < Count, Post => Index = I + 1 and Valid = (Index'Old = 0)
+      is
+      begin
+         Valid := Index = 0;
+         Index := I + 1;
+      end Path;
    begin
       Good := False;
       while I < Count loop
-         pragma
-           Loop_Invariant
-             (Files.Pool_File < I
-                and Files.Report < I
-                and Files.Cancel < I
-                and Files.Input < I
-                and Files.Output < I);
+         pragma Loop_Invariant (Paths_Before (Files, I));
          pragma Loop_Variant (Increases => I);
          if Length (I + 1) = 0 then
             return;
@@ -101,63 +94,32 @@ is
             Files.Command := I + 1;
             Good := True;
             return;
+         elsif I + 1 = Count then
+            return;
          elsif Matches (I, "--pool") then
-            Key := Pool_Path;
+            Path (Files.Pool_File);
          elsif Matches (I, "--status") then
-            Key := Report;
+            Path (Files.Report);
          elsif Matches (I, "--cancel") then
-            Key := Cancel;
+            Path (Files.Cancel);
          elsif Matches (I, "--input") then
-            Key := Input;
+            Path (Files.Input);
          elsif Matches (I, "--output") then
-            Key := Output;
+            Path (Files.Output);
          elsif Matches (I, "--parent") then
-            Key := Parent;
+            Number (I + 1, PID, Have_PID, Valid);
+            if PID = 0 then
+               return;
+            end if;
          elsif Matches (I, "--cpu") then
-            Key := Time;
+            Number (I + 1, CPU, Have_CPU, Valid);
          elsif Matches (I, "--memory") then
-            Key := Space;
+            Number (I + 1, Memory, Have_Memory, Valid);
          elsif Matches (I, "--wall") then
-            Key := Deadline;
+            Number (I + 1, Wall, Have_Wall, Valid);
          else
             return;
          end if;
-         if Seen (Key) or I + 1 = Count then
-            return;
-         end if;
-         Seen (Key) := True;
-         Valid := True;
-         case Key is
-            when Pool_Path =>
-               Files.Pool_File := I + 1;
-
-            when Report    =>
-               Files.Report := I + 1;
-
-            when Cancel    =>
-               Files.Cancel := I + 1;
-
-            when Input     =>
-               Files.Input := I + 1;
-
-            when Output    =>
-               Files.Output := I + 1;
-
-            when Parent    =>
-               Parse (I + 1, PID, Valid);
-               if PID = 0 then
-                  return;
-               end if;
-
-            when Time      =>
-               Parse (I + 1, CPU, Valid);
-
-            when Space     =>
-               Parse (I + 1, Memory, Valid);
-
-            when Deadline  =>
-               Parse (I + 1, Wall, Valid);
-         end case;
          if not Valid then
             return;
          end if;
@@ -256,7 +218,6 @@ is
       Condition     : Client_State;
       Used          : Unsigned_64;
       Budget        : Natural;
-      Cause         : Reason := Runner_Error;
    begin
       Check_Client (Condition);
       if Condition /= Alive then
@@ -274,18 +235,15 @@ is
          Poll (Budget, Done, Result);
          exit when Done /= 0;
          Check_Client (Condition);
-         if Condition /= Alive then
-            Cause := Policy.Cancellation (Condition);
-            exit;
-         elsif Budget = 0 then
-            Cause := Wall_Limit;
-            exit;
-         end if;
+         exit when Condition /= Alive or Budget = 0;
       end loop;
       Stop;
       Reap (Result);
-      if Cause /= Runner_Error then
-         Result.Cause := Cause;
+      if Done = 0 then
+         Result.Cause :=
+           (if Condition = Alive
+            then Wall_Limit
+            else Policy.Cancellation (Condition));
          Result.Code := 0;
       end if;
    end Supervise;
