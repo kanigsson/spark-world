@@ -189,6 +189,31 @@ def shared(root):
             proc.wait(timeout=3)
 
 
+def broken_stderr(root):
+    # Printing an exec error to a pipe without readers raises SIGPIPE.
+    # The launch failure must still reach the supervisor.
+    read_fd, write_fd = os.pipe()
+    os.close(read_fd)
+    with os.fdopen(write_fd, "wb") as broken:
+        report = root / "broken"
+        p = subprocess.run([runner, "--status", report, "--", root / "absent"],
+                           stderr=broken, timeout=3)
+        checks.ok(p.returncode == 125, p.returncode)
+        completed(report, "error")
+
+
+def moved_child(root):
+    # Move the command into the supervisor's group. It must be killed
+    # individually, without signalling the supervisor or leaving it blocked.
+    report = root / "moved"
+    script = ("import os,time; os.setpgid(0,os.getpgid(os.getppid())); "
+              "print('moved', flush=True); time.sleep(3); print('survived')")
+    p = run("--status", report, "--wall", "1", "--", python, "-c", script,
+            start_new_session=True, code=124)
+    completed(report, "wall")
+    checks.ok(p.stdout == b"moved\n", p.stdout)
+
+
 def exit_before_cancel(root):
     # Hold the supervisor until the command has exited and a *later*
     # cancellation is also visible. It must report the command's exit.
@@ -286,6 +311,8 @@ with tempfile.TemporaryDirectory() as directory:
     limits(root)
     shared(root)
     if sys.platform.startswith("linux"):
+        broken_stderr(root)
+        moved_child(root)
         exit_before_cancel(root)
         terminate(root)
     if os.name == "nt" or sys.platform.startswith("linux"):

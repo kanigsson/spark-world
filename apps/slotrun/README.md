@@ -98,7 +98,9 @@ exiting before an observed deadline takes precedence. Cancellation and
 wall expiry retain their own reasons when cleanup kills the child.
 Memory pressure can cause an allocation error, a signal or an ordinary
 exit. The runner reports the observed outcome. On Unix a configured CPU
-limit uses SIGXCPU with a hard ceiling up to one second later. A caught
+limit uses SIGXCPU with a hard ceiling up to one second later. With that
+limit enabled, any fatal SIGXCPU yields `cpu`. The wait status cannot
+distinguish a manually sent SIGXCPU from kernel enforcement. A caught
 SIGXCPU followed by SIGKILL is reported as a signal. Windows reports native
 exit codes, including exceptions. CPU seconds are the OS measurement for
 the waited child. No aggregate process-tree budget is enforced.
@@ -135,11 +137,12 @@ check alone, which can run several seconds late. Use a wall limit too
 when elapsed time matters. A cancellation file adds a 20 ms check
 while running. Platform scheduling and cleanup can delay return.
 
-Unix cleanup targets the command's process group. Linux also reaps adopted
-descendants in that group. Processes that escape the group and abrupt death
-of the supervisor can defeat cleanup. Windows assigns the command to a Job
-Object during creation, requiring Windows 10 or newer. Use for cooperative
-batch work. The runner provides no security isolation.
+Unix cleanup targets the direct child and its original process group.
+Linux also reaps adopted descendants in that group. Descendants can
+escape cleanup by changing groups or outliving a force-killed supervisor.
+Windows assigns the command to a Job Object during creation, requiring
+Windows 10 or newer. Use for cooperative batch work. The runner provides
+no security isolation.
 
 Derived from the Why3 `mr/kanig/why3direct-spark` branch at `785b0aaa0`,
 with a new CLI and status format. See the [upstream license](LICENSE)

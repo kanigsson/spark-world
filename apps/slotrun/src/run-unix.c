@@ -126,9 +126,13 @@ void runner_release(void)
    The pipe closes on exec. The parent reads it only after reaping. */
 static void fail(int fd, const char *what)
 {
-    perror(what);
+    /* A broken stderr pipe can deliver SIGPIPE during perror. Send the
+       launch failure first, preserving errno for the diagnostic. */
+    int error = errno;
     if (write(fd, "!", 1) < 0)
         perror("reporting launch failure");
+    errno = error;
+    perror(what);
     _exit(125);
 }
 
@@ -265,8 +269,11 @@ void runner_poll(int ms, int *done, answer *result)
 
 void runner_stop(void)
 {
-    /* WNOWAIT keeps the leader's process group ID reserved until reap. */
+    /* WNOWAIT reserves the child's PID until reap. Target the original
+       group and the child itself. It may have joined another group,
+       including our own, which we must never signal as a whole. */
     kill(-child, SIGKILL);
+    kill(child, SIGKILL);
     stopped = true;
 }
 
