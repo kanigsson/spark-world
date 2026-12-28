@@ -153,7 +153,7 @@ use the checked default.
 ```sh
 make build test test-contracts test-fast test-compat
 make flow prove prove-client JOBS=8
-make test-bridge
+make test-bridge test-export
 make differential
 make patch-test
 make bench BENCH_MODE=release
@@ -172,10 +172,13 @@ exceptions. The ordinary Ada interface allows the initializers above.
 The [position proof](lean/positions/README.md) connects the recurrence
 to concatenation, choice and Kleene closure. The [ordered proof](lean/ordered/README.md)
 connects the decision machine to the first success in an ordered grammar
-with captures. The correspondence between SPARK and Lean definitions is
-manual. `make prove-lean` checks the Lean theorems and their axiom
-dependencies. `make test-bridge` adds an executable cross-check of that
-correspondence. These targets need Lean 4 and Python 3.10 or newer.
+with captures. `make prove-lean` exports the Regexp token-level equations
+from SPARK, proves their equivalence to the native Lean model and audits
+axiom dependencies for both engines. The Regpat correspondence remains
+manual. `make test-bridge` adds executable replay for both engines.
+`make test-export` checks that unsafe and semantically incorrect edits
+are detected. These targets need Lean 4 and Python 3.10 or newer with
+Libadalang. Set `LEAN` and `LEAN_PYTHON` to select the executables.
 No Lean axiom or test outcome is imported into GNATprove.
 
 The proofs rely on the contracts of the Ada runtime and SPARKlib, the

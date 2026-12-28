@@ -15,7 +15,7 @@ BENCH_ARGS ?=
 MEMORY_ARGS ?=
 
 .PHONY: build test test-contracts test-fast test-compat differential flow prove \
-        prove-client prove-lean test-bridge bench memory patch-test
+        prove-client prove-lean test-export test-bridge bench memory patch-test
 build:
 	$(GPRBUILD) -p -P spark_patterns.gpr -j$(JOBS)
 test:
@@ -54,9 +54,13 @@ prove:
 # Separate the clients from both the library and non-SPARK test harnesses.
 prove-client:
 	$(GNATPROVE) -P tests.gpr --subdirs=client -u verify_regexp.adb verify_regpat.adb verify_quote.adb $(PROVE)
+# Libadalang is needed to read the SPARK equations.
+LEAN_PYTHON ?= python3
 prove-lean:
-	python3 -B lean/check.py
+	$(LEAN_PYTHON) -B lean/check.py
+test-export:
+	$(LEAN_PYTHON) -B lean/test_export.py
 # Run the theorem audit and compare both Lean computations with Ada.
 test-bridge:
 	$(GPRBUILD) -p -P tests.gpr -XPATTERNS_BUILD=release -j$(JOBS) spark_regpat-model_traces.adb
-	python3 -B lean/check.py --replay bin/release/spark_regpat-model_traces
+	$(LEAN_PYTHON) -B lean/check.py --replay bin/release/spark_regpat-model_traces

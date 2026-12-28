@@ -8,6 +8,8 @@ import shutil
 import subprocess
 import tempfile
 
+from export import generate
+
 
 HERE = Path(__file__).resolve().parent
 ORDERED = (
@@ -29,7 +31,17 @@ ORDERED = (
     "Frames",
     "Transfer",
 )
-POSITIONS = ("Position", "Projection", "PathAlgebra", "Frontier", "Tokens", "Packed")
+POSITIONS = (
+    "Position",
+    "Projection",
+    "PathAlgebra",
+    "Frontier",
+    "Tokens",
+    "Packed",
+    "Ada",
+    "Generated",
+    "Correspondence",
+)
 REQUIRED = {
     "Regpat.answer_first",
     "Regpat.atomic_first",
@@ -77,17 +89,22 @@ def main():
         raise SystemExit("Select Lean on PATH or set LEAN to the executable")
     subprocess.run([lean, "--version"], check=True)
     with tempfile.TemporaryDirectory() as build:
+        (Path(build) / "Generated.lean").write_text(generate())
         env = dict(os.environ, LEAN_PATH=build)
         flags = [lean, "-j2", "-DwarningAsError=true"]
         for folder, modules, required in [
-            ("positions", POSITIONS, {"Glushkov.language_correct"}),
+            (
+                "positions",
+                POSITIONS,
+                {"Glushkov.language_correct", "Ada.language_correct", "Ada.language_eq"},
+            ),
             ("ordered", ORDERED, REQUIRED),
         ]:
             directory = HERE / folder
             for name in modules:
                 subprocess.run(
                     [*flags, "-o", f"{build}/{name}.olean", f"{name}.lean"],
-                    cwd=directory,
+                    cwd=build if name == "Generated" else directory,
                     env=env,
                     check=True,
                 )

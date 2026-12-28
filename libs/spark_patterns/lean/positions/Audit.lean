@@ -1,4 +1,4 @@
-import Packed
+import Correspondence
 
 open Glushkov
 
@@ -43,3 +43,8 @@ private def boundary : Code Char :=
 #print axioms Glushkov.reached_succ
 #print axioms Glushkov.reached_bit
 #print axioms Glushkov.language_correct
+#print axioms Ada.denotation_eq
+#print axioms Ada.move_eq
+#print axioms Ada.reached_eq
+#print axioms Ada.language_eq
+#print axioms Ada.language_correct

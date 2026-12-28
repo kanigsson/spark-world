@@ -7,9 +7,10 @@ and all captures. Search returns the first result in this list, or the
 no-match value when the list is empty.
 
 From `libs/spark_patterns`, run `make prove-lean` with
-`lean` on `PATH` or `LEAN` set to its executable. Replay uses Python's
-standard library and the Lean distribution. It builds from source in a
-temporary directory, treats warnings as errors and checks the axiom
+`lean` on `PATH` or `LEAN` set to its executable. The shared driver needs
+Python with Libadalang for the Regexp export. Set `LEAN_PYTHON` to select
+the interpreter. The driver builds from source in a temporary directory,
+treats warnings as errors and checks the axiom
 dependencies of 59 ordered-search results. Tested with Lean 4.37.1.
 
 ## Main results

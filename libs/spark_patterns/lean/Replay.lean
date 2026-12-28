@@ -1,7 +1,7 @@
 import Packed
 import Transfer
 
-/-! Executable check of the two manual correspondences. The child Ada
+/-! Executable check of both matching engines. The child Ada
 test supplies labels and expected answers. Its Regpat events are a full
 preorder traversal *including* branches skipped after a successful hit.
 This is test code. Neither proof imports it. -/
