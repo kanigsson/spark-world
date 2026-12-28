@@ -107,9 +107,11 @@ void runner_open_status(int *ok)
             return;
         }
         int fd = _open_osfhandle((intptr_t)file, _O_WRONLY | _O_BINARY);
-        if (fd >= 0)
+        if (fd >= 0) {
             status = _fdopen(fd, "wb");
-        else
+            if (!status)
+                _close(fd);
+        } else
             CloseHandle(file);
 #else
         status = fopen(args[files.report], "wx");

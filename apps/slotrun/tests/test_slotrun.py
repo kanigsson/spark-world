@@ -78,10 +78,32 @@ def interface(root):
     run("--status", root / "real125", "--", python, "-c", "exit(125)", code=125)
     completed(root / "real125", "exit", 125)
     if os.name == "nt":
+        output = root / "unused"
+        p = run("--input", root / "absent", "--output", output, "--",
+                python, "-V", code=125)
+        checks.ok(b"Windows error 2" in p.stderr and not output.exists(), p)
+
+        # A parent can exit before the runner opens its watch handle.
+        with subprocess.Popen([python, "-V"], stdout=subprocess.DEVNULL) as parent:
+            parent.wait(timeout=5)
+            run("--parent", str(parent.pid), "--status", root / "gone",
+                "--", python, "-V", code=130)
+        completed(root / "gone", "parent-lost", started=False)
+
         # Exercise the long, quoted UTF-16 path with assertions enabled.
         arg = ("x " * 12000) + "\\"
         p = run("--", python, "-c", "import sys; print(sys.argv[1])", arg)
         checks.ok(p.stdout.decode().rstrip("\r\n") == arg)
+
+        # Trailing slashes expand only in the forwarded command. Fill
+        # exactly 32766 UTF-16 units, then exceed the limit by one.
+        script = "import sys;print(len(sys.argv[1]))"
+        prefix = f'"{python}" -c "{script}" "'
+        room = 32766 - len(prefix.encode("utf-16-le")) // 2 - 1
+        arg = "x" * (room % 2) + "\\" * (room // 2)
+        p = run("--", python, "-c", script, arg)
+        checks.ok(int(p.stdout) == len(arg))
+        run("--", python, "-c", script, "x" + arg, code=125)
 
 
 def limits(root):
@@ -232,6 +254,22 @@ while not ready.exists() or not ready.stat().st_size:
     checks.ok(len(pids) == 2)
     for pid in pids:
         checks.ok(process_gone(int(pid)), pid)
+
+    if os.name == "nt":
+        # No supervisor cleanup runs after TerminateProcess. The last job
+        # handle must die with the runner, and its slot must be reusable.
+        pool, ready = root / "single", root / "forced"
+        pool.write_bytes(b"x")
+        with subprocess.Popen([runner, "--pool", pool, "--", python, "-c",
+                               script, ready]) as proc:
+            try:
+                wait_for(lambda: ready.exists() and len(ready.read_text().split()) == 2)
+                pids = list(map(int, ready.read_text().split()))
+            finally:
+                proc.kill()
+                proc.wait(timeout=3)
+        wait_for(lambda: all(process_gone(pid) for pid in pids))
+        run("--pool", pool, "--", python, "-V")
 
 
 def terminate(root):

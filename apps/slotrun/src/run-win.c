@@ -24,29 +24,24 @@ static void diagnose(const char *operation)
     fprintf(stderr, "%s: Windows error %lu\n", operation, GetLastError());
 }
 
-static bool parent_dead(void);
+static bool parent_lost;
 
 static bool watch_parent(unsigned long pid)
 {
     owner = OpenProcess(SYNCHRONIZE | PROCESS_QUERY_LIMITED_INFORMATION,
                         FALSE, pid);
-    if (!owner)
-        return false;
+    if (!owner) {
+        /* The caller can die before our first instruction. */
+        parent_lost = GetLastError() == ERROR_INVALID_PARAMETER;
+        return parent_lost;
+    }
     FILETIME parent, self, unused[3];
     /* A reused pid belongs to a process younger than this runner. */
     if (!GetProcessTimes(owner, &parent, unused, unused + 1, unused + 2) ||
-        !GetProcessTimes(GetCurrentProcess(), &self, unused, unused + 1, unused + 2) ||
-        CompareFileTime(&parent, &self) > 0) {
-        CloseHandle(owner);
-        owner = NULL;
+        !GetProcessTimes(GetCurrentProcess(), &self, unused, unused + 1, unused + 2))
         return false;
-    }
-    return !parent_dead();
-}
-
-static bool parent_dead(void)
-{
-    return !owner || WaitForSingleObject(owner, 0) != WAIT_TIMEOUT;
+    parent_lost = CompareFileTime(&parent, &self) > 0;
+    return true;
 }
 
 void runner_watch(uint32_t pid, int *ok)
@@ -60,7 +55,7 @@ void runner_watch(uint32_t pid, int *ok)
 
 void runner_check(enum client_state *state)
 {
-    if (owner && parent_dead())
+    if (parent_lost || (owner && WaitForSingleObject(owner, 0) != WAIT_TIMEOUT))
         *state = LOST;
     else if (WaitForSingleObject(interrupt, 0) == WAIT_OBJECT_0 ||
              (files.cancel && GetFileAttributesW(args[files.cancel]) != INVALID_FILE_ATTRIBUTES))
@@ -120,6 +115,7 @@ void runner_release(void)
     if (permit != INVALID_HANDLE_VALUE)
         CloseHandle(permit);
     permit = INVALID_HANDLE_VALUE;
+    locked = false;
 }
 
 static double seconds(FILETIME time)
@@ -148,9 +144,13 @@ static HANDLE stream(DWORD channel, DWORD access)
 {
     HANDLE src = GetStdHandle(channel), dest;
     HANDLE self = GetCurrentProcess();
-    if (src && src != INVALID_HANDLE_VALUE &&
-        DuplicateHandle(self, src, self, &dest, 0, TRUE, DUPLICATE_SAME_ACCESS))
-        return dest;
+    if (src && src != INVALID_HANDLE_VALUE) {
+        if (DuplicateHandle(self, src, self, &dest, 0, TRUE, DUPLICATE_SAME_ACCESS))
+            return dest;
+        /* Substitute NUL only for an absent or closed stream. */
+        if (GetLastError() != ERROR_INVALID_HANDLE)
+            return INVALID_HANDLE_VALUE;
+    }
     SECURITY_ATTRIBUTES inherit = { sizeof(inherit), NULL, TRUE };
     return CreateFileW(L"NUL", access, FILE_SHARE_READ | FILE_SHARE_WRITE,
                        &inherit, OPEN_EXISTING, 0, NULL);
@@ -195,14 +195,21 @@ void runner_launch(const uint16_t *command, uint32_t cpu, uint64_t memory, int *
         CreateFileW(args[files.input], GENERIC_READ, FILE_SHARE_READ,
                     &inherit, OPEN_EXISTING, 0, NULL) :
         stream(STD_INPUT_HANDLE, GENERIC_READ);
+    if (input == INVALID_HANDLE_VALUE) {
+        diagnose("opening command input");
+        goto cleanup;
+    }
     output = files.output ?
         CreateFileW(args[files.output], GENERIC_WRITE, FILE_SHARE_READ,
                     &inherit, CREATE_NEW, 0, NULL) :
         stream(STD_OUTPUT_HANDLE, GENERIC_WRITE);
+    if (output == INVALID_HANDLE_VALUE) {
+        diagnose("opening command output");
+        goto cleanup;
+    }
     error = files.output ? output : stream(STD_ERROR_HANDLE, GENERIC_WRITE);
-    if (input == INVALID_HANDLE_VALUE || output == INVALID_HANDLE_VALUE ||
-        error == INVALID_HANDLE_VALUE) {
-        diagnose("opening command streams");
+    if (error == INVALID_HANDLE_VALUE) {
+        diagnose("opening command stderr");
         goto cleanup;
     }
     startup.StartupInfo.dwFlags = STARTF_USESTDHANDLES;
@@ -302,14 +309,23 @@ void runner_reap(answer *result)
 {
     if (job) {
         JOBOBJECT_BASIC_ACCOUNTING_INFORMATION accounting;
-        while (QueryInformationJobObject(job, JobObjectBasicAccountingInformation,
-                                          &accounting, sizeof(accounting), NULL) &&
-               accounting.ActiveProcesses)
+        for (;;) {
+            if (!QueryInformationJobObject(job, JobObjectBasicAccountingInformation,
+                                           &accounting, sizeof(accounting), NULL)) {
+                diagnose("checking command job cleanup");
+                *result = (answer){ ERROR_RUNNER, 0, 0 };
+                break;
+            }
+            if (!accounting.ActiveProcesses)
+                break;
             Sleep(1);
+        }
         CloseHandle(job);
     }
-    WaitForSingleObject(process, INFINITE);
-    if (!process_cpu_time(process, &result->cpu)) {
+    if (WaitForSingleObject(process, INFINITE) != WAIT_OBJECT_0) {
+        diagnose("waiting for command cleanup");
+        *result = (answer){ ERROR_RUNNER, 0, 0 };
+    } else if (!process_cpu_time(process, &result->cpu)) {
         *result = (answer){ ERROR_RUNNER, 0, 0 };
     } else if (result->reason == EXITED && limit && result->cpu >= limit &&
                (result->code == ERROR_NOT_ENOUGH_QUOTA ||
@@ -320,6 +336,7 @@ void runner_reap(answer *result)
     }
     CloseHandle(process);
     process = NULL;
+    stopped = false;
 }
 
 /* Observations for assertion-enabled builds. */

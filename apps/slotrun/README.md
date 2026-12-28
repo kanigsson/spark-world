@@ -128,8 +128,11 @@ bindings and OS behavior are trusted. GNATprove assumes the Ada runtime's
 
 Linux waits for signals with `pselect`, including a parent-death notification
 when requested. Other Unix hosts check parent identity periodically.
-Windows waits on process and interrupt handles and samples CPU every 10 ms
-when a CPU limit is requested. A cancellation file adds a 20 ms check
+Windows waits on process and interrupt handles. With a CPU limit it samples
+the direct child's user and kernel CPU time every 10 ms. The Job Object
+also limits each process's user time. Descendants rely on that kernel
+check alone, which can run several seconds late. Use a wall limit too
+when elapsed time matters. A cancellation file adds a 20 ms check
 while running. Platform scheduling and cleanup can delay return.
 
 Unix cleanup targets the command's process group. Linux also reaps adopted
