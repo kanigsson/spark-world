@@ -114,6 +114,10 @@ make prove
 make format-check
 ```
 
+On Linux, `make test` also checks the native bindings in one process.
+The test repeats the launch cycle and uses linker wrappers to inject
+setup and wait failures, then checks for stale state and leaked descriptors.
+
 The [Windows workflow](../../.github/workflows/slotrun.yml) builds with
 GPRbuild and runs the same Python suite on a native Windows host. It tests
 Job Object memory and CPU enforcement, parent death, descendant cleanup,

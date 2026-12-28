@@ -120,6 +120,7 @@ void runner_release(void)
     if (permit >= 0)
         close(permit);
     permit = -1;
+    locked = false;
 }
 
 /* Distinguish setup and exec errors from a command exiting with code 125.
@@ -200,18 +201,20 @@ void runner_launch(const uint16_t *command, uint32_t cpu, uint64_t bytes, int *o
 #endif
     cpu_limited = cpu != 0;
     int pipefd[2];
-    if (pipe(pipefd) < 0 || fcntl(pipefd[1], F_SETFD, FD_CLOEXEC) < 0 ||
+    if (pipe(pipefd) < 0) {
+        perror("creating launch pipe");
+        return;
+    }
+    if (fcntl(pipefd[1], F_SETFD, FD_CLOEXEC) < 0 ||
         clock_gettime(CLOCK_MONOTONIC, &start) < 0) {
         perror("preparing launch");
-        return;
+        goto close_pipe;
     }
     pid_t runner = getpid();
     child = fork();
     if (child < 0) {
         perror("forking command");
-        close(pipefd[0]);
-        close(pipefd[1]);
-        return;
+        goto close_pipe;
     }
     if (child == 0) {
         close(pipefd[0]);
@@ -224,6 +227,11 @@ void runner_launch(const uint16_t *command, uint32_t cpu, uint64_t bytes, int *o
     if (setpgid(child, child) < 0 && errno != EACCES && errno != ESRCH)
         kill(child, SIGKILL);
     *ok = 1;
+    return;
+
+close_pipe:
+    close(pipefd[0]);
+    close(pipefd[1]);
 }
 
 uint64_t runner_elapsed(void)
@@ -282,23 +290,25 @@ void runner_reap(answer *result)
     struct rusage usage;
     while (wait4(child, NULL, 0, &usage) < 0) {
         if (errno != EINTR) {
-            child = 0;
             perror("reaping command");
             *result = (answer){ ERROR_RUNNER, 0, 0 };
-            return;
+            goto cleanup;
         }
     }
 #ifdef __linux__
     while (waitpid(-child, NULL, 0) >= 0 || errno == EINTR)
         ;
 #endif
-    child = 0;
     char marker;
     if (read(failure, &marker, 1) != 0)
         *result = (answer){ ERROR_RUNNER, 0, 0 };
-    close(failure);
     result->cpu = usage.ru_utime.tv_sec + usage.ru_utime.tv_usec / 1e6
                 + usage.ru_stime.tv_sec + usage.ru_stime.tv_usec / 1e6;
+
+cleanup:
+    close(failure);
+    child = 0;
+    stopped = false;
 }
 
 /* Observations for assertion-enabled builds. */
