@@ -12,6 +12,33 @@ is
    type Pool_State is (Closed, Searching, Locked) with Convention => C;
    type Process_State is (Idle, Active, Stop_Requested) with Convention => C;
    type Attempt is (Busy, Acquired, Failed) with Convention => C;
+
+   --  Poll reports what the OS observed. A quota code may be an ordinary
+   --  exit. A pending wait may include a Windows CPU sample.
+   type Wait_Kind is
+     (Pending,
+      Poll_Error,
+      Exit_Status,
+      Quota_Status,
+      Signal_Status,
+      XCPU_Status)
+   with Convention => C;
+   type Observation is record
+      Kind   : Wait_Kind;
+      Code   : Unsigned_32;
+      Sample : Long_Float;
+   end record
+   with Convention => C;
+
+   --  Reaping can uncover a launch failure even after observing exit.
+   type Reap_State is (Collected, Launch_Failed, Reap_Failed)
+   with Convention => C;
+   type Cleanup is record
+      State : Reap_State;
+      CPU   : Long_Float;
+   end record
+   with Convention => C;
+
    type Reason is
      (Runner_Error,
       Exited,
@@ -232,7 +259,7 @@ is
      Global        => Child,
      Pre           => Life = Active;
 
-   procedure Poll (Ms : Natural; Done : out Integer; Result : in out Answer)
+   procedure Poll (Ms : Natural; Seen : out Observation)
    with
      Import,
      Convention        => C,
@@ -251,7 +278,7 @@ is
      Pre               => Life = Active,
      Post              => Life = Stop_Requested;
 
-   procedure Reap (Result : in out Answer)
+   procedure Reap (Final : out Cleanup)
    with
      Import,
      Convention        => C,

@@ -30,4 +30,6 @@ jobs:
           toolchain: --disable-assistant
           install: gnat_native gprbuild
       - run: gprbuild -p -P slotrun.gpr -j4
+      - run: gprbuild -p -P tests.gpr -j4
+      - run: ./bin/test_policy.exe
       - run: python tests/test_slotrun.py

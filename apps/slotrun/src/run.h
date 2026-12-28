@@ -13,6 +13,19 @@ typedef wchar_t path_char;
 typedef char path_char;
 #endif
 
+enum wait_kind { PENDING, POLL_ERROR, EXIT_STATUS, QUOTA_STATUS, SIGNAL_STATUS, XCPU_STATUS };
+typedef struct {
+    enum wait_kind kind;
+    uint32_t code;
+    double sample;
+} observation;
+
+enum reap_state { COLLECTED, LAUNCH_FAILED, REAP_FAILED };
+typedef struct {
+    enum reap_state state;
+    double cpu;
+} cleanup;
+
 enum reason { ERROR_RUNNER, EXITED, SIGNALED, CPU_LIMIT, WALL_LIMIT, CANCEL, PARENT_LOST };
 typedef struct {
     enum reason reason;
@@ -54,8 +67,8 @@ void runner_open_status(int *ok);
 void runner_started(void);
 void runner_launch(const uint16_t *command, uint32_t cpu, uint64_t bytes, int *ok);
 uint64_t runner_elapsed(void);
-void runner_poll(int ms, int *done, answer *result);
+void runner_poll(int ms, observation *seen);
 void runner_stop(void);
-void runner_reap(answer *result);
+void runner_reap(cleanup *final);
 void runner_finish(const answer *result, int *ok);
 #endif

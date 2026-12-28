@@ -16,7 +16,7 @@
 #endif
 
 static pid_t owner, child;
-static bool locked, stopped, cpu_limited;
+static bool locked, stopped;
 static int permit = -1, failure;
 static struct timespec start;
 static sigset_t original, waiting;
@@ -199,7 +199,6 @@ void runner_launch(const uint16_t *command, uint32_t cpu, uint64_t bytes, int *o
         return;
     }
 #endif
-    cpu_limited = cpu != 0;
     int pipefd[2];
     if (pipe(pipefd) < 0) {
         perror("creating launch pipe");
@@ -242,7 +241,7 @@ uint64_t runner_elapsed(void)
             + now.tv_nsec - start.tv_nsec) / 1000000;
 }
 
-void runner_poll(int ms, int *done, answer *result)
+void runner_poll(int ms, observation *seen)
 {
     /* SIGCHLD is blocked from before fork until pselect. Even if the
        child has already exited, the pending signal wakes the first wait.
@@ -255,7 +254,7 @@ void runner_poll(int ms, int *done, answer *result)
         runner_pause(ms);
 
     siginfo_t info = { 0 };
-    *done = 1;
+    *seen = (observation){ .kind = POLL_ERROR };
     while (waitid(P_PID, child, &info, WEXITED | WNOWAIT | WNOHANG) < 0) {
         if (errno != EINTR) {
             perror("waiting for command");
@@ -263,16 +262,14 @@ void runner_poll(int ms, int *done, answer *result)
         }
     }
     if (!info.si_pid) {
-        *done = 0;
+        seen->kind = PENDING;
         return;
     }
-    result->code = info.si_status;
+    seen->code = info.si_status;
     if (info.si_code == CLD_EXITED)
-        result->reason = EXITED;
-    else if (cpu_limited && info.si_status == SIGXCPU)
-        result->reason = CPU_LIMIT;
+        seen->kind = EXIT_STATUS;
     else
-        result->reason = SIGNALED;
+        seen->kind = info.si_status == SIGXCPU ? XCPU_STATUS : SIGNAL_STATUS;
 }
 
 void runner_stop(void)
@@ -285,13 +282,13 @@ void runner_stop(void)
     stopped = true;
 }
 
-void runner_reap(answer *result)
+void runner_reap(cleanup *final)
 {
+    *final = (cleanup){ .state = REAP_FAILED };
     struct rusage usage;
     while (wait4(child, NULL, 0, &usage) < 0) {
         if (errno != EINTR) {
             perror("reaping command");
-            *result = (answer){ ERROR_RUNNER, 0, 0 };
             goto cleanup;
         }
     }
@@ -300,10 +297,11 @@ void runner_reap(answer *result)
         ;
 #endif
     char marker;
-    if (read(failure, &marker, 1) != 0)
-        *result = (answer){ ERROR_RUNNER, 0, 0 };
-    result->cpu = usage.ru_utime.tv_sec + usage.ru_utime.tv_usec / 1e6
-                + usage.ru_stime.tv_sec + usage.ru_stime.tv_usec / 1e6;
+    ssize_t count = read(failure, &marker, 1);
+    if (count >= 0)
+        final->state = count ? LAUNCH_FAILED : COLLECTED;
+    final->cpu = usage.ru_utime.tv_sec + usage.ru_utime.tv_usec / 1e6
+               + usage.ru_stime.tv_sec + usage.ru_stime.tv_usec / 1e6;
 
 cleanup:
     close(failure);

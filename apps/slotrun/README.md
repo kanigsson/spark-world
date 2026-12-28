@@ -114,12 +114,14 @@ make prove
 make format-check
 ```
 
-On Linux, `make test` also checks the native bindings in one process.
+`make test` exercises the result policy for both platforms, including
+simultaneous events, failed cleanup and ambiguous CPU limit evidence.
+On Linux, it also checks the native bindings in one process.
 The test repeats the launch cycle and uses linker wrappers to inject
 setup and wait failures, then checks for stale state and leaked descriptors.
 
 The [Windows workflow](../../.github/workflows/slotrun.yml) builds with
-GPRbuild and runs the same Python suite on a native Windows host. It tests
+GPRbuild and runs the policy and CLI tests on a native Windows host. It tests
 Job Object memory and CPU enforcement, parent death, descendant cleanup,
 argument quoting and shared slots. Wine can exercise the launch protocol
 but does not establish that the Windows kernel enforces quotas.
@@ -128,9 +130,18 @@ The build uses Ada 2022, GPRbuild and a matching C compiler with assertions
 enabled. GNATprove checks the SPARK driver against the imported contracts
 in [native.ads](src/native.ads). This covers argument bounds, Windows
 escaping of backslashes and quotes, slot scan arithmetic, time budgets,
-and the ordering of admission, launch, stop, reap and release. The C
-bindings and OS behavior are trusted. GNATprove assumes the Ada runtime's
-`Set_Exit_Status` terminates and has no effect on the modeled state.
+and the ordering of admission, launch, stop, reap and release.
+
+The native wait reports an observation. Cleanup independently reports
+whether collection succeeded and the final CPU time. SPARK proves how
+[the policy](src/policy.ads) combines them into the reported reason and
+code. A failed cleanup overrides an observed command exit. An earlier
+wall, cancellation or parent-loss decision survives a cleanup failure.
+A Windows quota exit code counts as a CPU timeout only with a configured
+limit and a final measurement at or above it.
+
+The C bindings and OS observations are trusted. GNATprove assumes the Ada
+runtime's `Set_Exit_Status` terminates and has no effect on the modeled state.
 
 Linux waits for signals with `pselect`, including a parent-death notification
 when requested. Other Unix hosts check parent identity periodically.

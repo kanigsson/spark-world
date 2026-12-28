@@ -8,6 +8,8 @@ PROOF = $(GNATPROVE) -P slotrun.gpr -j$(JOBS) --checks-as-errors=on
 build:
 	$(GPRBUILD) -p -P slotrun.gpr -j$(JOBS)
 test: build
+	$(GPRBUILD) -p -P tests.gpr -j$(JOBS)
+	./bin/test_policy
 	$(PYTHON) tests/test_slotrun.py
 
 ifeq ($(shell uname -s),Linux)

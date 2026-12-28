@@ -211,13 +211,15 @@ is
      Post              => Life = Idle and Writing,
      Always_Terminates => False
    is
-      Limit         : constant Unsigned_64 := Unsigned_64 (Wall) * 1000;
-      Cap           : constant Positive :=
+      Wall_Ms   : constant Unsigned_64 := Unsigned_64 (Wall) * 1000;
+      Cap       : constant Positive :=
         (if Files.Cancel /= 0 then 20 else Integer'Last);
-      Spawned, Done : Integer;
-      Condition     : Client_State;
-      Used          : Unsigned_64;
-      Budget        : Natural;
+      Spawned   : Integer;
+      Seen      : Observation;
+      Final     : Cleanup;
+      Condition : Client_State;
+      Used      : Unsigned_64;
+      Budget    : Natural;
    begin
       Check_Client (Condition);
       if Condition /= Alive then
@@ -231,21 +233,15 @@ is
       Started;
       loop
          Used := Elapsed;
-         Budget := Policy.Wait_Ms (Limit, Used, Cap);
-         Poll (Budget, Done, Result);
-         exit when Done /= 0;
+         Budget := Policy.Wait_Ms (Wall_Ms, Used, Cap);
+         Poll (Budget, Seen);
+         exit when Policy.Poll_Complete (Seen, CPU);
          Check_Client (Condition);
          exit when Condition /= Alive or Budget = 0;
       end loop;
       Stop;
-      Reap (Result);
-      if Done = 0 then
-         Result.Cause :=
-           (if Condition = Alive
-            then Wall_Limit
-            else Policy.Cancellation (Condition));
-         Result.Code := 0;
-      end if;
+      Reap (Final);
+      Result := Policy.Classify (Seen, Final, CPU, Condition, Budget = 0);
    end Supervise;
 
    Valid, Admitted : Boolean;

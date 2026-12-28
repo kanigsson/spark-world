@@ -1,0 +1,9 @@
+with "slotrun.gpr";
+
+project Tests is
+   for Source_Dirs use ("tests");
+   for Object_Dir use "obj/tests";
+   for Exec_Dir use "bin";
+   for Main use ("test_policy.adb");
+   package Compiler renames Slotrun.Compiler;
+end Tests;

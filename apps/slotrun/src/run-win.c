@@ -138,7 +138,7 @@ static bool process_cpu_time(HANDLE process, double *cpu)
 }
 
 static HANDLE job, process;
-static uint32_t limit;
+static bool sample_cpu;
 
 static HANDLE stream(DWORD channel, DWORD access)
 {
@@ -167,7 +167,7 @@ void runner_launch(const uint16_t *command, uint32_t cpu, uint64_t memory, int *
     STARTUPINFOEXW startup = { .StartupInfo.cb = sizeof(startup) };
     bool attributes_ready = false;
     *ok = 0;
-    limit = cpu;
+    sample_cpu = cpu != 0;
     if ((SIZE_T)memory != memory) {
         fputs("command memory limit out of range\n", stderr);
         return;
@@ -264,33 +264,30 @@ uint64_t runner_elapsed(void)
     return GetTickCount64() - start;
 }
 
-void runner_poll(int ms, int *done, answer *result)
+void runner_poll(int ms, observation *seen)
 {
     HANDLE waits[] = { process, interrupt, owner };
     /* Job time enforcement can be delayed. Sample CPU only if requested. */
     DWORD ready = WaitForMultipleObjects(owner ? 3 : 2, waits, FALSE,
-                                         limit && ms > 10 ? 10 : ms);
-    *done = 1;
+                                         sample_cpu && ms > 10 ? 10 : ms);
+    *seen = (observation){ .kind = POLL_ERROR };
     if (ready == WAIT_OBJECT_0) {
         DWORD code;
         if (!GetExitCodeProcess(process, &code)) {
             diagnose("reading command exit code");
             return;
         }
-        result->code = code;
-        result->reason = EXITED;
+        seen->code = code;
+        seen->kind = (code == ERROR_NOT_ENOUGH_QUOTA ||
+                      code == (DWORD)STATUS_QUOTA_EXCEEDED)
+                   ? QUOTA_STATUS : EXIT_STATUS;
     } else if (ready == WAIT_FAILED)
         diagnose("waiting for command");
     else {
-        if (limit && ready == WAIT_TIMEOUT) {
-            if (!process_cpu_time(process, &result->cpu))
-                return;
-            if (result->cpu >= limit) {
-                result->reason = CPU_LIMIT;
-                return;
-            }
-        }
-        *done = 0;
+        if (sample_cpu && ready == WAIT_TIMEOUT &&
+            !process_cpu_time(process, &seen->sample))
+            return;
+        seen->kind = PENDING;
     }
 }
 
@@ -305,15 +302,16 @@ void runner_stop(void)
     }
 }
 
-void runner_reap(answer *result)
+void runner_reap(cleanup *final)
 {
+    *final = (cleanup){ .state = COLLECTED };
     if (job) {
         JOBOBJECT_BASIC_ACCOUNTING_INFORMATION accounting;
         for (;;) {
             if (!QueryInformationJobObject(job, JobObjectBasicAccountingInformation,
                                            &accounting, sizeof(accounting), NULL)) {
                 diagnose("checking command job cleanup");
-                *result = (answer){ ERROR_RUNNER, 0, 0 };
+                final->state = REAP_FAILED;
                 break;
             }
             if (!accounting.ActiveProcesses)
@@ -324,16 +322,9 @@ void runner_reap(answer *result)
     }
     if (WaitForSingleObject(process, INFINITE) != WAIT_OBJECT_0) {
         diagnose("waiting for command cleanup");
-        *result = (answer){ ERROR_RUNNER, 0, 0 };
-    } else if (!process_cpu_time(process, &result->cpu)) {
-        *result = (answer){ ERROR_RUNNER, 0, 0 };
-    } else if (result->reason == EXITED && limit && result->cpu >= limit &&
-               (result->code == ERROR_NOT_ENOUGH_QUOTA ||
-                result->code == (DWORD)STATUS_QUOTA_EXCEEDED)) {
-        /* A command can also return these codes voluntarily. Only call
-           it a quota termination when the CPU measurement agrees. */
-        result->reason = CPU_LIMIT;
-    }
+        final->state = REAP_FAILED;
+    } else if (!process_cpu_time(process, &final->cpu))
+        final->state = REAP_FAILED;
     CloseHandle(process);
     process = NULL;
     stopped = false;

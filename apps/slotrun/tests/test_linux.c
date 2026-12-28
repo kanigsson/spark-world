@@ -54,7 +54,9 @@ static void cycle(enum fault inject)
 {
     fault = inject;
     int before = descriptor_count();
-    int ok, done;
+    int ok;
+    observation seen;
+    cleanup final;
     uint32_t first, slots;
     enum attempt lock;
     answer result = { ERROR_RUNNER, 0, 0 };
@@ -72,12 +74,12 @@ static void cycle(enum fault inject)
     if (ok) {
         assert(runner_life() == ACTIVE);
         runner_started();
-        runner_poll(3000, &done, &result);
-        assert(done && result.reason == EXITED && result.code == 0);
+        runner_poll(3000, &seen);
+        assert(seen.kind == EXIT_STATUS && seen.code == 0);
         runner_stop();
         assert(runner_life() == STOP_REQUESTED);
-        runner_reap(&result);
-        assert(result.reason == (fault == REAP ? ERROR_RUNNER : EXITED));
+        runner_reap(&final);
+        assert(final.state == (fault == REAP ? REAP_FAILED : COLLECTED));
     }
     assert(runner_life() == IDLE);
     runner_finish(&result, &ok);
