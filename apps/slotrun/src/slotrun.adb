@@ -230,8 +230,10 @@ is
                   Slot := (if Slot = Slots - 1 then 0 else Slot + 1);
             end case;
          end loop;
+         --  Grow gradually so a burst of short commands does not leave
+         --  newly freed slots idle for most of the next retry interval.
          Pause (Backoff);
-         Backoff := Integer'Min (50, 2 * Backoff);
+         Backoff := Integer'Min (50, Backoff + 1);
       end loop;
    end Acquire;
 

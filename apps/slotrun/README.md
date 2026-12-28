@@ -25,7 +25,7 @@ directories use an absolute path to the same file. Use a local filesystem
 with byte-range locking. Leave the file and its size unchanged during use.
 A runner holds its byte through child cleanup. The OS releases locks on
 process exit. Contending runners scan from different starting offsets
-and back off from 1 to 50 ms between full scans. There is no FIFO guarantee.
+and wait 1 ms longer after each full scan, up to 50 ms. There is no FIFO guarantee.
 Avoid nesting commands in the same saturated pool. A child that waits for
 its parent's slot can deadlock.
 
