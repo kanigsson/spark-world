@@ -17,9 +17,12 @@ implicit-check suppression limited to the opt-in benchmark profile.
 After changing semantics or the state representation, run `make
 test-bridge` and review the correspondence in both Lean READMEs. Replay
 is test-only. No prover consumes its results. Regexp also exports its
-token-level model on every Lean build. Keep the native model independent,
-review the trusted interface in `lean/export.py` and `lean/positions/Ada.lean`,
-and run `make test-export` when changing the exporter. `make differential` uses
-the installed runtime as an additional comparator. A disagreement with
-the independent oracle fails the test. GNAT-only differences are reported
-separately, including known failures of the installed version.
+token-level model on every Lean build. Keep the native model independent.
+Select declarations in `lean/check.py`. Keep engine-specific code out of
+`lean/spark.py`, `lean/export.py` and `lean/positions/Ada.lean`. Review
+these files and run `make test-export` when changing the exporter.
+
+`make differential` uses the installed runtime as an additional comparator.
+A disagreement with the independent oracle fails the test. GNAT-only
+differences are reported separately, including known failures of the
+installed version.

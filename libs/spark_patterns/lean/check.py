@@ -12,6 +12,15 @@ from export import generate
 
 
 HERE = Path(__file__).resolve().parent
+SRC = HERE.parent / "src"
+
+
+def regexp_model(src=SRC):
+    return generate(
+        [f"{src}/regexp_positions.ads:Language", f"{src}/regexp_positions.adb:Lemma_Step"]
+    )
+
+
 ORDERED = (
     "Search",
     "Priorities",
@@ -89,14 +98,19 @@ def main():
         raise SystemExit("Select Lean on PATH or set LEAN to the executable")
     subprocess.run([lean, "--version"], check=True)
     with tempfile.TemporaryDirectory() as build:
-        (Path(build) / "Generated.lean").write_text(generate())
+        (Path(build) / "Generated.lean").write_text(regexp_model())
         env = dict(os.environ, LEAN_PATH=build)
         flags = [lean, "-j2", "-DwarningAsError=true"]
         for folder, modules, required in [
             (
                 "positions",
                 POSITIONS,
-                {"Glushkov.language_correct", "Ada.language_correct", "Ada.language_eq"},
+                {
+                    "Glushkov.language_correct",
+                    "Ada.language_correct",
+                    "Ada.language_eq",
+                    "Ada.lemma_step",
+                },
             ),
             ("ordered", ORDERED, REQUIRED),
         ]:

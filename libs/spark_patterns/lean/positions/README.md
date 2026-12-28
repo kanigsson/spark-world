@@ -18,7 +18,7 @@ with Lean 4.37.1. Use Python 3.10 or newer with Libadalang installed.
 Set `LEAN_PYTHON` on the make command line or in `local.mk` to select
 the interpreter. The driver exports the current Ada sources and rebuilds
 all modules in a temporary directory. It treats warnings as errors and
-checks the reported axiom dependencies of sixteen position theorems.
+checks the reported axiom dependencies of seventeen position theorems.
 [Audit.lean](Audit.lean) also exercises the position at the start
 of the second chunk and proves why reusing one leaf position in both
 factors of a concatenation is unsound.
@@ -56,42 +56,34 @@ position 64. This exercises the mapping on finite inputs.
 
 ## Export boundary
 
-[export.py](../export.py) reads the [spec](../../src/regexp_positions.ads)
-and [body](../../src/regexp_positions.adb) with Libadalang. Run
-`python3 -B lean/export.py` to inspect the generated module. No generated
-file is checked in. The interface is deliberately closed. Changes to
-supported expressions flow through automatically. A different signature,
-representation, precondition or unsupported expression requires review.
+The [exporter guide](../README.md) describes how to select declarations
+and check the generated Lean module. The only inputs specific to this
+example are the two roots in [check.py](../check.py),
+`Regexp_Positions.Language` and `Regexp_Positions.Lemma_Step`.
+The exporter derives their dependencies, including the array types, the
+byte-set representation and `Pattern_Bytes.Contains`, from the SPARK source.
 
-* Sixteen definitions come from expression functions. Four come from
+* The expression functions define the recurrence. Four functions use
   contracts. `Leaf` specifies all four fields, `Group` equates its result
   to `Denotation`, and `Letters` and `Move` specify every output index.
   `Fits` fixes the frontier bounds. GNATprove is responsible for proving
   these contracts about the bodies. Run `make prove` separately.
-* [Ada.lean](Ada.lean) represents one-based token streams, zero-based
-  frontiers, 64-bit masks and strings with their own index origin. The
-  target has 32-bit `Standard.Integer`. Scalars in this fragment are
-  nonnegative. Addition and multiplication require an upper-bound proof.
-  Subtraction requires ordered operands, even where a negative intermediate
-  might be legal Ada. The only divisor is the checked constant 64.
-  Indexing and calls require bounds and preconditions. Reading the string
-  origin requires nonempty input, so null strings may use a normalized
-  origin. Short-circuit guards supply hypotheses only on the taken path.
-* The exporter reads single-parameter `Subprogram_Variant` aspects for
-  recursive expressions. Lean proves decrease of `N` for `Reached` and
-  `Integer'Last - Offset` for `Denotation`. The latter returns a fragment
-  carrying the proof that `Through` lies between `Offset` and the code
-  length. This justifies resuming after a nested group.
+* [Ada.lean](Ada.lean) supplies generic checked arithmetic and arrays.
+  The exported `Fits` predicate and preconditions supply the origins of
+  token streams and frontiers. Strings keep their actual bounds.
+* Lean proves decrease of `N` for `Reached` and `Integer'Last - Offset` for
+  `Denotation` from the corresponding `Subprogram_Variant` aspects.
+  The latter returns a fragment with a proof that `Through` lies between
+  `Offset` and the code length, justifying resumption after a nested group.
 * [Correspondence.lean](Correspondence.lean) proves agreement of effects
   at all 64 bits, the recursive traversal including its returned position,
-  every frontier update, every input prefix and the final answer. The
-  native algebra and language interpretation remain independent.
+  every frontier update, every input prefix and the final answer. It also
+  proves the exported step lemma directly. The native algebra and language
+  interpretation remain independent.
 
-The exporter and its representation choices are trusted. It assumes valid
-SPARK input. The proof starts at the live token stream, with byte sets
-interpreted by their `Pattern_Bytes.Contains` predicates. No theorem
-validates Libadalang or the translation itself. No assumption is passed
-from Lean to GNATprove.
+The exporter is trusted and assumes valid SPARK input. The proof starts
+at the live token stream. It interprets each token's byte set by its
+exported membership function. No assumption passes from Lean to GNATprove.
 
 `make test-export` mutates private copies of the sources. For example,
 `(Text'First + N) - 1` can overflow before subtraction even when the

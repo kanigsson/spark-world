@@ -48,3 +48,4 @@ private def boundary : Code Char :=
 #print axioms Ada.reached_eq
 #print axioms Ada.language_eq
 #print axioms Ada.language_correct
+#print axioms Ada.lemma_step

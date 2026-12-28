@@ -172,10 +172,11 @@ exceptions. The ordinary Ada interface allows the initializers above.
 The [position proof](lean/positions/README.md) connects the recurrence
 to concatenation, choice and Kleene closure. The [ordered proof](lean/ordered/README.md)
 connects the decision machine to the first success in an ordered grammar
-with captures. `make prove-lean` exports the Regexp token-level equations
-from SPARK, proves their equivalence to the native Lean model and audits
-axiom dependencies for both engines. The Regpat correspondence remains
-manual. `make test-bridge` adds executable replay for both engines.
+with captures. `make prove-lean` runs the [SPARK exporter](lean/README.md)
+on the Regexp language and step lemma. Lean proves the lemma and the
+equivalence of the exported and native models. The driver audits axiom
+dependencies for both engines. The Regpat correspondence remains manual.
+`make test-bridge` adds executable replay for both engines.
 `make test-export` checks that unsafe and semantically incorrect edits
 are detected. These targets need Lean 4 and Python 3.10 or newer with
 Libadalang. Set `LEAN` and `LEAN_PYTHON` to select the executables.
