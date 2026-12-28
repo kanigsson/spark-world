@@ -112,6 +112,12 @@ make prove
 make format-check
 ```
 
+The [Windows workflow](../../.github/workflows/slotrun.yml) builds with
+GPRbuild and runs the same Python suite on a native Windows host. It tests
+Job Object memory and CPU enforcement, parent death, descendant cleanup,
+argument quoting and shared slots. Wine can exercise the launch protocol
+but does not establish that the Windows kernel enforces quotas.
+
 The build uses Ada 2022, GPRbuild and a matching C compiler with assertions
 enabled. GNATprove checks the SPARK driver against the imported contracts
 in [native.ads](src/native.ads). This covers argument bounds, Windows

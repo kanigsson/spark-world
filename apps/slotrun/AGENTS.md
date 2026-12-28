@@ -10,3 +10,5 @@ distinguish supervisor decisions from the signal used for cleanup.
 The Windows backend needs the job-list process attribute. Cross-building
 and Wine smoke tests leave native Windows resource enforcement unverified.
 The Unix tests exercise Linux specifically.
+Run the same Python CLI tests on Windows. The path-filtered GitHub Actions
+job uses native Windows to check quotas, parent death, and argument encoding.

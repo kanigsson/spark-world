@@ -1,0 +1,36 @@
+name: slotrun on Windows
+
+on:
+  push:
+    paths:
+      - 'apps/slotrun/**'
+      - 'tools/clitest.py'
+      - '.github/workflows/slotrun.yml'
+  pull_request:
+    paths:
+      - 'apps/slotrun/**'
+      - 'tools/clitest.py'
+      - '.github/workflows/slotrun.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  windows:
+    runs-on: windows-latest
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: apps/slotrun
+    steps:
+      - uses: actions/checkout@v6
+      - uses: alire-project/setup-alire@v6
+      - name: Install the native Ada and C toolchain
+        run: |
+          $prefix = Join-Path $env:RUNNER_TEMP "slotrun-tools"
+          alr -n install --prefix="$prefix" gnat_native gprbuild
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          Add-Content $env:GITHUB_PATH "$prefix\bin"
+      - run: gprbuild -p -P slotrun.gpr -j4
+      - run: python tests/test_slotrun.py

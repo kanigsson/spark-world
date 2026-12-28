@@ -12,7 +12,8 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[3] / "tools"))
 import clitest
 
 app = Path(__file__).resolve().parents[1]
-runner = clitest.binary("SLOTRUN", app / "bin" / "slotrun")
+exe = "slotrun.exe" if os.name == "nt" else "slotrun"
+runner = clitest.binary("SLOTRUN", app / "bin" / exe)
 checks = clitest.Checks()
 python = sys.executable
 sleep = [python, "-c", "import time; time.sleep(15)"]
@@ -72,6 +73,11 @@ def interface(root):
     checks.ok(events(root / "missing")[-1]["reason"] == "error")
     run("--status", root / "real125", "--", python, "-c", "exit(125)", code=125)
     completed(root / "real125", "exit", 125)
+    if os.name == "nt":
+        # Exercise the long, quoted UTF-16 path with assertions enabled.
+        arg = ("x " * 12000) + "\\"
+        p = run("--", python, "-c", "import sys; print(sys.argv[1])", arg)
+        checks.ok(p.stdout.decode().rstrip("\r\n") == arg)
 
 
 def limits(root):
@@ -94,6 +100,19 @@ def limits(root):
         run("--cpu", "10", "--status", root / "quota", "--",
             "cmd.exe", "/c", "exit", "1816", code=1816 % 256)
         completed(root / "quota", "exit", 1816)
+        # Verify actual Job Object enforcement against an unrestricted run.
+        allocate = """
+try:
+    bytearray(192 * 2**20)
+except MemoryError:
+    raise SystemExit(19)
+"""
+        run("--", python, "-c", allocate)
+        run("--memory", "128", "--", python, "-c", allocate, code=19)
+        run("--cpu", "1", "--wall", "5", "--status", root / "cpu", "--",
+            python, "-c", "while True: pass", code=124)
+        result = events(root / "cpu")[-1]
+        checks.ok(result["reason"] == "cpu" and result["cpu_seconds"] >= 1, result)
     if sys.platform.startswith("linux"):
         p = run("--memory", "128", "--", python, "-c",
                 "import resource; print(resource.getrlimit(resource.RLIMIT_AS)[0])")
@@ -166,9 +185,25 @@ def exit_before_cancel(root):
     completed(report, "exit", 37)
 
 
+def process_gone(pid):
+    if os.name != "nt":
+        return not Path("/proc", str(pid)).exists()
+
+    # On Windows a terminated process may still have open handles.
+    import ctypes
+    kernel = ctypes.WinDLL("kernel32", use_last_error=True)
+    kernel.OpenProcess.restype = ctypes.c_void_p
+    handle = kernel.OpenProcess(0x100000, False, pid)  # SYNCHRONIZE
+    if not handle:
+        return ctypes.get_last_error() == 87  # ERROR_INVALID_PARAMETER
+    try:
+        return kernel.WaitForSingleObject(ctypes.c_void_p(handle), 0) == 0
+    finally:
+        kernel.CloseHandle(ctypes.c_void_p(handle))
+
+
 def cleanup(root):
-    # A watched client exits only after its grandchild and the latter's
-    # descendant are alive. EOF on the inherited pipe requires all to exit.
+    # The watched client exits with both the command and its child alive.
     ready = root / "ready"
     report = root / "lost"
     script = ("import os,subprocess,sys,time; from pathlib import Path; "
@@ -178,7 +213,8 @@ def cleanup(root):
 import os, subprocess, sys, time
 from pathlib import Path
 p = subprocess.Popen([sys.argv[1], '--parent', str(os.getpid()), *sys.argv[2:]])
-while not Path(sys.argv[-1]).exists():
+ready = Path(sys.argv[-1])
+while not ready.exists() or not ready.stat().st_size:
     assert p.poll() is None
     time.sleep(0.01)
 """
@@ -186,9 +222,15 @@ while not Path(sys.argv[-1]).exists():
                         "--", python, "-c", script, ready],
                        capture_output=True, timeout=6)
     checks.ok(p.returncode == 0, p)
+    wait_for(lambda: report.exists() and b"finished" in report.read_bytes())
     completed(report, "parent-lost")
-    for pid in ready.read_text().split():
-        checks.ok(not Path("/proc", pid).exists(), pid)
+    pids = ready.read_text().split()
+    checks.ok(len(pids) == 2)
+    for pid in pids:
+        checks.ok(process_gone(int(pid)), pid)
+
+
+def terminate(root):
     proc = subprocess.Popen([runner, "--status", root / "term", "--", *sleep])
     wait_for(lambda: (root / "term").exists() and events(root / "term"))
     proc.terminate()
@@ -203,5 +245,7 @@ with tempfile.TemporaryDirectory() as directory:
     shared(root)
     if sys.platform.startswith("linux"):
         exit_before_cancel(root)
+        terminate(root)
+    if os.name == "nt" or sys.platform.startswith("linux"):
         cleanup(root)
 checks.passed("slotrun checks")
