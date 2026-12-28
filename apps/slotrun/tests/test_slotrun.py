@@ -89,6 +89,11 @@ def limits(root):
         completed(root / "closed", "exit")
         run("--", python, "-c", "exit(17)", code=17,
             preexec_fn=lambda: signal.signal(signal.SIGCHLD, signal.SIG_IGN))
+    if os.name == "nt":
+        # ERROR_NOT_ENOUGH_QUOTA is also a possible application exit code.
+        run("--cpu", "10", "--status", root / "quota", "--",
+            "cmd.exe", "/c", "exit", "1816", code=1816 % 256)
+        completed(root / "quota", "exit", 1816)
     if sys.platform.startswith("linux"):
         p = run("--memory", "128", "--", python, "-c",
                 "import resource; print(resource.getrlimit(resource.RLIMIT_AS)[0])")

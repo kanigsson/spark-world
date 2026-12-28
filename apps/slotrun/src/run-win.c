@@ -271,8 +271,7 @@ void runner_poll(int ms, int *done, answer *result)
             return;
         }
         result->code = code;
-        result->reason = limit && (code == ERROR_NOT_ENOUGH_QUOTA ||
-            code == (DWORD)STATUS_QUOTA_EXCEEDED) ? CPU_LIMIT : EXITED;
+        result->reason = EXITED;
     } else if (ready == WAIT_FAILED)
         diagnose("waiting for command");
     else {
@@ -310,7 +309,15 @@ void runner_reap(answer *result)
         CloseHandle(job);
     }
     WaitForSingleObject(process, INFINITE);
-    process_cpu_time(process, &result->cpu);
+    if (!process_cpu_time(process, &result->cpu)) {
+        *result = (answer){ ERROR_RUNNER, 0, 0 };
+    } else if (result->reason == EXITED && limit && result->cpu >= limit &&
+               (result->code == ERROR_NOT_ENOUGH_QUOTA ||
+                result->code == (DWORD)STATUS_QUOTA_EXCEEDED)) {
+        /* A command can also return these codes voluntarily. Only call
+           it a quota termination when the CPU measurement agrees. */
+        result->reason = CPU_LIMIT;
+    }
     CloseHandle(process);
     process = NULL;
 }
