@@ -1,5 +1,5 @@
 import Generated
-import EffectsProof
+import SequencesProof
 import Packed
 
 /-! From bounded, one-based SPARK equations to the independent language
@@ -228,6 +228,46 @@ theorem language_pointwise (t : Text) (hc : c.first = 1) :
     Language c t hc = Regexp_Effects.language c.native t.data := by
   apply Bool.eq_iff_iff.mpr
   rw [language_correct, Regexp_Effects.language_correct]
+
+-- Expand the actual packed byte predicate at all 256 byte values. The
+-- sequence model gets the token kind and multiplier from the source.
+def Symbol.token (s : Ada.Symbol) : Regexp_Sequences.Token :=
+  ⟨match s.Op with
+    | .Letter => .Letter'
+    | .Open => .Open'
+    | .Bar => .Bar'
+    | .Close => .Close',
+   match s.Repeat with
+    | .Once => .Once'
+    | .Maybe => .Maybe'
+    | .Star => .Star'
+    | .Plus => .Plus',
+   List.ofFn (Contains s.Bytes)⟩
+
+theorem decode_token (s : Ada.Symbol) : Regexp_Sequences.decode s.token = s.native := by
+  have bytes : (fun x : Byte =>
+      (List.ofFn (Contains s.Bytes))[x.val]?.getD false) = Contains s.Bytes := by
+    funext x
+    rw [List.getElem?_eq_getElem (by rw [List.length_ofFn]; exact x.isLt), List.getElem_ofFn]
+    rfl
+  simp only [Symbol.token, Regexp_Sequences.decode, bytes, Symbol.native]
+  cases s.Op <;> cases s.Repeat <;> rfl
+
+theorem decode_code : (c.data.map Symbol.token).map Regexp_Sequences.decode = c.native := by
+  simp [Arr.native, List.map_map, Function.comp_def, decode_token]
+
+/-- The sequence view agrees at every bit of every packed row, including
+the initial bit, padding and the bit at each chunk boundary. -/
+theorem reached_sequences (t : Text) (n : Nat) (hn h) :
+    Regexp_Sequences.bits (Regexp_Sequences.run (c.data.map Symbol.token)
+      (Regexp_Sequences.input t.data) n) =
+    unpack (view c (Reached c t n hn h).val (Reached c t n hn h).property) := by
+  rw [Regexp_Sequences.run_eq _ _ _ h.2, decode_code, reached_eq]
+
+theorem language_sequences (t : Text) (hc : c.first = 1) :
+    Language c t hc = Regexp_Sequences.language (c.data.map Symbol.token)
+      (Regexp_Sequences.input t.data) := by
+  rw [language_eq, Regexp_Sequences.language_eq, decode_code]
 
 private theorem move_congr (x : Byte) (a' : Frontier) (fit' : Fits c a' = true)
     (equal : a = a') : (Move c a x fit).val = (Move c a' x fit').val := by

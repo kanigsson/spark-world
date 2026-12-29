@@ -174,6 +174,16 @@ theorem counterexample : ¬ Ada.Progress := by
         compile_module("Generated")
         compile_module("Correspondence", "y.nullable")
 
+        # Excluding the initial bit is safe for every list but changes
+        # the model. The sequence proof must catch the missing position.
+        sequences = src / "regexp_sequences.ads"
+        model = sequences.read_text()
+        sequences.write_text(model.replace("I >= 0", "I > 0"))
+        effects.write_text(effects_model(build))
+        compile_module("Effects")
+        compile_module("SequencesProof", "omega could not prove")
+        sequences.write_text(model)
+
         # The wrong nullable operand still gives a total Boolean equation.
         # The proof against the independent interpretation must detect it.
         point = src / "regexp_effects.ads"

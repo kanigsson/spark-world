@@ -35,6 +35,7 @@ def effects_model(project=HERE.parent):
         "Intersect",
         "Final",
     )
+    sequences = ("Start", "Next_At", "Accepting")
     return subprocess.check_output(
         [
             sys.executable,
@@ -43,6 +44,7 @@ def effects_model(project=HERE.parent):
             "-P",
             project / "spark_patterns.gpr",
             *(f"{project}/src/regexp_effects.ads:{op}" for op in operations),
+            *(f"{project}/src/regexp_sequences.ads:{op}" for op in sequences),
         ],
         text=True,
     )
@@ -80,6 +82,7 @@ POSITIONS = (
     "Effects",
     "EffectsProof",
     "Ada",
+    "SequencesProof",
     "Generated",
     "Correspondence",
 )
@@ -143,6 +146,13 @@ def main():
                     "Ada.Regexp_Effects.respects",
                     "Ada.Regexp_Effects.advance_eq",
                     "Ada.Regexp_Effects.language_correct",
+                    "Ada.Regexp_Sequences.active_eq",
+                    "Ada.Regexp_Sequences.test_eq",
+                    "Ada.Regexp_Sequences.step_eq",
+                    "Ada.Regexp_Sequences.run_eq",
+                    "Ada.Regexp_Sequences.language_correct",
+                    "Ada.reached_sequences",
+                    "Ada.language_sequences",
                     "Ada.project_pointwise",
                     "Ada.language_pointwise",
                     "Ada.language_correct",

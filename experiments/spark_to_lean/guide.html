@@ -141,6 +141,7 @@ summary:hover{text-decoration:underline}
 <a href="#sequences">Sequences</a>
 <b>Verification</b>
 <a href="#access">Guarded reads</a>
+<a href="#regexp">Regexp case study</a>
 <a href="#trust">Scope and assumptions</a>
 <a href="#examples">Worked proofs</a>
 <a href="#run">Run locally</a>
@@ -400,7 +401,38 @@ with Pre =&gt; Length (S) &gt; 0;</pre></figure>
   sparkGet s 1 (by omega)</pre></figure>
 </div>
 <p>This body is easy to check once <code>h</code> is available. The extra work moves to <em>every call</em>. The translator would need to check the precondition itself, substitute actual arguments for formals and produce evidence for each call, including those in other contracts. A precondition can mention arbitrary predicates whose proofs need more than arithmetic. Exporting a function alone would also expose the proof argument to Lean users.</p>
-<p><strong>For the regexp model.</strong> A sequence of bits can represent membership at a position, with an explicit false result outside the sequence if that is the intended definition. This also addresses the indexing part of reading the <em>N</em>th symbol. The existing <code>Regexp_Positions.Reached</code> additionally relies on a caller premise and recursion. Supporting those would require deciding how to check calls across definitions and how to prove termination. Neither follows from this local rule.</p>
+</section>
+<section id="regexp">
+<div class="label">Case study · spark_patterns</div>
+<h2>Where is position 64?</h2>
+<p>The Regexp matcher packs positions into 64-bit words. The ghost model in <a href="../../libs/spark_patterns/src/regexp_sequences.ads">Regexp_Sequences</a> represents the same information with sequences. It has to preserve one easily missed detail. The initial state occupies position zero, before any token has matched.</p>
+<table><thead><tr><th>Logical position</th><th>Token slot</th><th>Frontier slot</th><th>Packed location</th></tr></thead><tbody>
+<tr><td>0 · start</td><td>None</td><td>1</td><td>Chunk 0, bit 0</td></tr>
+<tr><td>1</td><td>1</td><td>2</td><td>Chunk 0, bit 1</td></tr>
+<tr><td>63</td><td>63</td><td>64</td><td>Chunk 0, bit 63</td></tr>
+<tr><td><strong>64</strong></td><td><strong>64</strong></td><td><strong>65</strong></td><td><strong>Chunk 1, bit 0</strong></td></tr>
+</tbody></table>
+<p>For a concrete example, put 63 opening parentheses around the letter <code>a</code> and close all the groups. Each opening token takes a position. Reading <code>a</code> activates the letter at position 64. The replay test runs this example through the Ada matcher and both Lean computations.</p>
+<figure><figcaption>SPARK · read a zero-based frontier position</figcaption><pre>   function Active (A : Bits.Sequence; I : Big_Integer) return Boolean
+   is (I &gt;= 0 and then I &lt; Bits.Length (A) and then Bits.Get (A, I + 1));</pre></figure>
+<p>For position 64 the guard requires at least 65 entries. Lean derives the inclusive bounds for <code>I + 1</code> from the strict comparison on <code>I</code>. The initial list <code>[True]</code> therefore activates only position zero, regardless of how many tokens follow. A test changes <code>I &gt;= 0</code> to <code>I &gt; 0</code>. Access remains safe, but the proof of agreement fails at the initial position.</p>
+<figure><figcaption>SPARK · read a one-based token position</figcaption><pre>   function Test (Code : Tokens.Sequence; C, I : Big_Integer) return Boolean
+   is (if I &gt;= 1 and then I &lt;= Tokens.Length (Code)
+       then
+         (declare
+            Item : constant Token := Tokens.Get (Code, I);
+          begin
+            Item.Op = Letter and then Contains (Item.Bytes, C))
+       else False);</pre></figure>
+<p>The token at position 64 is already at slot 64. A group delimiter consumes no input. For a letter, <code>Contains</code> reads the Boolean slot for byte number <code>C</code> at <code>C + 1</code>. The packed correspondence constructs all 256 entries using the existing byte-set predicate.</p>
+<h3>How far the proof goes</h3>
+<p>The exported <code>Next_At</code> reads one input byte at a one-based index, combines the current effect with the initial bit and applies the token test. Lean supplies the grammar traversal, builds the row one position at a time and iterates over input prefixes. The exported <code>Accepting</code> preserves the special rule that an empty pattern accepts every word.</p>
+<ul>
+<li><a href="../../libs/spark_patterns/lean/positions/SequencesProof.lean">SequencesProof.lean</a> proves the sequence computation against an independent language interpretation. The proof allows every list of tokens and every word of bytes.</li>
+<li><a href="../../libs/spark_patterns/lean/positions/Correspondence.lean">Ada.reached_sequences</a> compares every frontier position after every valid prefix with the packed SPARK export. <code>Ada.language_sequences</code> equates the final answers. Text can have any legal Ada string origin.</li>
+<li><a href="../../libs/spark_patterns/src/regexp_sequences-packed.ads">Regexp_Sequences.Packed</a> checks the local transition in GNATprove given corresponding code, a matching start bit and the packed projection at the requested position.</li>
+</ul>
+<aside><strong>Boundary.</strong> The proof starts with parsed tokens. The matcher retains its packed representation. Its recursive <code>Reached</code> function still belongs to the original exporter. The general translator reads only total expressions. See the <a href="../../libs/spark_patterns/lean/positions/README.md">position proof guide</a> for reproduction commands and assumptions.</aside>
 </section>
 <section id="trust">
 <div class="label">Scope and assumptions</div>

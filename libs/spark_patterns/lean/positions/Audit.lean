@@ -32,6 +32,24 @@ private def boundary : Code Char :=
 #guard language boundary []
 #guard !language boundary ['y']
 
+section
+open Ada.Regexp_Sequences
+
+-- Keep the distinguished position separate from the first token.
+private def high : Token := ⟨.Letter', .Once', List.replicate 255 false ++ [true]⟩
+#guard Active Start 0 && !Active Start 1 && !Active Start (-1)
+#guard Test [high] 255 1 && !Test [high] 255 0 && !Test [high] 255 2
+#guard !Contains [true] (-1) && !Contains (List.replicate 257 true) 256
+private def first := Ada.Regexp_Effects.Leaf true false
+#guard !Next_At [high] Start first [255] 0 1
+#guard Next_At [high] Start first [255] 1 1
+#guard !Next_At [high] Start first [255] 2 1
+#guard Ada.Regexp_Sequences.language [high] [255]
+#guard !Ada.Regexp_Sequences.language [high] [254]
+#guard Ada.Regexp_Sequences.language [] [0, 255]
+
+end
+
 #print axioms Glushkov.Expr.path_language
 #print axioms Glushkov.Expr.projects
 #print axioms Glushkov.Expr.frontier
@@ -46,6 +64,13 @@ private def boundary : Code Char :=
 #print axioms Ada.Regexp_Effects.respects
 #print axioms Ada.Regexp_Effects.advance_eq
 #print axioms Ada.Regexp_Effects.language_correct
+#print axioms Ada.Regexp_Sequences.active_eq
+#print axioms Ada.Regexp_Sequences.test_eq
+#print axioms Ada.Regexp_Sequences.step_eq
+#print axioms Ada.Regexp_Sequences.run_eq
+#print axioms Ada.Regexp_Sequences.language_correct
+#print axioms Ada.reached_sequences
+#print axioms Ada.language_sequences
 #print axioms Ada.project_pointwise
 #print axioms Ada.language_pointwise
 #print axioms Ada.denotation_eq

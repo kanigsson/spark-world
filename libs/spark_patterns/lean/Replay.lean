@@ -1,4 +1,4 @@
-import Packed
+import SequencesProof
 import Transfer
 
 /-! Executable check of both matching engines. The child Ada
@@ -32,6 +32,20 @@ def whole : Fields → Trace (Glushkov.Symbol Nat)
     | 3 => pure (.close q)
     | _ => throw "unknown symbol"
   | _ => throw "incomplete symbol"
+
+-- The trace gives each letter predicate on the input bytes. Expand the
+-- same predicate for the finite sequence model, retaining group repeats.
+def sequenceToken (s : Glushkov.Symbol Nat) : Ada.Regexp_Sequences.Token :=
+  let repeatOf : Glushkov.Multiplier → Ada.Regexp_Syntax.Multiplier
+    | .once => .Once'
+    | .maybe => .Maybe'
+    | .star => .Star'
+    | .plus => .Plus'
+  match s with
+  | .letter f q => ⟨.Letter', repeatOf q, List.ofFn fun i : Fin 256 => f i.val⟩
+  | .opening => ⟨.Open', .Once', []⟩
+  | .bar => ⟨.Bar', .Once', []⟩
+  | .close q => ⟨.Close', repeatOf q, []⟩
 
 structure Entry where
   pc : Nat
@@ -161,6 +175,8 @@ def record (w : Option Walk) (line : String) : Trace (Option Walk) := do
   | 'R', [hit] :: data :: symbols =>
     let code ← symbols.mapM whole
     if Glushkov.language code data != (hit == 1) then throw "Regexp answer differs"
+    if Ada.Regexp_Sequences.language (code.map sequenceToken) (data.map Int.ofNat) != (hit == 1)
+    then throw "Sequence Regexp answer differs"
     return none
   | 'P', header :: data :: result :: program =>
     return some (← ordered header data result (← program.mapM entry))

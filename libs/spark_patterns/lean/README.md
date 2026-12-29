@@ -6,10 +6,14 @@ example at commit `3b9bfa1`.
 
 The project checks two exports. The original exporter below reads the
 packed token model. The general [spark_to_lean](../../../experiments/spark_to_lean/README.md)
-translator reads the total functions in [Regexp_Effects](../src/regexp_effects.ads)
-as one module, `Effects.lean`. The two sets of roots live in [check.py](check.py).
-Run `make prove-lean` from `libs/spark_patterns` to check both. The total
-translator needs GNATprove for SPARK legality. See the
+translator reads [Regexp_Effects](../src/regexp_effects.ads) and
+[Regexp_Sequences](../src/regexp_sequences.ads) into one module,
+`Effects.lean`. The two sets of roots live in [check.py](check.py).
+The sequence roots are `Start`, `Next_At` and `Accepting`. Following their
+dependencies brings in the token, byte and frontier reads. GNATprove
+checks SPARK legality and Lean checks both bounds of each read before
+export. Run `make prove-lean` from `libs/spark_patterns` to check both
+models, or `make test-bridge` to replay the Ada traces as well. See the
 [position proofs](positions/README.md) for the exact correspondence.
 
 ## Packed model

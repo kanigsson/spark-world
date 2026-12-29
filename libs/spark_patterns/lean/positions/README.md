@@ -18,7 +18,7 @@ with Lean 4.37.1. Use Python 3.10 or newer with Libadalang installed.
 Set `LEAN_PYTHON` on the make command line or in `local.mk` to select
 the interpreter. The driver exports the current Ada sources and rebuilds
 all modules in a temporary directory. It treats warnings as errors and
-checks the reported axiom dependencies of 22 position theorems.
+checks the reported axiom dependencies of 29 position theorems.
 [Audit.lean](Audit.lean) also exercises the position at the start
 of the second chunk and proves why reusing one leaf position in both
 factors of a concatenation is unsound.
@@ -28,8 +28,9 @@ factors of a concatenation is unsound.
 pairs the actual `Match` result with the symbols emitted by `Parse` and
 the input bytes. A letter can be tested only at bytes in this word, so
 the trace sends just that restriction of its byte predicate. Replay
-checks `language` on the resulting word, including for a letter at
-position 64. This exercises the mapping on finite inputs.
+checks both the native and sequence computations on the resulting word,
+including for a letter at position 64. This exercises the mapping on finite
+inputs.
 
 ## Proof structure
 
@@ -65,7 +66,8 @@ For example, joining two fragments adds the right fragment's first
 positions to the targets exactly when the left has a marked last position.
 
 The general [translator](../../../../experiments/spark_to_lean/README.md)
-exports nine total functions and the existing multiplier enumeration.
+exports nine effect functions and the existing multiplier enumeration
+alongside the sequence operations below.
 [EffectsProof.lean](EffectsProof.lean) proves that observing the native
 effect at any index commutes with every grammar operation. The frontier can
 be arbitrary. Reusing the native token traversal, label tests and input fold,
@@ -78,6 +80,47 @@ projection. `Ada.language_pointwise` proves identical answers for all words.
 On the Ada side, `make prove` checks [Regexp_Effects.Packed](../../src/regexp_effects-packed.ads)
 against the public packed operations. The local packed `Leaf` stays behind
 its original contract. Neither ghost unit is a dependency of the matcher.
+
+## Sequences and the packed matcher
+
+[Regexp_Sequences](../../src/regexp_sequences.ads) models the data that
+the pointwise equations consume. All reads use the same SPARKlib
+`Infinite_Sequences.Get` contract. A failed bound in a guard skips the read
+and returns false. Lean checks the bounds at every call in the export.
+
+| Data | Sequence interpretation |
+| --- | --- |
+| Parsed code | Token `i` occupies slot `i`, starting at one. Only `Letter` consumes a byte. The other tokens still occupy positions. |
+| Byte set | Byte `c` occupies Boolean slot `c + 1`. Missing bits and numbers outside 0 through 255 are false. |
+| Frontier | Position `i` occupies Boolean slot `i + 1`. The initial sequence is `[True]`. Missing bits are false. |
+| Text | Slot `n` holds the byte number of the nth input character, independent of the Ada string's lower bound. |
+
+For example, a letter at position 64 is token 64, frontier slot 65 and bit
+zero in packed chunk one. The final sequence row needs no word padding.
+Every index and byte number in these exported equations is a big integer.
+
+[SequencesProof.lean](SequencesProof.lean) uses Lean for the grammar fold,
+enumerating output positions and iterating over input prefixes. At each
+position it passes the projected effect to the exported `Next_At`. That
+function reads the input, computes eligibility and tests the token and
+its byte set. The exported `Accepting` handles the empty-pattern rule.
+`step_eq` allows any incoming Boolean list. `run_eq` proves equality of
+frontiers as functions on all natural positions after every valid prefix.
+`language_correct` relates the resulting answer to the independent
+language semantics for every token list and word of bytes.
+
+[Correspondence.lean](Correspondence.lean) constructs a token list from
+the packed export. It evaluates the exported `Pattern_Bytes.Contains`
+predicate at all 256 byte values and proves decoding preserves each
+symbol. `Ada.reached_sequences` and `Ada.language_sequences` then compare
+the two SPARK exports on one-based code and arbitrary string origins.
+
+On the Ada side, [Regexp_Sequences.Packed](../../src/regexp_sequences-packed.ads)
+proves a local transition lemma. Given matching code and a matching start
+bit, `Next_Bit` with the observed packed projection agrees with each bit
+of `Delta_Word`. The projection already accounts for the other incoming
+bits. The Lean prefix proof establishes the complete row correspondence
+separately. Neither proof changes the runtime storage or exports the parser.
 
 ## Packed export boundary
 
