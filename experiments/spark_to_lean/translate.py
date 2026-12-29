@@ -1,4 +1,4 @@
-"""Translate a single Boolean SPARK entry point and its dependencies to Lean."""
+"""Translate a SPARK expression function or lemma and its dependencies to Lean."""
 
 import argparse
 import os
@@ -55,34 +55,14 @@ def entry_point(project, selector):
     return matches[0].p_canonical_part()
 
 
-def check_type(t):
+def identifier(name):
+    # Avoid Lean keywords and generated names such as mk and rec.
     require(
-        isinstance(t, lal.SubtypeIndication)
-        and not t.f_constraint
-        and t.f_name.p_referenced_decl() == t.p_bool_type,
-        t,
-        "expected Standard.Boolean",
+        isinstance(name.f_name, lal.Identifier) and name.text.isascii(),
+        name,
+        "expected ASCII identifier",
     )
-
-
-def parameters(spec):
-    result = {}
-    if spec.f_subp_params:
-        for group in spec.f_subp_params.f_params:
-            require(
-                isinstance(group.f_mode, (lal.ModeDefault, lal.ModeIn))
-                and isinstance(group.f_has_aliased, lal.AliasedAbsent)
-                and not group.f_default_expr
-                and not group.f_aspects,
-                group,
-                "expected plain in parameters without defaults",
-            )
-            check_type(group.f_type_expr)
-            for name in group.f_ids:
-                require(name.text.isascii(), name, "expected ASCII identifier")
-                # Distinguish binders from Lean keywords and qualified globals.
-                result[name] = name.text + "'"
-    return result
+    return name.text + "'"
 
 
 CONTRACT_PRAGMAS = ("pre", "post", "precondition", "postcondition", "contract_cases")
@@ -151,6 +131,7 @@ class Translation:
         self.names = {}
         self.definitions = {}
         self.sources = set()
+        self.fields = {}
 
     def visit(self, decl):
         if decl in self.names:
@@ -188,8 +169,120 @@ class Translation:
             require(decl.p_resolve_names, decl, "name resolution failed")
         self.sources.add(Path(decl.unit.filename).name)
 
+    def type_name(self, decl, site):
+        if decl == site.p_bool_type:
+            return "Bool"
+        require(
+            isinstance(decl, lal.ConcreteTypeDecl)
+            and decl.unit != site.p_standard_unit
+            and isinstance(decl.f_type_def, (lal.EnumTypeDef, lal.RecordTypeDef))
+            and decl == decl.p_canonical_part(),
+            site,
+            "expected Standard.Boolean, enumeration or plain record",
+        )
+        return self.visit(decl)
+
+    def subtype(self, t):
+        require(
+            isinstance(t, lal.SubtypeIndication) and not t.f_constraint,
+            t,
+            "expected unconstrained type name",
+        )
+        return self.type_name(t.f_name.p_referenced_decl(), t)
+
+    def type_definition(self, decl, name):
+        require(
+            not decl.f_discriminants and not decl.f_aspects,
+            decl,
+            "type aspects and discriminants are unsupported",
+        )
+        for key in (
+            "predicate",
+            "static_predicate",
+            "dynamic_predicate",
+            "invariant",
+            "type_invariant",
+            "default_initial_condition",
+        ):
+            pragma = decl.p_get_pragma(key)
+            require(not pragma, pragma, f"unsupported pragma {key}")
+
+        # The predefined equality of an enclosing record can implicitly invoke
+        # a component type's user-defined equality.
+        for op in decl.p_get_primitives():
+            require(op.p_defining_name.text != '"="', op, "user-defined equality")
+
+        t = decl.f_type_def
+        if isinstance(t, lal.EnumTypeDef):
+            lines = [f"inductive {name} where"]
+            for literal in t.f_enum_literals:
+                lines.append(f"  | {identifier(literal.p_defining_name)}")
+        else:
+            lines = [f"structure {name} where"]
+            fields = self.record_fields(t)
+            self.fields[decl] = list(fields)
+            for field, typ in fields.items():
+                lines.append(f"  {identifier(field)} : {typ}")
+        lines.append("  deriving DecidableEq")
+        return "\n".join(lines)
+
+    def record_fields(self, t):
+        require(
+            isinstance(t.f_has_tagged, lal.TaggedAbsent)
+            and isinstance(t.f_has_limited, lal.LimitedAbsent)
+            and isinstance(t.f_has_abstract, lal.AbstractAbsent),
+            t,
+            "expected plain record",
+        )
+        record = t.f_record_def
+        if isinstance(record, lal.NullRecordDef):
+            return {}
+        require(
+            isinstance(record, lal.RecordDef) and not record.f_components.f_variant_part,
+            record,
+            "expected fixed components",
+        )
+        fields = {}
+        for group in record.f_components.f_components:
+            require(
+                isinstance(group, lal.ComponentDecl)
+                and not group.f_default_expr
+                and not group.f_aspects
+                and isinstance(group.f_component_def.f_has_aliased, lal.AliasedAbsent),
+                group,
+                "expected plain components without defaults",
+            )
+            typ = self.subtype(group.f_component_def.f_type_expr)
+            for field in group.f_ids:
+                fields[field] = typ
+        return fields
+
+    def parameters(self, spec):
+        result = {}
+        groups = []
+        if spec.f_subp_params:
+            for group in spec.f_subp_params.f_params:
+                require(
+                    isinstance(group.f_mode, (lal.ModeDefault, lal.ModeIn))
+                    and isinstance(group.f_has_aliased, lal.AliasedAbsent)
+                    and not group.f_default_expr
+                    and not group.f_aspects,
+                    group,
+                    "expected plain in parameters without defaults",
+                )
+                typ = self.subtype(group.f_type_expr)
+                if not groups or groups[-1][0] != typ:
+                    groups.append((typ, []))
+                for name in group.f_ids:
+                    result[name] = identifier(name)
+                    groups[-1][1].append(result[name])
+        binders = " ".join(f"({' '.join(names)} : {typ})" for typ, names in groups)
+        return result, binders
+
     def definition(self, decl, name):
         self.check_part(decl)
+        if isinstance(decl, lal.ConcreteTypeDecl):
+            return self.type_definition(decl, name)
         if isinstance(decl, lal.ObjectDecl):
             require(
                 isinstance(decl.f_has_constant, lal.ConstantPresent)
@@ -198,17 +291,17 @@ class Translation:
                 and decl.f_default_expr
                 and not decl.f_renaming_clause,
                 decl,
-                "expected a Boolean constant",
+                "expected a single initialized constant",
             )
             aspects(decl)
-            check_type(decl.f_type_expr)
-            return f"def {name} : Bool :=\n  {self.expr(decl.f_default_expr, {})}"
+            typ = self.subtype(decl.f_type_expr)
+            return f"def {name} : {typ} :=\n  {self.expr(decl.f_default_expr, {})}"
 
         spec = decl.f_subp_spec
         lemma = isinstance(spec.f_subp_kind, lal.SubpKindProcedure)
         require(not lemma or len(self.active) == 1, decl, "procedure dependency")
         contract = aspects(decl, lemma)
-        env = parameters(spec)
+        env, binders = self.parameters(spec)
         body = decl.p_next_part_for_decl() if isinstance(decl, lal.SubpDecl) else decl
         if lemma and body:
             require(
@@ -221,22 +314,58 @@ class Translation:
             aspects(body)
 
         if lemma:
-            prefix = f"∀ ({' '.join(env.values())} : Bool), " if env else ""
+            prefix = f"∀ {binders}, " if env else ""
             if "pre" in contract:
                 prefix += self.expr(contract["pre"], env, prop=True) + " → "
             post = self.expr(contract["post"], env, prop=True)
             return f"def {name} : Prop :=\n  {prefix}{post}"
 
-        check_type(spec.f_subp_returns)
+        result = self.subtype(spec.f_subp_returns)
         require(isinstance(body, lal.ExprFunction), decl, "expected an expression function")
         if body != decl:
-            check_type(body.f_subp_spec.f_subp_returns)
-            env = parameters(body.f_subp_spec)
-        args = f" ({' '.join(env.values())} : Bool)" if env else ""
-        return f"def {name}{args} : Bool :=\n  {self.expr(body.f_expr, env)}"
+            self.subtype(body.f_subp_spec.f_subp_returns)
+            env, binders = self.parameters(body.f_subp_spec)
+        args = f" {binders}" if binders else ""
+        return f"def {name}{args} : {result} :=\n  {self.expr(body.f_expr, env)}"
+
+    def aggregate(self, e, typ, env):
+        fields = self.fields[e.p_expression_type]
+        if isinstance(e, lal.NullRecordAggregate):
+            require(not fields, e, "expected null record")
+            return f"({{}} : {typ})"
+        require(not e.f_ancestor_expr, e, "extension aggregate")
+        # LAL maps positional, named and grouped choices to defining names.
+        # Check both sides so that no explicit initializer can disappear.
+        pairs = e.p_aggregate_params
+        values = {a.param: a.actual for a in pairs}
+        require(
+            len(pairs) == len(fields)
+            and set(values) == set(fields)
+            and set(values.values()) == {a.f_r_expr for a in e.f_assocs},
+            e,
+            "expected a complete record aggregate",
+        )
+        items = []
+        for field in fields:
+            value = values[field]
+            require(not isinstance(value, lal.BoxExpr), value, "defaulted component")
+            items.append(f"{identifier(field)} := {self.expr(value, env)}")
+        return f"({{ {', '.join(items)} }} : {typ})"
 
     def expr(self, e, env, prop=False):
-        require(e.p_expression_type == e.p_bool_type, e, "expected Boolean expression")
+        typ = self.type_name(e.p_expression_type, e)
+        require(not prop or typ == "Bool", e, "expected Boolean expression")
+        if isinstance(e, lal.QualExpr):
+            # A qualification with a narrower subtype would require a check.
+            require(
+                e.f_prefix.p_referenced_decl() == e.p_expression_type,
+                e,
+                "subtype qualification",
+            )
+            return self.expr(e.f_suffix, env, prop)
+        if isinstance(e, (lal.Aggregate, lal.NullRecordAggregate)):
+            require(e.p_expression_type in self.fields, e, "expected record aggregate")
+            return self.aggregate(e, typ, env)
         if isinstance(e, lal.ParenExpr):
             return self.expr(e.f_expr, env, prop)
         if isinstance(e, (lal.UnOp, lal.BinOp)):
@@ -288,8 +417,14 @@ class Translation:
         )
         d = ref.p_referenced_decl()
         require(d is not None, ref, f"unresolved name {ref.text}")
-        if isinstance(d, lal.EnumLiteralDecl) and d.unit == e.p_standard_unit:
-            return d.p_defining_name.text.lower()
+        if isinstance(d, lal.EnumLiteralDecl):
+            if d.unit == e.p_standard_unit:
+                return d.p_defining_name.text.lower()
+            typ = self.type_name(d.p_parent_basic_decl, ref)
+            return f"{typ}.{identifier(d.p_defining_name)}"
+        if isinstance(d, lal.ComponentDecl) and isinstance(ref, lal.DottedName):
+            prefix = self.expr(ref.f_prefix, env)
+            return f"{prefix}.{identifier(ref.p_referenced_defining_name())}"
         if isinstance(d, lal.ParamSpec):
             formal = ref.p_referenced_defining_name()
             require(formal in env, ref, "unexpected formal")

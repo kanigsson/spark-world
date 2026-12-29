@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>From SPARK to Lean · A Boolean switch</title>
+<title>From SPARK to Lean · Boolean switches and signals</title>
 <style>
 :root{--ink:#122f3b;--muted:#405c64;--mint:#94ebcf;--green:#006651;--rule:#c8d9d5;--paper:#fafbf7;--mono:ui-monospace,Consolas,"Liberation Mono",monospace}
 *{box-sizing:border-box}
@@ -18,7 +18,7 @@ h1 span{color:var(--mint)}
 header p{max-width:70ch;font-size:clamp(17px,1.6vw,21px);line-height:1.55;color:#e3efef}
 a{color:var(--green);text-underline-offset:3px;overflow-wrap:anywhere}
 :focus-visible{outline:3px solid #df8538;outline-offset:4px}
-.jump{display:inline-block;background:var(--mint);color:var(--ink);font-weight:650;padding:8px 16px;border-radius:5px;text-decoration:none}
+.jump{display:inline-block;margin-top:5px;background:var(--mint);color:var(--ink);font-weight:650;padding:8px 16px;border-radius:5px;text-decoration:none}
 .layout{display:grid;grid-template-columns:192px minmax(0,1fr);gap:5%}
 nav{position:sticky;top:12px;padding:32px 0;align-self:start}
 nav a{display:block;color:var(--muted);font-size:14px;text-decoration:none;border-bottom:1px solid var(--rule);padding:10px 0}
@@ -58,10 +58,10 @@ footer{padding:24px 0 48px}
 </head>
 <body id="top">
 <header><div class="wrap">
-<small><span>spark_to_lean &nbsp; / &nbsp; Step 01</span><span>Boolean expressions</span></small>
+<small><span>spark_to_lean &nbsp; / &nbsp; Steps 01–02</span><span>Booleans · Enumerations · Records</span></small>
 <h1>From SPARK <span>to Lean</span></h1>
-<p>When a switch is ready and unblocked, its output must match its input. Follow this claim from a ghost procedure in Ada to a theorem checked by Lean.</p>
-<a class="jump" href="#switch">Try the switch ↓</a>
+<p>When a switch is ready and unblocked, its output must match its input. Prove that claim in Lean, then use a record and an enumeration to model a three-color signal.</p>
+<a class="jump" href="#switch">Try the switch ↓</a> <a class="jump" href="#signals">Explore the signal ↓</a>
 </div></header>
 <div class="wrap layout">
 <nav aria-label="Contents"><b>In this guide</b>
@@ -69,9 +69,10 @@ footer{padding:24px 0 48px}
 <a href="#source">02 &nbsp; The Ada model</a>
 <a href="#translation">03 &nbsp; The translation</a>
 <a href="#proof">04 &nbsp; A checked proof</a>
-<a href="#limits">05 &nbsp; Rejected inputs</a>
-<a href="#trust">06 &nbsp; Assumptions</a>
-<a href="#run">07 &nbsp; Run it locally</a>
+<a href="#signals">05 &nbsp; Records and enums</a>
+<a href="#limits">06 &nbsp; Rejected inputs</a>
+<a href="#trust">07 &nbsp; Assumptions</a>
+<a href="#run">08 &nbsp; Run it locally</a>
 </nav>
 <main>
 <section id="switch">
@@ -165,12 +166,68 @@ theorem lemma_open : Ada.Switches.Lemma_Open := by
 <p><code>intro</code> brings the three inputs and the premise <code>h</code> into scope. Its first half <code>h.1</code> says that the switch is ready. Its second half <code>h.2</code> rules out blocking. With those facts, <code>simp</code> unfolds both functions and reduces the conditional to the input itself.</p>
 <aside><strong>What if the claim changes?</strong> One test replaces <code>= Input</code> with <code>/= Input</code> in a copy of the Ada file. The generated module still compiles. Lean rejects the unchanged proof of the reversed claim.</aside>
 </section>
+<section id="signals">
+<div class="step">05 &nbsp; / &nbsp; Records and enumerations</div>
+<h2>A disabled signal always shows red</h2>
+<p>The switch example needed only two possible values. A signal can show red, amber or green. Its <code>Signal</code> record pairs a lamp color with a Boolean telling us whether it can accept a request. The lemma says that disabling the signal forces the entire result to equal <code>(Red, False)</code> for every requested color.</p>
+<figure><figcaption>example/signals.ads · SPARK</figcaption><pre>package Signals
+  with SPARK_Mode
+is
+   type Color is (Red, Amber, Green);
+
+   type Signal is record
+      Lamp    : Color;
+      Enabled : Boolean;
+   end record;
+
+   function Display (S : Signal; Request : Color) return Signal
+   is ((Enabled =&gt; S.Enabled, Lamp =&gt; (if S.Enabled then Request else Red)));
+
+   procedure Lemma_Disabled (S : Signal; Request : Color)
+   with
+     Ghost,
+     Global =&gt; null,
+     Pre    =&gt; not S.Enabled,
+     Post   =&gt; Display (S, Request) = (Red, False);
+end Signals;</pre></figure>
+<h3>Two ways to build a record</h3>
+<p><code>Display</code> names <code>Enabled</code> first, even though <code>Lamp</code> is declared first. The postcondition uses positions instead. Libadalang resolves the components in both aggregates. The translator emits the fields in declaration order and includes the record type so Lean can distinguish records with the same field names.</p>
+<figure class="lean"><figcaption>Signals.lean · exact output</figcaption><pre>inductive Ada.Signals.Color where
+  | Red'
+  | Amber'
+  | Green'
+  deriving DecidableEq
+
+structure Ada.Signals.Signal where
+  Lamp' : Ada.Signals.Color
+  Enabled' : Bool
+  deriving DecidableEq
+
+def Ada.Signals.Display (S' : Ada.Signals.Signal) (Request' : Ada.Signals.Color) : Ada.Signals.Signal :=
+  ({ Lamp' := (if S'.Enabled' then Request' else Ada.Signals.Color.Red'), Enabled' := S'.Enabled' } : Ada.Signals.Signal)
+
+def Ada.Signals.Lemma_Disabled : Prop :=
+  ∀ (S' : Ada.Signals.Signal) (Request' : Ada.Signals.Color), (¬ (S'.Enabled' = true)) → ((Ada.Signals.Display S' Request') = ({ Lamp' := Ada.Signals.Color.Red', Enabled' := false } : Ada.Signals.Signal))</pre></figure>
+<p>Each enumerator becomes a constructor of an inductive type. The full name <code>Ada.Signals.Color.Red'</code> distinguishes this literal from a <code>Red</code> declared by another type. Only the predefined <code>Standard.Boolean</code> maps to Lean’s <code>Bool</code>. A locally declared enumeration named <code>Boolean</code> gets its own type.</p>
+<h3>What does equality compare?</h3>
+<p>Two signals are equal exactly when both their lamp colors and their enabled flags agree. Lean derives <code>DecidableEq</code> for both types so functions can compute equality as a Boolean. The postcondition uses logical equality on the same values.</p>
+<figure class="lean"><figcaption>example/SignalsProof.lean · handwritten</figcaption><pre>import Signals
+
+theorem lemma_disabled : Ada.Signals.Lemma_Disabled := by
+  intro s request disabled
+  simp [Ada.Signals.Display, disabled]
+
+#print axioms lemma_disabled</pre></figure>
+<p>Once <code>disabled</code> rules out an enabled signal, <code>simp</code> selects the red branch and reduces the flag to false. Both fields now match the expected record. Neither the old lamp nor the requested color affects this conclusion.</p>
+<aside><strong>Equality can hide a call.</strong> In Ada, comparing two outer records can invoke a user-defined equality for a record component. The translator checks the types of the fields recursively and rejects types with a user-defined primitive equality, even when the outer operator is predefined.</aside>
+</section>
 <section id="limits">
-<div class="step">05 &nbsp; / &nbsp; The accepted fragment</div>
+<div class="step">06 &nbsp; / &nbsp; The accepted fragment</div>
 <h2>Every expression must be total</h2>
-<p>The entry point is one unambiguous function or procedure directly in a library package’s visible part or body. The first version accepts ASCII identifiers and explicit or inherited <code>SPARK_Mode</code> On.</p>
+<p>The entry point is one unambiguous function or procedure directly in a library package’s visible part or body. The translator accepts ASCII identifiers and explicit or inherited <code>SPARK_Mode</code> On.</p>
 <ul>
-<li>All parameters must be plain <code>in</code> parameters of type <code>Standard.Boolean</code>, without defaults. Results and single named constants must also be Boolean.</li>
+<li>Parameters must be plain <code>in</code> parameters without defaults. Parameters, results and initialized constants can use <code>Standard.Boolean</code>, enumerations with identifier literals, and plain records with supported fields.</li>
+<li>Records can nest and may be empty. Field selection and complete positional, named, grouped and <code>others</code> aggregates are supported. A qualification must name the type itself. Discriminants, tagged or limited records, component defaults, <code>&lt;&gt;</code>, type aspects, predicates and private types are outside this fragment.</li>
 <li>Expression functions may call other expression functions positionally. Separate expression completions are allowed. Recursion, mutable state, function contracts and imperative function bodies are rejected.</li>
 <li>Expressions can use literals, references, parentheses, <code>if</code> with optional <code>elsif</code>, predefined <code>not</code>, <code>and</code>, <code>and then</code>, <code>or</code>, <code>or else</code>, <code>xor</code>, <code>=</code> and <code>/=</code>.</li>
 <li>A procedure is allowed only as the selected lemma. It needs explicit <code>Ghost</code>, <code>Global =&gt; null</code> and <code>Post</code> aspects. An optional <code>Pre</code> becomes the premise. Contract pragmas are unsupported.</li>
@@ -190,24 +247,25 @@ model.ads:3:20: unsupported aspect Pre</pre></figure>
 <p>Both branches are traversed, even with a constant guard. The translator generates no runtime safety obligations. It rejects expressions outside the fragment, including arrays, constrained subtypes, arithmetic, conversions, quantifiers and SPARKlib calls.</p>
 </section>
 <section id="trust">
-<div class="step">06 &nbsp; / &nbsp; Trust boundary</div>
+<div class="step">07 &nbsp; / &nbsp; Trust boundary</div>
 <h2>What the proof establishes</h2>
-<p>Lean checks the handwritten theorem against the generated definitions. The intended correspondence assumes well-formed SPARK, initialized valid Boolean inputs and successful elaboration. The model describes values and truth conditions. It omits execution cost, resource exhaustion, assertion policies and program elaboration.</p>
+<p>Lean checks the handwritten theorem against the generated definitions. The intended correspondence assumes well-formed SPARK, fully initialized, valid inputs and successful elaboration. The model describes values and truth conditions. It omits execution cost, resource exhaustion, assertion policies and program elaboration.</p>
 <p>Libadalang’s project and name resolution, GNATprove’s SPARK legality checks and the Python translation are trusted. Use matching source files, project settings and tools. The translator requires SPARK mode on the declarations it visits and runs <code>gnatprove --mode=check_all</code> on reached units before printing the module.</p>
 <aside><strong>The proof runs are independent.</strong> GNATprove’s legality check does not establish the postcondition. Lean checks the exported statement. The bridge neither verifies the procedure implementation nor sends results back to GNATprove.</aside>
 </section>
 <section id="run">
-<div class="step">07 &nbsp; / &nbsp; Reproduction</div>
-<h2>Run the example</h2>
-<p>From <code>experiments/spark_to_lean</code>, use Python 3.10+ with Libadalang, a matching GNAT and GNATprove installation, and Lean 4. The proof uses Lean’s standard environment.</p>
+<div class="step">08 &nbsp; / &nbsp; Reproduction</div>
+<h2>Run the examples</h2>
+<p>From <code>experiments/spark_to_lean</code>, use Python 3.10+ with Libadalang, a matching GNAT and GNATprove installation, and Lean 4. Both proofs use Lean’s standard environment.</p>
 <figure><figcaption>Shell · build and verify</figcaption><pre>make prove
 make test
 make flow</pre></figure>
-<p><code>make prove</code> generates <code>example/obj/Generated.lean</code>, compiles it and checks the separate theorem. <code>make test</code> exercises translation, Boolean truth tables, the changed contract and rejection cases in temporary projects. <code>make flow</code> runs Ada flow analysis on the example.</p>
-<figure><figcaption>Shell · inspect a single export</figcaption><pre>python3 -B translate.py -P example/demo.gpr example/switches.ads:Lemma_Open</pre></figure>
+<p><code>make prove</code> builds <code>Generated.lean</code> and <code>Signals.lean</code> in <code>example/obj</code> and checks both handwritten proofs. <code>make test</code> exercises translation, Boolean output stability, nested record equality, overloaded enumeration literals, the changed contract and rejection cases in temporary projects. <code>make flow</code> runs Ada flow analysis on both examples.</p>
+<figure><figcaption>Shell · inspect the exports</figcaption><pre>python3 -B translate.py -P example/demo.gpr example/switches.ads:Lemma_Open
+python3 -B translate.py -P example/demo.gpr example/signals.ads:Lemma_Disabled</pre></figure>
 <p>Replace <code>Lemma_Open</code> with <code>Output</code> to see just the two function definitions. On failure, the tool exits with an error and leaves standard output empty.</p>
 </section>
-<footer><a href="#top">Back to top ↑</a> &nbsp; · &nbsp; <a href="translate.py">Translator</a> &nbsp; · &nbsp; <a href="test.py">Tests</a> &nbsp; · &nbsp; <a href="example/Proof.lean">Lean proof</a></footer>
+<footer><a href="#top">Back to top ↑</a> &nbsp; · &nbsp; <a href="translate.py">Translator</a> &nbsp; · &nbsp; <a href="test.py">Tests</a> &nbsp; · &nbsp; <a href="example/Proof.lean">Switch proof</a> &nbsp; · &nbsp; <a href="example/SignalsProof.lean">Signal proof</a></footer>
 </main></div>
 <script>
 const demo = document.querySelector('.demo')

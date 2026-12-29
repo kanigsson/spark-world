@@ -34,7 +34,7 @@ class Export(unittest.TestCase):
         self.assertEqual(result.returncode == 0, success, result.stdout + result.stderr)
         return result
 
-    def export(self, selector, error=None):
+    def export(self, selector, error=None, module="Generated"):
         result = self.run_tool(
             sys.executable,
             "-B",
@@ -49,30 +49,35 @@ class Export(unittest.TestCase):
             self.assertNotIn("Traceback", result.stderr)
             self.assertIn(error, result.stderr)
             return result.stderr
-        (self.work / "Generated.lean").write_text(result.stdout)
-        self.run_tool(LEAN, "-DwarningAsError=true", "-o", "Generated.olean", "Generated.lean")
+        (self.work / f"{module}.lean").write_text(result.stdout)
+        self.run_tool(LEAN, "-DwarningAsError=true", "-o", f"{module}.olean", f"{module}.lean")
         return result.stdout
 
-    def model(self, declarations, mode="with SPARK_Mode"):
+    def model(self, declarations, mode="with SPARK_Mode", context=""):
         (self.work / "model.ads").write_text(
-            f"package Model {mode} is\n{declarations}\nend Model;\n"
+            f"{context}package Model {mode} is\n{declarations}\nend Model;\n"
         )
 
     def proof(self, source):
         (self.work / "Check.lean").write_text("import Generated\n" + source)
         self.run_tool(LEAN, "-DwarningAsError=true", "Check.lean")
 
+    def check_example(self, sources, proof, theorem):
+        guide = (HERE / "guide.html").read_text()
+        for name in (*sources, proof + ".lean"):
+            snippet = (self.work / name).read_text().rstrip()
+            self.assertIn(escape(snippet, quote=False) + "</pre>", guide, name)
+        result = self.run_tool(LEAN, "-DwarningAsError=true", proof + ".lean")
+        self.assertNotIn("sorryAx", result.stdout)
+        self.assertIn(theorem, result.stdout)
+
     def test_example(self):
         generated = self.export("switches.ads:lemma_open")
         self.assertEqual(generated.count("def "), 3)
         self.assertNotIn("Unrelated", generated)
-        guide = (HERE / "guide.html").read_text()
-        for name in ("switches.ads", "gates.ads", "Generated.lean", "Proof.lean"):
-            snippet = (self.work / name).read_text().rstrip()
-            self.assertIn(escape(snippet, quote=False) + "</pre>", guide, name)
-        result = self.run_tool(LEAN, "-DwarningAsError=true", "Proof.lean")
-        self.assertNotIn("sorryAx", result.stdout)
-        self.assertIn("lemma_open", result.stdout)
+        self.check_example(
+            ("switches.ads", "gates.ads", "Generated.lean"), "Proof", "lemma_open"
+        )
 
     def test_mutated_contract_breaks_proof(self):
         spec = self.work / "switches.ads"
@@ -94,7 +99,21 @@ class Export(unittest.TestCase):
         """
         )
         code = self.export("model.ads:Test")
-        self.assertEqual(code.count("def Ada.Model.Mix "), 1)
+        self.assertEqual(
+            code,
+            """def Ada.Model.Default : Bool :=
+  false
+
+def Ada.Model.Off : Bool :=
+  Ada.Model.Default
+
+def Ada.Model.Mix (X' Y' : Bool) : Bool :=
+  (if (X' && Y') then Ada.Model.Off else (if (X' || Y') then true else false))
+
+def Ada.Model.Test (A' B' : Bool) : Bool :=
+  (((Ada.Model.Mix A' B') == (A' != B')) && ((A' != B') == ((A' || B') && (!(A' && B')))))
+""",
+        )
         self.proof(
             """
           example : ∀ a b : Bool, Ada.Model.Test a b = true := by decide
@@ -119,7 +138,15 @@ class Export(unittest.TestCase):
         """
         )
         code = self.export("model.ads:Lemma")
-        self.assertEqual(code.count("def Ada.Model.F "), 1)
+        self.assertEqual(
+            code,
+            """def Ada.Model.F (X' : Bool) : Bool :=
+  X'
+
+def Ada.Model.Lemma : Prop :=
+  ∀ (X' : Bool), (if X' then ((Ada.Model.F X') = true) else (¬ ((Ada.Model.F X') = true)))
+""",
+        )
         self.proof("example : Ada.Model.Lemma := by intro x; cases x <;> decide\n")
 
     def test_no_parameters(self):
@@ -135,8 +162,123 @@ class Export(unittest.TestCase):
           end Model;
         """
         )
-        self.export("model.ads:Lemma")
+        code = self.export("model.ads:Lemma")
+        self.assertEqual(code, "def Ada.Model.Lemma : Prop :=\n  True\n")
         self.proof("example : Ada.Model.Lemma := by trivial\n")
+
+    def test_signals(self):
+        self.export("signals.ads:Lemma_Disabled", module="Signals")
+        self.check_example(("signals.ads", "Signals.lean"), "SignalsProof", "lemma_disabled")
+
+    def test_nested_aggregates_and_equality(self):
+        self.model(
+            """
+          type Pair is record Left, Right : Boolean; end record;
+          type Frame is record
+             Flags : Pair;
+             State : Signals.Color;
+          end record;
+          use type Signals.Color;
+          Idle : constant Pair := (others => False);
+          function Build (C : Signals.Color; A, B : Boolean) return Frame is
+            (Frame'(State => C, Flags => (Right => B, Left => A)));
+          function Test (C : Signals.Color; A, B : Boolean) return Boolean is
+            ((Build (C, A, B) = (Idle, Signals.Red))
+             or else (Build (C, A, B).Flags.Left and
+                      Build (C, A, B).State /= Signals.Green));
+        """,
+            context="with Signals;\n",
+        )
+        code = self.export("model.ads:Test")
+        self.assertNotIn("Ada.Signals.Signal ", code)
+        self.assertEqual(code.count("inductive Ada.Signals.Color "), 1)
+        self.proof(
+            """
+          open Ada.Signals.Color
+          example (c : Ada.Signals.Color) (a b : Bool) :
+              Ada.Model.Test c a b =
+              (((!a && !b) && (c == Red')) || (a && (c != Green'))) := by
+            cases c <;> cases a <;> cases b <;> decide
+        """
+        )
+
+    def test_overloaded_literals_and_grouped_fields(self):
+        self.model(
+            """
+          type First is (Same, Other);
+          type Second is (Other, Same);
+          type Item is record A, B : First; C : Second; end record;
+          function F return Item is ((A | B => Same, C => Same));
+        """
+        )
+        self.export("model.ads:F")
+        self.proof(
+            """
+          open Ada.Model
+          example : F = Item.mk First.Same' First.Same' Second.Same' := by rfl
+        """
+        )
+
+    def test_shadowed_boolean_is_an_enum(self):
+        self.model(
+            """
+          type Boolean is (False, True);
+          function F return Boolean is (True);
+          function G (X : Boolean) return Standard.Boolean is (F = X);
+        """
+        )
+        self.export("model.ads:G")
+        self.proof(
+            """
+          example : Ada.Model.F = Ada.Model.Boolean.True' := by rfl
+          example : Ada.Model.G Ada.Model.Boolean.False' = false := by decide
+        """
+        )
+
+    def test_null_record(self):
+        self.model("type Empty is null record; function F return Empty is ((null record));")
+        self.export("model.ads:F")
+        self.proof("example : Ada.Model.F = Ada.Model.Empty.mk := by rfl\n")
+
+    def test_reject_hidden_equality(self):
+        self.model(
+            """
+          type Inner is record X : Boolean; end record;
+          function "=" (X, Y : Inner) return Boolean is (True);
+          type Outer is record Data : Inner; end record;
+          function F (X, Y : Outer) return Boolean is (X = Y);
+        """
+        )
+        error = self.export("model.ads:F", "user-defined equality")
+        self.assertIn("F -> Outer -> Inner", error)
+
+    def test_reject_unsupported_types_and_aggregates(self):
+        for decl, error in [
+            ("type T is (A, B) with Static_Predicate => T = A;", "type aspects"),
+            ("type T is (A, B); pragma Predicate (T, T = A);", "unsupported pragma"),
+            ("type T is new Boolean;", "expected Standard.Boolean"),
+            ("type T (D : Boolean) is null record;", "discriminants"),
+            ("type T is tagged null record;", "plain record"),
+            ("type T is limited null record;", "plain record"),
+            ("type T is record X : Integer; end record;", "expected Standard.Boolean"),
+            ("type T is record X : Boolean := False; end record;", "without defaults"),
+            ("type T is ('a', 'b');", "ASCII identifier"),
+        ]:
+            with self.subTest(decl=decl):
+                self.model(decl + " function F (X : T) return Boolean is (True);")
+                self.export("model.ads:F", error)
+        self.model(
+            "type R is record X : Boolean; end record; function F return R is ((others => <>));"
+        )
+        self.export("model.ads:F", "defaulted component")
+        self.model(
+            """
+          type E is (A, B);
+          subtype Only_A is E range A .. A;
+          function F (X : E) return E is (Only_A'(X));
+        """
+        )
+        self.export("model.ads:F", "expected Standard.Boolean")
 
     def test_dependency_path_even_in_dead_branch(self):
         self.model(
@@ -188,10 +330,6 @@ class Export(unittest.TestCase):
             ("function F return Boolean is (F);", "recursive dependency"),
             ("function F return Boolean is (raise Constraint_Error);", "RaiseExpr"),
             (
-                "type Boolean is (False, True); function F return Boolean is (True);",
-                "Standard.Boolean",
-            ),
-            (
                 "function F return Boolean is (True) with Post => True;",
                 "unsupported aspect Post",
             ),
@@ -203,7 +341,7 @@ class Export(unittest.TestCase):
             ("function F return Boolean with Import;", "unsupported aspect Import"),
             ("function F return Boolean;", "expected an expression function"),
             ("function F (X : Boolean := False) return Boolean is (X);", "without defaults"),
-            ("V : Boolean := True; function F return Boolean is (V);", "Boolean constant"),
+            ("V : Boolean := True; function F return Boolean is (V);", "initialized constant"),
             (
                 'function "=" (X, Y : Boolean) return Boolean is (True); function F (X, Y : Boolean) return Boolean is (X /= Y);',
                 "overloaded operator",
