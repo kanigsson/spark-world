@@ -14,6 +14,8 @@ include `Reached`, `Build_Row`, the recursive grammar traversal and all
 nine effect operations. GNATprove checks SPARK legality. Before emitting
 the module, Lean checks the big-integer subtype predicates, both bounds
 of each read and termination of all three recursive functions.
+Separately, `make prove` uses GNATprove to compare the packed and sequence
+traversals and one transition from any pair of matching frontiers.
 Run `make prove-lean` from `libs/spark_patterns` to check both
 models, or `make test-bridge` to replay the Ada traces as well. See the
 [position proofs](positions/README.md) for the exact correspondence.

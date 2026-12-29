@@ -78,8 +78,10 @@ against the independent language interpretation, including the empty-code rule.
 `Ada.project_pointwise` compares all four fields at every bit of a packed
 projection. `Ada.language_pointwise` proves identical answers for all words.
 On the Ada side, `make prove` checks [Regexp_Effects.Packed](../../src/regexp_effects-packed.ads)
-against the public packed operations. The local packed `Leaf` stays behind
-its original contract. Neither ghost unit is a dependency of the matcher.
+against the public packed operations. The ghost child
+[Lemma_Project](../../src/regexp_positions-lemma_project.adb) uses the
+private contract of `Leaf` to relate a letter to its one-position effect.
+The matcher has no dependency on either ghost unit.
 
 ## Sequences and the packed matcher
 
@@ -138,12 +140,30 @@ predicate at all 256 byte values and proves decoding preserves each
 symbol. `Ada.reached_sequences` and `Ada.language_sequences` then compare
 the two SPARK exports on one-based code and arbitrary string origins.
 
-On the Ada side, [Regexp_Sequences.Packed](../../src/regexp_sequences-packed.ads)
-proves a local transition lemma. Given matching code and a matching start
-bit, `Next_Bit` with the observed packed projection agrees with each bit
-of `Delta_Word`. The projection already accounts for the other incoming
-bits. The Lean prefix proof establishes the complete row correspondence
-separately. Neither proof changes the runtime storage or exports the parser.
+### What GNATprove checks directly
+
+[Regexp_Sequences.Packed](../../src/regexp_sequences-packed.ads) relates
+two inputs. `Same_Code` requires one-based code, equal lengths and tokens
+that agree on the operation, multiplier and membership of every byte.
+`Same_Row` requires a packed frontier of the right shape and agreement at
+positions zero through the code length. This includes the start bit.
+Padding bits are unconstrained. Missing sequence bits read as false.
+The row can be arbitrary and the tokens need not form a balanced pattern.
+
+For any chunk `B` in the frontier and bit `J`, let `K = B * Width + J`.
+[Lemma_Project](../../src/regexp_positions-lemma_project.ads) proves that
+observing the packed `Project` at bit `J` gives the sequence `Project` at
+`K`. The induction on `Denotation` allows arbitrary accumulated sums and
+terms. It relates all four effect fields and the returned offset `Through`.
+At an opening token `I`, the child induction gives equal offsets. The
+packed contract guarantees an offset of at least `I`, so the sequence
+traversal's `Max (I, Child.Through)` resumes exactly where the packed
+traversal does. A second induction call handles the rest of the group.
+
+`Lemma_Step` uses this result to equate each bit of `Delta_Word` with
+`Next_Bit` computed entirely from the sequence inputs. This includes output
+padding positions. Establishing agreement of successive rows for every
+prefix and of the final answers remains a separate Lean proof.
 
 ## Packed export boundary
 

@@ -6,18 +6,7 @@ is
    pragma
      Annotate (GNATprove, Hide_Info, "Expression_Function_Body", Multiply);
 
-   function Leaf (I : Positive; A : Frontier; B : Chunk) return Effect
-   with
-     Pre  => I / Width in A'Range,
-     Inline,
-     Post =>
-       (Static =>
-          not Leaf'Result.Nullable
-          and Leaf'Result.Marked_Last = A (I / Width) (I mod Width)
-          and Leaf'Result.Targets = Zero
-          and (for all J in Bit =>
-                 Leaf'Result.First (J) = (B * Width + J = I)))
-   is
+   function Leaf (I : Positive; A : Frontier; B : Chunk) return Effect is
       R : Effect := (False, Zero, A (I / Width) (I mod Width), Zero);
    begin
       if I / Width = B then
@@ -97,11 +86,6 @@ is
       pragma Assert (Static => Identical (Term.Targets, Expected.Targets));
    end Append;
 
-   type Fragment is record
-      Value   : Effect;
-      Through : Natural;
-   end record;
-
    function Same (X, Y : Fragment) return Boolean
    is (X.Through = Y.Through
        and X.Value.Nullable = Y.Value.Nullable
@@ -109,59 +93,6 @@ is
        and Identical (X.Value.First, Y.Value.First)
        and Identical (X.Value.Targets, Y.Value.Targets))
    with Ghost => Static, Annotate => (GNATprove, Logical_Equal);
-
-   --  The grammar folds products within sums. Through includes the
-   --  closing delimiter, whose multiplier applies to the entire sum.
-   function Denotation
-     (Code      : Symbols;
-      A         : Frontier;
-      B         : Chunk;
-      Offset    : Natural;
-      Sum, Term : Effect) return Fragment
-   with
-     Ghost              => Static,
-     Pre                =>
-       Fits (Code, A) and B in A'Range and Offset <= Code'Length,
-     Post               => Denotation'Result.Through in Offset .. Code'Length,
-     Subprogram_Variant => (Increases => Offset);
-
-   function Denotation
-     (Code      : Symbols;
-      A         : Frontier;
-      B         : Chunk;
-      Offset    : Natural;
-      Sum, Term : Effect) return Fragment
-   is (if Offset = Code'Length
-       then (Choose (Sum, Term), Offset)
-       else
-         (declare
-            I : constant Positive := Offset + 1;
-            T : constant Symbol := Code (I);
-          begin
-            (case T.Op is
-               when Letter =>
-                 Denotation
-                   (Code,
-                    A,
-                    B,
-                    I,
-                    Sum,
-                    Join (Term, Multiply (Leaf (I, A, B), T.Repeat))),
-               when Open   =>
-                 (declare
-                    Child : constant Fragment :=
-                      Denotation (Code, A, B, I, None, Epsilon);
-                  begin
-                    Denotation
-                      (Code,
-                       A,
-                       B,
-                       Child.Through,
-                       Sum,
-                       Join (Term, Child.Value))),
-               when Close  => (Multiply (Choose (Sum, Term), T.Repeat), I),
-               when Bar    =>
-                 Denotation (Code, A, B, I, Choose (Sum, Term), Epsilon))));
 
    function Group
      (Code : Symbols; A : Frontier; B : Chunk; Offset : Natural)
@@ -230,6 +161,8 @@ is
 
    function Project (Code : Symbols; A : Frontier; B : Chunk) return Effect
    is (Group (Code, A, B, 0).Value);
+
+   procedure Lemma_Root (Code : Symbols; A : Frontier; B : Chunk) is null;
 
    function Letters (Code : Symbols; C : Character; B : Chunk) return Mask is
       R : Mask := Zero;

@@ -1,5 +1,4 @@
 with Pattern_Bytes;
-with Regexp_Effects.Packed;
 with Regexp_Positions;
 
 --  Check the pointwise transition against the Ada word operations.
@@ -24,8 +23,17 @@ is
                    Same_Token
                      (Code (I), Tokens.Get (Model, To_Big_Integer (I)))));
 
-   --  Project already accounts for the incoming leaf bits. Beyond its
-   --  result, the only incoming bit needed by Delta_Word is position zero.
+   --  Position zero is the start bit. Only token positions are read by
+   --  the traversal, so no hypothesis is needed about word padding.
+   function Same_Row
+     (Code : Symbols; A : P.Frontier; Row : Bits.Sequence) return Boolean
+   is (P.Fits (Code, A)
+       and then (for all I in 0 .. Code'Length =>
+                   A (I / P.Width) (I mod P.Width)
+                   = Active (Row, To_Big_Integer (I))));
+
+   --  Relate a complete transition at one bit, including the two
+   --  independent projections of the incoming frontier.
    procedure Lemma_Step
      (Code  : Symbols;
       A     : P.Frontier;
@@ -37,26 +45,15 @@ is
    with
      Global => null,
      Pre    =>
-       P.Fits (Code, A)
-       and then B in A'Range
-       and then Same_Code (Code, Model)
-       and then Active (Row, 0) = A (0) (0),
+       Same_Code (Code, Model)
+       and then Same_Row (Code, A, Row)
+       and then B in A'Range,
      Post   =>
        P.Delta_Word (Code, A, C, B) (J)
        = Next_Bit
            (Model,
             Row,
-            Regexp_Effects.Packed.Observe (P.Project (Code, A, B), J),
+            Project (Model, Row, To_Big_Integer (B * P.Width + J)),
             C,
             To_Big_Integer (B * P.Width + J));
-private
-   procedure Lemma_Step
-     (Code  : Symbols;
-      A     : P.Frontier;
-      Model : Tokens.Sequence;
-      Row   : Bits.Sequence;
-      C     : Character;
-      B     : P.Chunk;
-      J     : P.Bit)
-   is null;
 end Regexp_Sequences.Packed;

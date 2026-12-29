@@ -142,4 +142,84 @@ is
    with
      Pre  => Code'First = 1,
      Post => (Static => Simulate'Result = Language (Code, Text));
+private
+   --  The ghost child compares the traversal with a single output
+   --  position. Keep the packed recurrence private to this family.
+   function Leaf (I : Positive; A : Frontier; B : Chunk) return Effect
+   with
+     Pre  => I / Width in A'Range,
+     Inline,
+     Post =>
+       (Static =>
+          not Leaf'Result.Nullable
+          and Leaf'Result.Marked_Last = A (I / Width) (I mod Width)
+          and Leaf'Result.Targets = Zero
+          and (for all J in Bit =>
+                 Leaf'Result.First (J) = (B * Width + J = I)));
+
+   type Fragment is record
+      Value   : Effect;
+      Through : Natural;
+   end record;
+
+   --  The grammar folds products within sums. Through includes the
+   --  closing delimiter, whose multiplier applies to the entire sum.
+   function Denotation
+     (Code      : Symbols;
+      A         : Frontier;
+      B         : Chunk;
+      Offset    : Natural;
+      Sum, Term : Effect) return Fragment
+   with
+     Ghost              => Static,
+     Pre                =>
+       Fits (Code, A) and B in A'Range and Offset <= Code'Length,
+     Post               => Denotation'Result.Through in Offset .. Code'Length,
+     Subprogram_Variant => (Increases => Offset);
+
+   function Denotation
+     (Code      : Symbols;
+      A         : Frontier;
+      B         : Chunk;
+      Offset    : Natural;
+      Sum, Term : Effect) return Fragment
+   is (if Offset = Code'Length
+       then (Choose (Sum, Term), Offset)
+       else
+         (declare
+            I : constant Positive := Offset + 1;
+            T : constant Symbol := Code (I);
+          begin
+            (case T.Op is
+               when Letter =>
+                 Denotation
+                   (Code,
+                    A,
+                    B,
+                    I,
+                    Sum,
+                    Join (Term, Multiply (Leaf (I, A, B), T.Repeat))),
+               when Open   =>
+                 (declare
+                    Child : constant Fragment :=
+                      Denotation (Code, A, B, I, None, Epsilon);
+                  begin
+                    Denotation
+                      (Code,
+                       A,
+                       B,
+                       Child.Through,
+                       Sum,
+                       Join (Term, Child.Value))),
+               when Close  => (Multiply (Choose (Sum, Term), T.Repeat), I),
+               when Bar    =>
+                 Denotation (Code, A, B, I, Choose (Sum, Term), Epsilon))));
+
+   procedure Lemma_Root (Code : Symbols; A : Frontier; B : Chunk)
+   with
+     Ghost  => Static,
+     Global => null,
+     Pre    => Fits (Code, A) and then B in A'Range,
+     Post   =>
+       Project (Code, A, B) = Denotation (Code, A, B, 0, None, Epsilon).Value;
 end Regexp_Positions;

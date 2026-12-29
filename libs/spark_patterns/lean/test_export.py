@@ -19,8 +19,7 @@ def main():
         src = build / "src"
         shutil.copytree(SRC, src)
         spec = src / "regexp_positions.ads"
-        body = src / "regexp_positions.adb"
-        original = {spec: spec.read_text(), body: body.read_text()}
+        original = spec.read_text()
 
         def compile_module(name, error=None):
             result = subprocess.run(
@@ -109,14 +108,14 @@ theorem counterexample : ¬ Ada.Progress := by
         )
         compile_module("Generated")
 
-        def mutate(old, new, file=spec):
-            if original[file].count(old) != 1:
+        def mutate(old, new):
+            if original.count(old) != 1:
                 raise SystemExit(f"Cannot locate {old!r}")
-            file.write_text(original[file].replace(old, new, 1))
+            spec.write_text(original.replace(old, new, 1))
             try:
                 output = regexp_model(src)
             finally:
-                file.write_text(original[file])
+                spec.write_text(original)
             if output == baseline:
                 raise SystemExit(f"Ignored change to {old!r}")
             generated.write_text(output)
@@ -152,16 +151,10 @@ theorem counterexample : ¬ Ada.Progress := by
             ),
             ("Reached (Code, Text, Text'Length)", "Reached (Code, Text, 1)"),
             ("Decreases => N", "Increases => N"),
+            ("Increases => Offset", "Decreases => Offset"),
         ]:
             mutate(old, new)
             compile_module("Generated", "omega could not prove")
-
-        mutate(
-            "Subprogram_Variant => (Increases => Offset);\n\n   function Denotation",
-            "Subprogram_Variant => (Decreases => Offset);\n\n   function Denotation",
-            body,
-        )
-        compile_module("Generated", "omega could not prove")
 
         # A different representable width is a legal export. The wrapper
         # still expects the fixed width of the independent packed model.
