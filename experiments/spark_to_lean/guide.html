@@ -92,6 +92,21 @@ summary:hover{text-decoration:underline}
   .reference td:nth-child(2)::before{content:"LEAN"}
 }
 @media print{.trace{display:none}header .wrap{display:block}details::details-content{content-visibility:visible}summary span{float:none}summary{break-after:avoid}}
+#reader .inputs{align-items:center;margin:12px 0}
+#reader select{font:inherit;font-weight:600;color:var(--green);border:0;background:white;max-width:100%}
+#reader pre{background:#142f3d;color:white;border-radius:5px}
+.range{display:flex;gap:10px;align-items:center;margin:15px 0;font:14px var(--mono)}
+.range label{min-width:72px;text-align:center}
+.range input{flex:1;margin:0;cursor:pointer}
+#items{display:flex;gap:7px;text-align:center;align-items:center;min-height:70px}
+#items div{flex:1;padding:9px 3px;border:1px solid #b8d6cc;border-radius:5px;background:#f8fcf9;font-size:13px}
+#items div.active{background:var(--green);color:white}
+#reader strong{display:block;font:600 16px/1.5 var(--mono)}
+#reader .warn{color:#983d13}
+#reason{font-size:14px;color:#344f58}
+#reader p{max-width:unset}
+#reader .values div{flex-basis:138px}
+@media(max-width:570px){#reader .values div{flex-basis:43%}#reader strong{font-size:14px}#reader select{font-size:14px}}
 </style>
 </head>
 <body id="top">
@@ -102,6 +117,7 @@ summary:hover{text-decoration:underline}
 <p>Translate a pure SPARK function or a ghost lemma contract into Lean 4. Follow the definitions it uses and prove the resulting claim in Lean.</p>
 <a class="jump" href="#types">Language map ↓</a>
 <a class="jump" href="#examples">Worked proofs ↓</a>
+<a class="jump" href="#access">Guarded reads ↓</a>
 </div>
 <div class="trace">
 <small><span>Cycles.Advance</span><span>Record update</span></small>
@@ -124,6 +140,7 @@ summary:hover{text-decoration:underline}
 <a href="#numbers">Arithmetic</a>
 <a href="#sequences">Sequences</a>
 <b>Verification</b>
+<a href="#access">Guarded reads</a>
 <a href="#trust">Scope and assumptions</a>
 <a href="#examples">Worked proofs</a>
 <a href="#run">Run locally</a>
@@ -141,7 +158,7 @@ with Ghost, Global =&gt; null,
 <figure class="lean"><figcaption>Lean · shape of the claim</figcaption><pre>def Lemma : Prop :=
   ∀ (x : T), P x = true → Q x = true</pre></figure>
 </div>
-<p>The Python translator uses Libadalang to resolve names in the selected GPR project. It follows calls, field types, constants and contract expressions, emitting each definition once before its users. GNATprove checks SPARK legality of the reached source units before the tool writes any Lean.</p>
+<p>The Python translator uses Libadalang to resolve names in the selected GPR project. It follows calls, field types, constants and contract expressions, emitting each definition once before its users. GNATprove checks SPARK legality of the reached source units before the tool writes any Lean. When a dependency uses <code>Get</code>, the translator also asks Lean to <a href="#access">check every read</a> before export.</p>
 <ul>
 <li><strong>Functions</strong> have expression bodies, positional calls and plain <code>in</code> parameters without defaults. A separate declaration may have an expression function completion. The translator rejects function contracts, recursion and mutable state.</li>
 <li><strong>Package constants</strong> become Lean definitions. Each declaration must initialize one nonaliased constant of a supported type. The translator follows references in its initializer just as it does for a function body.</li>
@@ -213,7 +230,7 @@ with Ghost, Global =&gt; null,
 <tr><td><code>xor</code></td><td><code>x != y</code></td><td><code>x ≠ y</code></td></tr>
 <tr><td><code>=</code>, <code>/=</code></td><td><code>==</code>, <code>!=</code></td><td><code>=</code>, <code>≠</code></td></tr>
 </tbody></table>
-<p>The logical reading of short-circuit operators is sound here because all accepted operands are pure and total. A guard never authorizes a partial operation. Numeric comparisons and sequence prefix tests use <code>decide</code> when a Boolean result is needed.</p>
+<p>These are the usual forms. When the right operand contains a <a href="#access">guarded read</a>, <code>and then</code> and <code>or else</code> use a Lean conditional to make the left operand’s result available as evidence. Numeric comparisons and sequence prefix tests use <code>decide</code> when a Boolean result is needed.</p>
 <h3 id="switch">Try the premise of a lemma</h3>
 <p>A switch passes its input when ready and unblocked. Otherwise the output is false. The lemma promises <code>Output = Input</code> whenever the switch is open.</p>
 <div class="demo" hidden>
@@ -257,16 +274,133 @@ with Ghost, Global =&gt; null,
 <table class="reference"><thead><tr><th>SPARK</th><th>Lean</th><th>Meaning</th></tr></thead><tbody>
 <tr><td><code>Empty_Sequence</code>, <code>[]</code></td><td><code>[]</code></td><td>An empty list with the instance’s element type.</td></tr>
 <tr><td><code>[X, Y]</code></td><td><code>[x, y]</code></td><td>Positional elements in source order. Named and iterated associations are excluded.</td></tr>
-<tr><td><code>Add (S, X)</code></td><td><code>s ++ [x]</code></td><td>Append a single element.</td></tr>
+<tr><td><code>Add (S, X)</code></td><td><code>s ++ [x]</code></td><td>Append a single element. <a href="#append">See the append proof</a>.</td></tr>
 <tr><td><code>First</code></td><td><code>(1 : Int)</code></td><td>The first position is one, even for an empty list.</td></tr>
 <tr><td><code>Length (S)</code>, <code>Last (S)</code></td><td><code>Int.ofNat (List.length s)</code></td><td>One-based indexing makes the last position equal to the length. Both are zero for an empty list.</td></tr>
 <tr><td><code>=</code>, <code>/=</code></td><td>List equality, inequality</td><td>Equal lists have the same length and equal elements in the same order.</td></tr>
+<tr><td><code>Get (S, I)</code></td><td><code>sparkGet s i h</code></td><td>Read one element with a <a href="#access">proof of both bounds</a>.</td></tr>
 <tr><td><code>L &lt;= R</code></td><td><code>List.IsPrefix l r</code></td><td>The right list starts with the entire left list. Equal lists qualify.</td></tr>
 <tr><td><code>L &lt; R</code></td><td>Prefix and <code>l.length &lt; r.length</code></td><td>The right list must also have at least one more element.</td></tr>
 </tbody></table>
 <p>For example, <code>[Red]</code> is a strict prefix of <code>[Red, Green]</code>. The list <code>[Green]</code> occurs at the end and fails both prefix tests. <a href="#top">Try advancing the light</a> or inspect the <a href="#cycles">history proof</a>.</p>
 <p><strong>Resolution.</strong> If Libadalang cannot infer an aggregate’s type in an equality, write <code>S.Past = Sequence'([])</code>. Use default element comparisons and lemmas. The optional <code>Use_Logical_Equality</code> flag can be a Boolean literal. The translator checks the equality actually selected by the instance, even when omitted.</p>
-<p><strong>Operation contracts.</strong> The model relies on the library guarantees for the positive first position and nonnegative length. <code>Get</code>, <code>Set</code>, <code>Remove</code> and three-argument <code>Add</code> have preconditions. Even a guard such as <code>Length (S) &gt; 0</code> cannot make a call to <code>Get</code> translatable. <a href="#append">See the append proof</a>.</p>
+<p><strong>Operation contracts.</strong> The bridge assumes the library’s guarantees for the first position and length. Of the operations with preconditions, only <code>Get</code> has a translation. <code>Set</code>, <code>Remove</code> and positional <code>Add</code> remain excluded even under a guard.</p>
+</section>
+<section id="access">
+<div class="label">Partial operations · Infinite_Sequences.Get</div>
+<h2>When is a read safe?</h2>
+<p><strong>Every exported function still accepts every value of its input types.</strong> Inside a function, a read may depend on a fact established earlier in the expression. For each <code>Get (S, I)</code>, Lean must prove <code>1 ≤ I ∧ I ≤ Length (S)</code> whenever evaluation reaches that call. The translator withholds the entire module if any proof fails.</p>
+<div class="pair">
+<figure><figcaption>SPARK · caller chooses the fallback</figcaption><pre>function Read_Or
+  (S : Sequence; I : Big_Integer;
+   D : Boolean) return Boolean
+is
+  (if I &gt;= 1 and then I &lt;= Length (S)
+   then Get (S, I)
+   else D);</pre></figure>
+<figure class="lean"><figcaption>Lean · simplified names and guard</figcaption><pre>def readOr (s : List Bool) (i : Int)
+    (d : Bool) : Bool :=
+  if h : 1 ≤ i ∧ i ≤ (s.length : Int)
+  then sparkGet s i h
+  else d</pre></figure>
+</div>
+<p>Here <code>h</code> is evidence for both comparisons, available inside the true branch. On the false branch, Ada explicitly returns <code>D</code>. The bridge invents no value for an invalid read. The <a href="#lookup-proof">exact export and three proofs</a> below keep the Boolean guard and show how Lean recovers the evidence.</p>
+
+<div id="reader" class="demo" hidden>
+<div class="label">Try Read_Or · fallback is False</div>
+<div class="inputs">
+<label for="guard">Guard <select id="guard">
+<option value="both">Both bounds</option>
+<option value="upper">Upper bound only</option>
+<option value="lower">Lower bound only</option>
+</select></label>
+<label><input type="checkbox" id="empty">Empty sequence</label>
+</div>
+<pre id="source-line"></pre>
+<div class="range"><label for="position">I = <b id="index"></b></label><span>−1</span><input id="position" type="range" min="-1" max="4" value="2"><span>4</span></div>
+<div id="items" aria-label="Sequence positions"></div>
+<div class="values" aria-live="polite" aria-atomic="true">
+<div>Lower bound<strong id="lo"></strong></div>
+<div>Upper bound<strong id="hi"></strong></div>
+<div>This input<strong id="read"></strong></div>
+<div>Whole function<strong id="verdict"></strong></div>
+</div>
+<p id="route"></p><p id="reason"></p>
+</div>
+<p>Try position zero with just the upper bound. Even a nonempty sequence has no element at zero. Then move to position two. The sample read succeeds, but the weakened function still fails verification. This illustration runs in the browser. Lean checks all inputs during translation.</p>
+
+<h3>Two proofs for one indexing convention</h3>
+<p>SPARKlib’s <code>Get</code> requires <code>Iter_Has_Element (S, I)</code>. We interpret that predicate using the library’s inclusive range from one through the length. The bridge recognizes the resolved operation of the installed generic instance. A user function called <code>Get</code> receives no special treatment.</p>
+<figure class="lean"><figcaption>Generated once per module with reads</figcaption><pre>private abbrev sparkGet (s : List α) (i : Int)
+    (h : 1 ≤ i ∧ i ≤ (s.length : Int)) : α :=
+  s[(i - 1).toNat]'(by omega)</pre></figure>
+<ol>
+<li><strong>At each call</strong>, supply the proof <code>h</code> about the original integer. The condition rules out zero and negatives, and also rules out every index when the list is empty.</li>
+<li><strong>In the helper</strong>, convert the one-based position to a zero-based natural number. Lean’s list access requires <code>(i - 1).toNat &lt; s.length</code>. Its arithmetic tactic <code>omega</code> derives this from <code>h</code> for every element type <code>α</code>.</li>
+</ol>
+<aside><strong>Why the lower bound matters.</strong> With <code>i = 0</code>, the expression <code>(i - 1).toNat</code> gives zero. A check on the converted index alone could therefore return the first item of a nonempty list. That would change the SPARK contract while passing Lean’s list bounds check.</aside>
+
+<h3>Which facts can a read use?</h3>
+<div class="pair">
+<figure class="lean"><figcaption>Accepted · short circuit</figcaption><pre>Length (S) &gt; 0
+  and then Get (S, 1)</pre></figure>
+<figure><figcaption>Rejected · eager evaluation</figcaption><pre>Length (S) &gt; 0
+  and Get (S, 1)</pre></figure>
+</div>
+<p>On an empty sequence, <code>and then</code> skips the read. Ordinary <code>and</code> evaluates both operands. Treating both as mathematical conjunction during the safety check would lose that distinction. For the first expression, the export uses a conditional whose false branch returns false.</p>
+<table><thead><tr><th>Where the call occurs</th><th>Facts available to Lean</th></tr></thead><tbody>
+<tr><td><code>if</code> / <code>elsif</code> / <code>else</code></td><td>Earlier tests failed. The selected test succeeded, if there is one. A test cannot assume its own result.</td></tr>
+<tr><td><code>case</code></td><td>A named match records the selector’s equality with the matched value. A redundant <code>others</code> containing a read is rejected because the exporter would omit its proof.</td></tr>
+<tr><td><code>and then</code> / <code>or else</code></td><td>The right operand may assume the left is true for <code>and then</code> or false for <code>or else</code>. For example, <code>Length (S) = 0 or else Get (S, Last (S))</code> is safe.</td></tr>
+<tr><td><code>and</code> / <code>or</code> / arguments</td><td>Each operand needs its own justification. A sibling operand supplies no facts.</td></tr>
+<tr><td>Local constant</td><td>The initializer must be safe where declared, even if unused. A later guard in the body cannot protect it.</td></tr>
+<tr><td>Function body</td><td>Only local facts apply. Guarding every call to a separate <code>Head (S)</code> cannot rescue a definition that reads position one unconditionally.</td></tr>
+<tr><td>Lemma contract</td><td>The premise must be safe on its own. Its truth is available throughout the conclusion. A guard inside the premise can justify a later read within that premise.</td></tr>
+</tbody></table>
+
+<h3>A safe proposition still needs a proof</h3>
+<div class="pair">
+<figure><figcaption>SPARK · Lemma_Read</figcaption><pre>Pre  =&gt; I &gt;= 1 and then I &lt;= Length (S),
+Post =&gt; Read_Or (S, I, D) = Get (S, I)</pre></figure>
+<figure class="lean"><figcaption>Lean · shape after introducing s, i, d</figcaption><pre>∀ (h : 1 ≤ i ∧ i ≤ (s.length : Int)),
+  readOr s i d = sparkGet s i h</pre></figure>
+</div>
+<p>In a plain implication <code>P → Q</code>, the conclusion usually has no need to name the proof of <code>P</code>. Here the right side uses that proof as an argument. The exporter writes <code>∀ (_pre : P), …</code> so Lean can use it to check the read. The meaning remains “whenever the premise holds, the conclusion holds.”</p>
+<p>Translation verifies that the claim is well formed. Change the conclusion to <code>Read_Or (S, I, D) /= Get (S, I)</code> and both reads remain safe. In a copy of this example, the false claim exported successfully. The handwritten theorem then stopped with <code>⊢ False</code>. <a href="#lookup-proof">Inspect the generated module and proofs</a>.</p>
+
+<h3>Reading a refusal</h3>
+<figure><figcaption>model.ads · missing lower bound</figcaption><pre>   function Unsafe (S : Sequence; I : Big_Integer) return Boolean is
+     (if I &lt;= Length (S) then Get (S, I) else False);</pre></figure>
+<figure><figcaption>Translator · standard error</figcaption><pre>translation failed: Lean check failed (Get requires 1 ≤ position ≤ Length (S))
+&lt;stdin&gt;:17:81: error: model.ads:7:31: unproved Get bounds
+S' : List Bool
+I' : Int
+_h : decide (I' ≤ Int.ofNat S'.length) = true
+⊢ 1 ≤ I' ∧ I' ≤ ↑S'.length</pre></figure>
+<p>Start with <code>model.ads:7:31</code>, the Ada call site. The <code>&lt;stdin&gt;</code> coordinates refer to the generated Lean. The local hypothesis <code>_h</code> supplies only the upper bound. The goal after <code>⊢</code> asks for both. An input with <code>I = 0</code> satisfies the guard and violates the first conjunct.</p>
+<p><strong>A refusal can also mean the tactic needs help.</strong> The generated <code>spark_bounds</code> tactic simplifies Boolean tests, integer casts and lengths of lists and appends. It tries linear integer arithmetic and can split a conditional to recover a nested guard. For instance, it proves <code>Get (Add (S, X), Length (S) + 1)</code> directly. The append itself supplies the extra position.</p>
+<p>Suppose <code>Has_Items (S)</code> is defined as <code>Length (S) &gt; 0</code>. The safe expression <code>Has_Items (S) and then Get (S, 1)</code> currently fails because the tactic does not unfold arbitrary user functions. Writing the length comparison directly exposes the needed fact. This limitation affects which programs the bridge accepts. Every successful proof still goes through Lean’s kernel.</p>
+
+<h3>What the extension costs</h3>
+<ul>
+<li><strong>Translation.</strong> The exporter tracks expressions enclosing a read, preserves the relevant control flow and adds one proof argument per read. Functions keep ordinary result types. Exports without reads keep their existing spelling and require no Lean process during translation.</li>
+<li><strong>Verification.</strong> A module containing reads gets one helper, one local tactic and one extra Lean invocation before any output. A missing checker, warning or failed proof stops the export, including all requested roots. Recompiling the saved module checks those proofs again.</li>
+<li><strong>Proof maintenance.</strong> The extra hypotheses and Boolean conversions can make simplification longer. Changing a guard to a logically equivalent helper may require improving the tactic. The supported library contract and its mapping to list positions remain trusted.</li>
+</ul>
+<p>For a sense of scale, the extra check of <code>Lookups.lean</code> took a median of <strong>0.42 seconds</strong> locally with Lean 4.37.1. This measures five invocations of <code>lean -DwarningAsError=true --stdin</code> after one warm-up, including process startup. That module contains two reads. The timing excludes GNATprove and the handwritten proofs. It says little about larger modules with many nested guards.</p>
+<h3>Where local reasoning ends</h3>
+<p>Consider a function that deliberately leaves the empty case to its caller. The following sketch shows what supporting arbitrary preconditions would entail. The current translator rejects this function.</p>
+<div class="pair">
+<figure><figcaption>SPARK · outside the current subset</figcaption><pre>function Head (S : Sequence)
+  return Boolean
+is (Get (S, 1))
+with Pre =&gt; Length (S) &gt; 0;</pre></figure>
+<figure class="lean"><figcaption>Lean · possible future signature</figcaption><pre>def head (s : List Bool)
+    (h : 0 &lt; s.length) : Bool :=
+  sparkGet s 1 (by omega)</pre></figure>
+</div>
+<p>This body is easy to check once <code>h</code> is available. The extra work moves to <em>every call</em>. The translator would need to check the precondition itself, substitute actual arguments for formals and produce evidence for each call, including those in other contracts. A precondition can mention arbitrary predicates whose proofs need more than arithmetic. Exporting a function alone would also expose the proof argument to Lean users.</p>
+<p><strong>For the regexp model.</strong> A sequence of bits can represent membership at a position, with an explicit false result outside the sequence if that is the intended definition. This also addresses the indexing part of reading the <em>N</em>th symbol. The existing <code>Regexp_Positions.Reached</code> additionally relies on a caller premise and recursion. Supporting those would require deciding how to check calls across definitions and how to prove termination. Neither follows from this local rule.</p>
 </section>
 <section id="trust">
 <div class="label">Scope and assumptions</div>
@@ -278,7 +412,7 @@ with Ghost, Global =&gt; null,
 <li><strong>Libraries.</strong> Trust the mathematical interpretations of the installed big integer and sequence specifications. In the full profile, <code>SPARK.Big_Integers</code> renames <code>Ada.Numerics.Big_Numbers.Big_Integers</code>. The light profile provides a separate ghost specification. The translator checks the resolved library sources and omits private implementations.</li>
 </ul>
 <h3 id="limits">Why translation can fail</h3>
-<p>The translator generates no runtime safety obligations. It accepts only the listed constructs. Arrays, bounded signed arithmetic, constrained subtypes, quantifiers, user-defined operators, mutable state, imperative functions and calls requiring preconditions fall outside this language.</p>
+<p>The only runtime safety obligations supported here are the two bounds on each sequence read. Arrays, bounded signed arithmetic, constrained subtypes, quantifiers, user-defined operators, mutable state, imperative functions and other calls requiring preconditions fall outside this language.</p>
 <div class="pair">
 <figure><figcaption>model.ads · rejected</figcaption><pre>package Model with SPARK_Mode is
   function Risky return Boolean
@@ -296,6 +430,77 @@ model.ads:3:20: unsupported aspect Pre</pre></figure>
 <div class="label">Source · Export · Proof</div>
 <h2>Worked proofs</h2>
 <p>Open a claim to compare the Ada source, exact generated Lean and handwritten proof. The tests compare each listing with the files used by the proof run.</p>
+<details id="lookup-proof">
+<summary>Reading a bit at a valid position <span>Lookups.lean</span></summary>
+<p>The translator checks two uses of <code>Get</code> before emitting this module. One is in the function, the other in the claim. <a href="#access">Follow the two bounds proofs</a>.</p>
+<figure><figcaption><a href="example/lookups.ads">lookups.ads</a> · SPARK</figcaption><pre>with SPARK.Big_Integers; use SPARK.Big_Integers;
+with SPARK.Containers.Functional.Infinite_Sequences;
+
+package Lookups
+  with SPARK_Mode
+is
+   package Bits is new
+     SPARK.Containers.Functional.Infinite_Sequences (Boolean);
+   use Bits;
+
+   function Read_Or (S : Sequence; I : Big_Integer; D : Boolean) return Boolean
+   is (if I &gt;= 1 and then I &lt;= Length (S) then Get (S, I) else D);
+
+   procedure Lemma_Read (S : Sequence; I : Big_Integer; D : Boolean)
+   with
+     Ghost,
+     Global =&gt; null,
+     Pre    =&gt; I &gt;= 1 and then I &lt;= Length (S),
+     Post   =&gt; Read_Or (S, I, D) = Get (S, I);
+end Lookups;</pre></figure>
+<figure class="lean"><figcaption>Lookups.lean · Generated Lean</figcaption><pre>private abbrev sparkGet (s : List α) (i : Int)
+    (h : 1 ≤ i ∧ i ≤ (s.length : Int)) : α :=
+  s[(i - 1).toNat]'(by omega)
+
+local macro "spark_bounds " site:str : tactic =&gt; do
+  let msg := Lean.quote (site.getString ++ ": unproved Get bounds")
+  `(tactic| first
+    | (try simp only [Bool.and_eq_true, Bool.or_eq_true,
+        Bool.not_eq_true, Bool.not_eq_false, Bool.or_eq_false_iff,
+        Bool.and_eq_false_iff, decide_eq_true_eq, decide_eq_false_iff_not,
+        bne_iff_ne, List.ne_nil_iff_length_pos, Int.ofNat_eq_natCast,
+        List.length_append, List.length_cons, List.length_nil] at *) &lt;;&gt;
+      (first | omega | (split at * &lt;;&gt; first | contradiction | omega))
+    | fail $msg)
+
+def Ada.Lookups.Read_Or (S' : List Bool) (I' : Int) (D' : Bool) : Bool :=
+  (if _h : ((decide (I' ≥ (1 : Int))) &amp;&amp; (decide (I' ≤ (Int.ofNat (List.length S'))))) then (sparkGet S' I' (by spark_bounds "lookups.ads:12:48")) else D')
+
+def Ada.Lookups.Lemma_Read : Prop :=
+  ∀ (S' : List Bool) (I' : Int) (D' : Bool), ∀ (_pre : ((I' ≥ (1 : Int)) ∧ (I' ≤ (Int.ofNat (List.length S'))))), ((Ada.Lookups.Read_Or S' I' D') = (sparkGet S' I' (by spark_bounds "lookups.ads:19:36")))</pre></figure>
+<figure class="lean"><figcaption><a href="example/LookupsProof.lean">LookupsProof.lean</a> · Handwritten Lean</figcaption><pre>import Lookups
+open Ada.Lookups
+
+theorem lemma_read : Lemma_Read := by
+  intro s i d h
+  simp only [Int.ofNat_eq_natCast] at h
+  simp [Read_Or, h.1, h.2]
+
+theorem read_or_outside (s : List Bool) (i : Int) (d : Bool)
+    (h : i &lt; 1 ∨ (s.length : Int) &lt; i) : Read_Or s i d = d := by
+  unfold Read_Or
+  split
+  · rename_i inside
+    simp at inside
+    omega
+  · rfl
+
+theorem second_bit (a b d : Bool) (s : List Bool) : Read_Or (a :: b :: s) 2 d = b := by
+  simp [Read_Or]
+  split
+  · rfl
+  · omega
+
+#print axioms lemma_read
+#print axioms read_or_outside
+#print axioms second_bit</pre></figure>
+<p><code>lemma_read</code> rewrites the two comparisons using the premise. Lean treats proofs of the same bounds as interchangeable, so the two reads agree. This alone would miss a shared indexing error. The independent <code>second_bit</code> theorem checks that position two selects <code>b</code> for any first bit, tail and fallback. <code>read_or_outside</code> covers the inputs excluded by the lemma, including every position in an empty sequence.</p>
+</details>
 <details id="cycles">
 <summary>Advancing a traffic light preserves its history <span>Cycles.lean</span></summary>
 <p>The state pairs the current color with a sequence of past colors. Advance chooses a different color and appends the old one. A first transition from red gives green with history <code>[Red]</code>. The color type comes from <a href="#signals">Signals</a>.</p>
@@ -562,13 +767,14 @@ theorem lemma_append : Ada.Histories.Lemma_Append := by
 <h2>Run locally</h2>
 <p>From <code>experiments/spark_to_lean</code>, use Python 3.10+ with Libadalang, Lean 4 and matching GNAT, GNATprove and SPARKlib installations. GPR must find <code>sparklib_internal.gpr</code> and <code>sparklib_light_internal.gpr</code>. Select local tools in an untracked <code>local.mk</code>.</p>
 <figure><figcaption>Shell · translate a function or contract</figcaption><pre>python3 -B translate.py -P example/demo.gpr example/cycles.ads:Advance
-python3 -B translate.py -P example/demo.gpr example/cycles.ads:Lemma_Advance</pre></figure>
-<p>Use a source path relative to the current directory and one unambiguous, case-insensitive subprogram name. Pass several such selectors to share one module. Shared declarations appear once, and if any root fails the entire export fails. The first command prints the function and its dependencies. The second adds the claim. Generated modules stay separate from handwritten proofs.</p>
+python3 -B translate.py -P example/demo.gpr example/cycles.ads:Lemma_Advance
+python3 -B translate.py -P example/demo.gpr example/lookups.ads:Lemma_Read</pre></figure>
+<p>Use a source path relative to the current directory and one unambiguous, case-insensitive subprogram name. Pass several such selectors to share one module. Shared declarations appear once, and if any root fails the entire export fails. The first command prints the function and its dependencies. The second adds the claim. The third checks the guarded reads and prints the lookup example. For direct invocations, set <code>LEAN</code> in the environment if the executable is outside your search path. Generated modules stay separate from handwritten proofs.</p>
 <figure><figcaption>Shell · check the project</figcaption><pre>make prove
 make test
 make flow
 make format-check</pre></figure>
-<p><code>make prove</code> builds the six examples in <code>example/obj</code> and checks their proofs. <code>make test</code> exercises successful exports, refusals and changes that invalidate a proof. <code>make flow</code> runs GNATprove flow analysis on the Ada examples. The last command checks Ada formatting.</p>
+<p><code>make prove</code> builds the seven examples in <code>example/obj</code> and checks their proofs. <code>make test</code> exercises successful exports, refusals and changes that invalidate a proof. <code>make flow</code> runs GNATprove flow analysis on the Ada examples. The last command checks Ada formatting.</p>
 </section>
 <footer><a href="#top">Back to top ↑</a> &nbsp; · &nbsp; <a href="translate.py">Translator</a> &nbsp; · &nbsp; <a href="test.py">Tests</a> &nbsp; · &nbsp; <a href="README.md">README</a></footer>
 </main></div>
@@ -590,6 +796,47 @@ function update() {
 demo.addEventListener('change', update)
 update()
 demo.hidden = false
+
+function readBit() {
+  const i = Number(field('position').value)
+  const mode = field('guard').value
+  const bits = field('empty').checked ? [] : ['True', 'False', 'True']
+  const lower = i >= 1
+  const upper = i <= bits.length
+  const take = (mode === 'upper' || lower) && (mode === 'lower' || upper)
+  const safe = lower && upper
+  const tests = {both:'I >= 1 and then I <= Length (S)', upper:'I <= Length (S)', lower:'I >= 1'}
+  field('source-line').textContent = 'if ' + tests[mode] + ' then Get (S, I) else False'
+  field('index').textContent = i
+  field('items').textContent = bits.length ? '' : '[]   Empty sequence'
+  bits.forEach((bit, n) => {
+    const cell = document.createElement('div')
+    cell.classList.toggle('active', n + 1 === i)
+    cell.textContent = 'I = ' + (n + 1)
+    const value = document.createElement('strong')
+    value.textContent = bit
+    cell.append(value)
+    field('items').append(cell)
+  })
+  function show(id, value, ok) {
+    field(id).textContent = value
+    field(id).classList.toggle('warn', !ok)
+  }
+  show('lo', '1 ≤ ' + i + (lower ? ' ✓' : ' ✗'), lower)
+  show('hi', i + ' ≤ ' + bits.length + (upper ? ' ✓' : ' ✗'), upper)
+  show('read', !take ? 'False' : safe ? bits[i-1] : 'Invalid read', !take || safe)
+  show('verdict', mode === 'both' ? 'Accepted' : 'Rejected', mode === 'both')
+  field('route').textContent = !take ? 'The guard is false. Read_Or returns the fallback without calling Get.'
+    : safe ? 'The guard holds. Get reads SPARK position ' + i + ' at Lean list index ' + (i-1) + '.'
+    : 'The guard allows a call outside the sequence. Get has no defined result here.'
+  field('reason').textContent = mode === 'both' ? 'Both bounds hold every time this guard allows a read.'
+    : mode === 'upper' ? 'The missing lower bound allows position zero for every sequence.'
+    : 'The missing upper bound allows position one even on an empty sequence.'
+}
+field('reader').addEventListener('input', readBit)
+readBit()
+field('reader').hidden = false
+
 
 const colors = ['Red','Green','Amber']
 const lights = ['#ff8276','#72e4ab','#ffcb6d']

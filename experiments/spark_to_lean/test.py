@@ -712,10 +712,163 @@ def Ada.Model.Lemma : Prop :=
         """
         )
 
+    def test_lookups(self):
+        self.export("lookups.ads:Lemma_Read", module="Lookups")
+        self.check_example(("lookups.ads", "Lookups.lean"), "LookupsProof", "lemma_read")
+
+    def test_light_lookups(self):
+        self.use_light_sparklib()
+        spec = self.work / "lookups.ads"
+        spec.write_text(
+            spec.read_text()
+            .replace("with SPARK_Mode", "with SPARK_Mode, Ghost => Static")
+            .replace("Ghost,", "Ghost => Static,")
+        )
+        self.export("lookups.ads:Lemma_Read", module="Lookups")
+        self.run_tool(LEAN, "-DwarningAsError=true", "LookupsProof.lean")
+
+    def bits_model(self, declarations):
+        self.sequence_model(
+            "package Bits is new SPARK.Containers.Functional.Infinite_Sequences (Boolean);\n"
+            "use Bits;\n" + declarations
+        )
+
+    def test_lookup_branches(self):
+        self.bits_model(
+            """
+          function Head (S : Sequence) return Boolean is
+            (Length (S) > 0 and then Get (S, First));
+          function Tail (S : Sequence) return Boolean is
+            (Length (S) = 0 or else Get (S, Last (S)));
+          function Test (S : Sequence) return Boolean is
+            (case Length (S) > 0 is
+               when True => Get (S, 1), when False => False);
+          function Inverse (S : Sequence; I : Big_Integer) return Boolean is
+            (if I < 1 then False elsif I > Length (S) then False else Get (S, I));
+          function Both (S : Sequence) return Boolean is
+            (Length (S) > 0 and then Get (S, 1) and then Get (S, Last (S)));
+          function Nonempty (S : Sequence) return Boolean is
+            (if S /= Empty_Sequence then Get (S, 1) else False);
+        """
+        )
+        code = self.export(
+            ["lookups.ads:Read_Or"]
+            + [
+                f"model.ads:{f}"
+                for f in ("Head", "Tail", "Test", "Inverse", "Nonempty", "Both")
+            ]
+        )
+        self.assertEqual(code.count("private abbrev sparkGet"), 1)
+        self.proof(
+            """
+          open Ada.Model Ada.Lookups
+          example : Both [true, false] = false := by rfl
+          example : Both [true, true] = true := by rfl
+          example : Head [] = false := by rfl
+          example : Tail [] = true := by rfl
+          example : Head [true, false] = true := by rfl
+          example : Tail [true, false] = false := by rfl
+          example : Test [true] = true := by rfl
+          example : Nonempty [false] = false := by rfl
+          example : Inverse [false, true] 2 = true := by rfl
+          example : Read_Or [true] (-1) false = false := by rfl
+          example : Read_Or [true] 0 false = false := by rfl
+          example : Read_Or [true] 1 false = true := by rfl
+          example : Read_Or [true, false] 2 true = false := by rfl
+          example : Read_Or [true] 2 false = false := by rfl
+          example : Read_Or [] 1 true = true := by rfl
+        """
+        )
+
+    def test_lookup_elements(self):
+        self.sequence_model(
+            """
+          type Item is record Done : Boolean; end record;
+          package Items is new SPARK.Containers.Functional.Infinite_Sequences (Item);
+          use Items;
+          function Last_Done (S : Sequence; X : Item) return Boolean is
+            (Get (Add (S, X), Length (S) + 1).Done);
+          function First_Done (X, Y : Item) return Boolean is
+            (Get (Sequence'([X, Y]), 1).Done);
+        """
+        )
+        self.export(["model.ads:Last_Done", "model.ads:First_Done"])
+        self.proof(
+            """
+          example : Ada.Model.Last_Done [⟨false⟩] ⟨true⟩ = true := by rfl
+          example : Ada.Model.First_Done ⟨false⟩ ⟨true⟩ = false := by rfl
+        """
+        )
+
+    def test_lookup_contract(self):
+        self.bits_model(
+            """
+          procedure P (S : Sequence) with Ghost, Global => null,
+            Pre => Length (S) > 0 and then Get (S, 1),
+            Post => Get (S, 1) and (Length (S) = 0 or else Get (S, Last (S)));
+        """
+        )
+        self.export("model.ads:P")
+
+    def test_reject_unsafe_lookup(self):
+        for expr in (
+            "Get (S, 1)",
+            "if I <= Length (S) then Get (S, I) else False",
+            "if I >= 1 then Get (S, I) else False",
+            "if Length (S) > 0 then Get (S, 0) else False",
+            "if Length (S) > 0 then Get (T, 1) else False",
+            "Get (S, Length (S) + 1)",
+            "Length (S) > 0 and Get (S, 1)",
+            "Length (S) = 0 or Get (S, 1)",
+            "(declare X : constant Boolean := Get (S, 1); begin False)",
+        ):
+            with self.subTest(expr=expr):
+                self.bits_model(
+                    f"function F (S, T : Sequence; I : Big_Integer) return Boolean is ({expr});"
+                )
+                error = self.export(
+                    ["lookups.ads:Read_Or", "model.ads:F"], "unproved Get bounds"
+                )
+                self.assertIn("model.ads:6:", error)
+
+    def test_lookup_helper_guard(self):
+        # A true property may still be outside the local arithmetic tactic.
+        self.bits_model(
+            """
+          function Has_Items (S : Sequence) return Boolean is (Length (S) > 0);
+          function F (S : Sequence) return Boolean is
+            (Has_Items (S) and then Get (S, 1));
+        """
+        )
+        self.export("model.ads:F", "unproved Get bounds")
+
+    def test_lookup_scope(self):
+        self.bits_model(
+            """
+          function Head (S : Sequence) return Boolean is (Get (S, 1));
+          function Caller (S : Sequence) return Boolean is
+            (Length (S) > 0 and then Head (S));
+          procedure P (S : Sequence) with Ghost, Global => null,
+            Pre => Bits.Get (S, 1), Post => Length (S) > 0;
+          procedure Q (S : Sequence) with Ghost, Global => null,
+            Post => Length (S) > 0 and Bits.Get (S, 1);
+          function Redundant (S : Sequence; B : Boolean) return Boolean is
+            (case B is when True => True, when False => False, when others => Get (S, 1));
+          function Get (S : Sequence; I : Big_Integer) return Boolean is
+            (False) with Pre => False;
+          function Lookalike (S : Sequence) return Boolean is
+            (Length (S) > 0 and then Get (S, 1));
+        """
+        )
+        for name in ("Caller", "P", "Q"):
+            with self.subTest(name=name):
+                self.export("model.ads:" + name, "unproved Get bounds")
+
+        self.export("model.ads:Redundant", "Get in redundant case arm")
+        self.export("model.ads:Lookalike", "unsupported aspect Pre")
+
     def test_reject_sequence_operations(self):
         for expr in [
-            "Get (S, 1)",
-            "if Length (S) > 0 then Get (S, 1) else False",
             "Set (S, 1, True) = S",
             "Remove (S, 1) = S",
             "Add (S, 1, True) = S",

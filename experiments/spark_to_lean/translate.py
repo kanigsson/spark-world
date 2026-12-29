@@ -1,6 +1,7 @@
 """Translate SPARK expression functions, lemma contracts and their dependencies to Lean."""
 
 import argparse
+import json
 import os
 from pathlib import Path
 import subprocess
@@ -13,10 +14,14 @@ class Unsupported(Exception):
     pass
 
 
+def location(node):
+    pos = node.sloc_range.start
+    return f"{Path(node.unit.filename).name}:{pos.line}:{pos.column}"
+
+
 def require(ok, node, reason):
     if not ok:
-        pos = node.sloc_range.start
-        raise Unsupported(f"{Path(node.unit.filename).name}:{pos.line}:{pos.column}: {reason}")
+        raise Unsupported(f"{location(node)}: {reason}")
 
 
 def check_unit(unit):
@@ -219,6 +224,24 @@ def sequence_operation(member, typ, args, prop, site):
     require(False, site, f"unsupported sequence operation {member} with {len(args)} arguments")
 
 
+# The full one-based contract matters. Int.toNat alone would also accept
+# nonpositive positions in a nonempty list, mapping them to the first item.
+GET_SUPPORT = """private abbrev sparkGet (s : List α) (i : Int)
+    (h : 1 ≤ i ∧ i ≤ (s.length : Int)) : α :=
+  s[(i - 1).toNat]'(by omega)
+
+local macro "spark_bounds " site:str : tactic => do
+  let msg := Lean.quote (site.getString ++ ": unproved Get bounds")
+  `(tactic| first
+    | (try simp only [Bool.and_eq_true, Bool.or_eq_true,
+        Bool.not_eq_true, Bool.not_eq_false, Bool.or_eq_false_iff,
+        Bool.and_eq_false_iff, decide_eq_true_eq, decide_eq_false_iff_not,
+        bne_iff_ne, List.ne_nil_iff_length_pos, Int.ofNat_eq_natCast,
+        List.length_append, List.length_cons, List.length_nil] at *) <;>
+      (first | omega | (split at * <;> first | contradiction | omega))
+    | fail $msg)"""
+
+
 class Translation:
     def __init__(self, project):
         self.project = project
@@ -231,6 +254,8 @@ class Translation:
         self.fields = {}
         self.widths = {}
         self.used_locals = set()
+        # Lexical ancestors only. A caller never supplies facts to a callee.
+        self.with_get = set()
 
     def visit(self, decl):
         if decl in self.names:
@@ -382,7 +407,7 @@ class Translation:
         # Check the resolved overload before translating any position argument.
         if isinstance(original, lal.SubpDecl):
             require(
-                not original.p_has_aspect("pre"),
+                member == "get" or not original.p_has_aspect("pre"),
                 decl,
                 f"unsupported sequence operation {member} with precondition",
             )
@@ -569,9 +594,12 @@ class Translation:
 
         if lemma:
             prefix = f"∀ {binders}, " if env else ""
-            if "pre" in contract:
-                prefix += self.expr(contract["pre"], env, prop=True) + " → "
+            pre = self.expr(contract["pre"], env, prop=True) if "pre" in contract else None
             post = self.expr(contract["post"], env, prop=True)
+            if pre:
+                prefix += (
+                    f"∀ (_pre : {pre}), " if contract["post"] in self.with_get else f"{pre} → "
+                )
             return f"def {name} : Prop :=\n  {prefix}{post}"
 
         result = self.subtype(spec.f_subp_returns)
@@ -659,8 +687,11 @@ class Translation:
                     patterns.append(self.reference(choice, [], env))
             if patterns:
                 arms.append(f"| {' | '.join(patterns)} => {value}")
+            else:
+                require(arm.f_expr not in self.with_get, arm, "Get in redundant case arm")
         require(not remaining, e, "incomplete enumeration case")
-        return f"(match {subject} with {' '.join(arms)})"
+        guard = "_h : " if e in self.with_get else ""
+        return f"(match {guard}{subject} with {' '.join(arms)})"
 
     def expr(self, e, env, prop=False):
         # LAL reports universal_integer for literals and their surrounding
@@ -700,6 +731,12 @@ class Translation:
                         "expected positional argument",
                     )
                     args.append(self.expr(a.f_r_expr, env))
+            if seq and seq[0] == "get":
+                require(len(args) == 2, ref, "expected Get (Sequence, Position)")
+                self.with_get.update(e.parents())
+                site = json.dumps(location(ref), ensure_ascii=False)
+                value = f"(sparkGet {args[0]} {args[1]} (by spark_bounds {site}))"
+                return f"({value} = true)" if prop else value
             if seq:
                 return sequence_operation(*seq, args, prop, ref)
             if isinstance(e, lal.CallExpr):
@@ -780,6 +817,12 @@ class Translation:
             logical = symbol in ("∧", "∨")
             left = self.expr(e.f_left, env, logical)
             right = self.expr(e.f_right, env, logical)
+            # Only short-circuit operators guard their right operand.
+            if e.f_right in self.with_get:
+                if isinstance(op, lal.OpAndThen):
+                    return f"(if _h : {left} then {right} else {'False' if prop else 'false'})"
+                if isinstance(op, lal.OpOrElse):
+                    return f"(if _h : {left} then {'True' if prop else 'true'} else {right})"
             return f"({left} {symbol} {right})"
         if isinstance(e, lal.CaseExpr):
             return self.case_expr(e, env, prop)
@@ -792,7 +835,8 @@ class Translation:
             for arm in reversed([e, *e.f_alternatives]):
                 test = self.expr(arm.f_cond_expr, env)
                 value = self.expr(arm.f_then_expr, env, prop)
-                tail = f"(if {test} then {value} else {tail})"
+                guard = "_h : " if e in self.with_get else ""
+                tail = f"(if {guard}{test} then {value} else {tail})"
             return tail
 
         value = self.reference(ref, args, env)
@@ -860,7 +904,22 @@ def translate(project_file, selector, *others):
     )
     if check.returncode:
         raise Unsupported("GNATprove SPARK legality check failed")
-    return "\n\n".join(module.definitions.values())
+    source = "\n\n".join(module.definitions.values())
+    if module.with_get:
+        # Do not export a module with outstanding safety obligations.
+        source = GET_SUPPORT + "\n\n" + source
+        lean = subprocess.run(
+            [os.environ.get("LEAN", "lean"), "-DwarningAsError=true", "--stdin"],
+            input=source,
+            text=True,
+            capture_output=True,
+        )
+        if lean.returncode:
+            raise Unsupported(
+                "Lean check failed (Get requires 1 ≤ position ≤ Length (S))\n"
+                + (lean.stdout + lean.stderr).rstrip()
+            )
+    return source
 
 
 def main():

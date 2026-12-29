@@ -3,7 +3,7 @@ include ../../tools/project.mk
 PYTHON ?= python3
 LEAN ?= lean
 GNATPROVE ?= gnatprove
-export GNATPROVE
+export GNATPROVE LEAN
 
 .PHONY: build test prove flow
 build:
@@ -20,6 +20,8 @@ build:
 	cd example/obj && $(LEAN) -DwarningAsError=true -o Counters.olean Counters.lean
 	$(PYTHON) -B translate.py -P example/demo.gpr example/cycles.ads:Lemma_Advance > example/obj/Cycles.lean
 	cd example/obj && $(LEAN) -DwarningAsError=true -o Cycles.olean Cycles.lean
+	$(PYTHON) -B translate.py -P example/demo.gpr example/lookups.ads:Lemma_Read > example/obj/Lookups.lean
+	cd example/obj && $(LEAN) -DwarningAsError=true -o Lookups.olean Lookups.lean
 
 prove: build
 	LEAN_PATH=example/obj $(LEAN) -DwarningAsError=true example/Proof.lean
@@ -28,6 +30,7 @@ prove: build
 	LEAN_PATH=example/obj $(LEAN) -DwarningAsError=true example/HistoriesProof.lean
 	LEAN_PATH=example/obj $(LEAN) -DwarningAsError=true example/CountersProof.lean
 	LEAN_PATH=example/obj $(LEAN) -DwarningAsError=true example/CyclesProof.lean
+	LEAN_PATH=example/obj $(LEAN) -DwarningAsError=true example/LookupsProof.lean
 
 flow:
 	# Analyze the examples and use the installed SPARKlib contracts.

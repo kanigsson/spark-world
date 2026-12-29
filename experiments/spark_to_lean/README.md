@@ -32,7 +32,15 @@ supports positional aggregates (`[]`, `[X, Y]`), `Empty_Sequence`, append-only
 `Add`, `Length`, `First`, `Last`, `=` and `/=`. The operators `<=` and `<` test
 prefix and strict prefix respectively. Use `Sequence'([X, Y])` when an
 equality needs an explicit type for Libadalang to resolve the aggregate.
-Indexing and positional updates require preconditions.
+Positional updates remain outside the fragment.
+
+A read with `Get (S, I)` is accepted when Lean can prove
+`1 ≤ I ∧ I ≤ Length (S)` at the call. For example,
+`Length (S) > 0 and then Get (S, 1)` is safe for a sequence of bits.
+Ordinary `and` supplies no guard. A lemma’s premise may justify reads
+in its conclusion. Functions must still be total on their own.
+See the [guarded reads guide](guide.html#access) for an interactive
+example, the exact proof obligations and the limits of automation.
 
 A modular type with modulus `2 ** N` maps to `BitVec N`. Write the modulus
 as a power of two with a positive literal exponent or directly as a literal.
@@ -43,8 +51,10 @@ must fit. Narrowing, conversions, division and remainders are excluded.
 Use Python 3.10+ with Libadalang, a matching GNAT and GNATprove installation
 with SPARKlib, and Lean 4. GPR must find `sparklib_internal.gpr` for the
 examples and `sparklib_light_internal.gpr` for the light profile test.
-The translator invokes GNATprove in SPARK legality mode. Run these commands
-from this directory.
+The translator invokes GNATprove in SPARK legality mode. If the export
+contains a read, it also runs Lean on the whole module before printing it.
+Set the `LEAN` environment variable for direct invocations if needed.
+Run these commands from this directory.
 
 ```sh
 make prove
@@ -55,8 +65,9 @@ make flow
 `make prove` builds the generated modules and checks the [Boolean switch
 proof](example/Proof.lean), [signal proof](example/SignalsProof.lean),
 [distance proof](example/OffsetsProof.lean), [append proof](example/HistoriesProof.lean),
-[wraparound proof](example/CountersProof.lean) and
-[traffic-light history proof](example/CyclesProof.lean).
+[wraparound proof](example/CountersProof.lean),
+[traffic-light history proof](example/CyclesProof.lean) and
+[guarded read proofs](example/LookupsProof.lean).
 `make flow` runs GNATprove flow analysis on the examples.
 Set `PYTHON`, `LEAN` and `GNATPROVE` in an untracked
 `local.mk` to select tools.
@@ -73,6 +84,7 @@ python3 -B translate.py -P example/demo.gpr example/offsets.ads:Lemma_Distance
 python3 -B translate.py -P example/demo.gpr example/histories.ads:Lemma_Append
 python3 -B translate.py -P example/demo.gpr example/counters.ads:Lemma_Wrap
 python3 -B translate.py -P example/demo.gpr example/cycles.ads:Lemma_Advance
+python3 -B translate.py -P example/demo.gpr example/lookups.ads:Lemma_Read
 ```
 
 Pass several `FILE:NAME` arguments to export a single Lean module. Shared types
