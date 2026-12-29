@@ -317,6 +317,57 @@ def Ada.Model.Lemma : Prop :=
                 )
                 self.export("model.ads:F", error)
 
+    def test_declare_expression(self):
+        self.model(
+            """
+          Flag : constant Boolean := False;
+          function Flip (B : Boolean) return Boolean is (not B);
+          function F (X : Boolean) return Boolean is
+            (declare
+               Flag : constant Boolean := Flip (X);
+               Saved : constant Boolean := Flag;
+               Unused : constant Boolean := True;
+             begin
+               (declare Flag : constant Boolean := Model.Flag;
+                begin Flag xor Saved) and Flag);
+          procedure Lemma (X : Boolean) with Ghost, Global => null,
+            Post => (declare Y : constant Boolean := F (X); begin Y = not X);
+        """
+        )
+        self.export("model.ads:Lemma")
+        self.proof(
+            """
+          example : Ada.Model.Lemma := by intro x; cases x <;> rfl
+        """
+        )
+
+    def test_declare_big_integer(self):
+        self.big_model(
+            """
+          function Distance (X, Y : Big_Integer) return Big_Integer is
+            (declare D : constant Big_Integer := X - Y;
+             begin (if D < 0 then -D else D));
+        """
+        )
+        self.export("model.ads:Distance")
+        self.proof("example : Ada.Model.Distance 2 7 = 5 := by decide")
+
+    def test_reject_local_declarations(self):
+        for decl, error in [
+            ("Z : constant Integer := 0;", "expected Standard.Boolean"),
+            ("Z : constant Boolean := Bad;", "unsupported aspect Pre"),
+            ("Z : Boolean renames X;", "single initialized constant"),
+        ]:
+            with self.subTest(decl=decl):
+                self.model(
+                    f"""
+                  function Bad return Boolean is (True) with Pre => False;
+                  function F (X : Boolean) return Boolean is
+                    (declare {decl} begin X);
+                """
+                )
+                self.export("model.ads:F", error)
+
     def test_offsets(self):
         self.export("offsets.ads:Lemma_Distance", module="Offsets")
         self.check_example(("offsets.ads", "Offsets.lean"), "OffsetsProof", "lemma_distance")

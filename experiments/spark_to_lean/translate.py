@@ -224,6 +224,7 @@ class Translation:
         self.sources = set()
         self.fields = {}
         self.widths = {}
+        self.used_locals = set()
 
     def visit(self, decl):
         if decl in self.names:
@@ -502,23 +503,47 @@ class Translation:
         binders = " ".join(f"({' '.join(names)} : {typ})" for typ, names in groups)
         return result, binders
 
+    def constant(self, decl, env):
+        require(
+            isinstance(decl.f_has_constant, lal.ConstantPresent)
+            and isinstance(decl.f_has_aliased, lal.AliasedAbsent)
+            and len(decl.f_ids) == 1
+            and decl.f_default_expr
+            and not decl.f_renaming_clause,
+            decl,
+            "expected a single initialized constant",
+        )
+        aspects(decl)
+        return self.subtype(decl.f_type_expr), self.expr(decl.f_default_expr, env)
+
+    def declare_expr(self, e, env, prop):
+        scope = env.copy()
+        bindings = []
+        for decl in e.f_decls:
+            require(
+                isinstance(decl, lal.ObjectDecl) and not decl.f_aspects,
+                decl,
+                "expected a plain local constant",
+            )
+            # Check even unused initializers, before introducing the new name.
+            typ, value = self.constant(decl, scope)
+            name = decl.p_defining_name
+            scope[name] = identifier(name)
+            bindings.append((name, typ, value))
+        body = self.expr(e.f_expr, scope, prop)
+        lets = []
+        for name, typ, value in bindings:
+            binder = scope[name] if name in self.used_locals else "_"
+            lets.append(f"let {binder} : {typ} := {value}; ")
+        return f"({''.join(lets)}{body})"
+
     def definition(self, decl, name):
         self.check_part(decl)
         if isinstance(decl, lal.ConcreteTypeDecl):
             return self.type_definition(decl, name)
         if isinstance(decl, lal.ObjectDecl):
-            require(
-                isinstance(decl.f_has_constant, lal.ConstantPresent)
-                and isinstance(decl.f_has_aliased, lal.AliasedAbsent)
-                and len(decl.f_ids) == 1
-                and decl.f_default_expr
-                and not decl.f_renaming_clause,
-                decl,
-                "expected a single initialized constant",
-            )
-            aspects(decl)
-            typ = self.subtype(decl.f_type_expr)
-            return f"def {name} : {typ} :=\n  {self.expr(decl.f_default_expr, {})}"
+            typ, value = self.constant(decl, {})
+            return f"def {name} : {typ} :=\n  {value}"
 
         spec = decl.f_subp_spec
         lemma = isinstance(spec.f_subp_kind, lal.SubpKindProcedure)
@@ -643,6 +668,8 @@ class Translation:
 
         typ = self.type_name(e.p_expression_type, e)
         require(not prop or typ == "Bool", e, "expected Boolean expression")
+        if isinstance(e, lal.DeclExpr):
+            return self.declare_expr(e, env, prop)
         if isinstance(e, lal.QualExpr):
             # A qualification with a narrower subtype would require a check.
             require(
@@ -730,6 +757,9 @@ class Translation:
         if isinstance(d, lal.ComponentDecl) and isinstance(ref, lal.DottedName):
             prefix = self.expr(ref.f_prefix, env)
             return f"{prefix}.{identifier(ref.p_referenced_defining_name())}"
+        if isinstance(d, lal.ObjectDecl) and d.p_defining_name in env:
+            self.used_locals.add(d.p_defining_name)
+            return env[d.p_defining_name]
         if isinstance(d, lal.ParamSpec):
             formal = ref.p_referenced_defining_name()
             require(formal in env, ref, "unexpected formal")

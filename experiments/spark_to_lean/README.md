@@ -12,6 +12,10 @@ structural equality. A delta aggregate such as
 `(S with delta Enabled => False)` updates direct fields of a plain record.
 Grouped choices are allowed. Nested update paths are excluded.
 
+A `declare` expression becomes a sequence of Lean `let` bindings. Each local
+declaration must initialize one plain constant of a supported type. The
+translator checks every initializer, including those of unused constants.
+
 `Big_Integer` and `Valid_Big_Integer` map to Lean `Int`. We assume every
 big integer is valid. The model supports integer literals, comparisons,
 unary and binary signs, multiplication, `abs`, `Min` and `Max`. It excludes
