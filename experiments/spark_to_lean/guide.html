@@ -508,14 +508,53 @@ with Subprogram_Variant =&gt; (Increases =&gt; X);</pre></figure>
             Item.Op = Letter and then Contains (Item.Bytes, C))
        else False);</pre></figure>
 <p>The token at position 64 is already at slot 64. A group delimiter consumes no input. For a letter, <code>Contains</code> reads the Boolean slot for byte number <code>C</code> at <code>C + 1</code>. The packed correspondence constructs all 256 entries using the existing byte-set predicate.</p>
+<h3>From a single bit to a complete match</h3>
+<p>The translator starts at <code>Regexp_Sequences.Language</code>. Following its dependencies brings in the grammar traversal, frontier construction, iteration over input prefixes and all nine effect operations. These computations are SPARK expression functions. Lean checks the generated definitions and compares them with an independent model.</p>
+<figure><figcaption>Export the whole sequence model from experiments/spark_to_lean</figcaption><pre>python3 -B translate.py -P ../../libs/spark_patterns/spark_patterns.gpr \
+  ../../libs/spark_patterns/src/regexp_sequences.ads:Language</pre></figure>
+<p>Consider the pattern <code>(a)a</code> on the input <code>aa</code>. Its tokens are <code>Open</code>, <code>Letter a</code>, <code>Close</code> and <code>Letter a</code>. Both letters test the same byte, but occupy different positions. The frontier records which positions can end a match of the prefix so far.</p>
+<table><thead><tr><th>Prefix</th><th>Frontier bits starting at position 0</th><th>Active position</th></tr></thead><tbody>
+<tr><td>Empty</td><td><code>[1]</code></td><td>0 · start</td></tr>
+<tr><td><code>a</code></td><td><code>[0, 0, 1, 0, 0]</code></td><td>2 · inside the group</td></tr>
+<tr><td><code>aa</code></td><td><code>[0, 0, 0, 0, 1]</code></td><td>4 · after the group</td></tr>
+</tbody></table>
+<p><code>Reached</code> counts down to the empty prefix. As the recursion returns, each call consumes one more input byte. <code>Build_Row</code> starts with the now inactive bit at position zero, then appends one bit per token. Every bit reads the same <em>previous</em> frontier <code>A</code>. Reading the row under construction could let one byte advance through both letters.</p>
+<figure><figcaption>SPARK · building a row and advancing the prefix</figcaption><pre>   function Build_Row
+     (Code : Tokens.Sequence;
+      A    : Bits.Sequence;
+      Text : Inputs.Sequence;
+      N, I : Big_Integer) return Bits.Sequence
+   is (if I &lt;= 0
+       then [False]
+       else
+         Bits.Add
+           (Build_Row (Code, A, Text, N, I - 1),
+            Next_At (Code, A, Project (Code, A, I), Text, N, I)))
+   with Subprogram_Variant =&gt; (Decreases =&gt; Max (I, 0));
+
+   --  An invalid prefix has no active positions.
+   function Reached
+     (Code : Tokens.Sequence; Text : Inputs.Sequence; N : Big_Integer)
+      return Bits.Sequence
+   is (if N &lt; 0 or else N &gt; Inputs.Length (Text)
+       then Bits.Empty_Sequence
+       elsif N = 0
+       then Start
+       else
+         Build_Row
+           (Code, Reached (Code, Text, N - 1), Text, N, Tokens.Length (Code)))
+   with Subprogram_Variant =&gt; (Decreases =&gt; Max (N, 0));</pre></figure>
+<p>The two variants count different things. <code>I</code> is the position being appended and <code>N</code> is the length of the input prefix. Their <code>Max</code> expressions give nonnegative ranks even for negative arguments. A negative or oversized prefix has no active bits. A valid empty prefix has the start bit set.</p>
+<h3>How does the traversal resume after a group?</h3>
+<p><code>Project</code> calls <code>Denotation</code> to compute the effect at a single output position. The traversal tracks the number of tokens consumed in <code>Offset</code>. It decreases the remaining count <code>Max (Tokens.Length (Code) - Offset, 0)</code>. In the example the opening token is at <code>I = Offset + 1 = 1</code>. The child consumes the group through token 3, so the parent must resume at offset 3 to visit the last letter.</p>
+<p>The SPARK parent uses <code>Max (I, Child.Through)</code>. Even before the child result is known, this offset is at least <code>I</code>, which proves strict progress. Could the maximum change the answer? The Lean proof of <code>denotation_eq</code> shows that the child returns the same offset as the independent traversal, whose result carries a proof that it consumed at least <code>I</code> tokens. Thus the maximum always equals <code>Child.Through</code>. This works without adding function postconditions to the translator.</p>
 <h3>How far the proof goes</h3>
-<p>The exported <code>Next_At</code> reads one input byte at a one-based index, combines the current effect with the initial bit and applies the token test. Lean supplies the grammar traversal, builds the row one position at a time and iterates over input prefixes. The exported <code>Accepting</code> preserves the special rule that an empty pattern accepts every word.</p>
 <ul>
 <li><a href="../../libs/spark_patterns/lean/positions/SequencesProof.lean">SequencesProof.lean</a> proves the sequence computation against an independent language interpretation. The proof allows every list of tokens and every word of bytes.</li>
 <li><a href="../../libs/spark_patterns/lean/positions/Correspondence.lean">Ada.reached_sequences</a> compares every frontier position after every valid prefix with the packed SPARK export. <code>Ada.language_sequences</code> equates the final answers. Text can have any legal Ada string origin.</li>
 <li><a href="../../libs/spark_patterns/src/regexp_sequences-packed.ads">Regexp_Sequences.Packed</a> checks the local transition in GNATprove given corresponding code, a matching start bit and the packed projection at the requested position.</li>
 </ul>
-<aside><strong>Boundary.</strong> The proof starts with parsed tokens. The matcher retains its packed representation. Its recursive <code>Reached</code> function still belongs to the original exporter. The general translator can now express a decreasing prefix length. Moving the traversal into SPARK also requires a definition for building a whole frontier and a proof of progress after nested groups. See the <a href="../../libs/spark_patterns/lean/positions/README.md">position proof guide</a> for reproduction commands and assumptions.</aside>
+<aside><strong>Boundary.</strong> The proof starts with parsed tokens and covers the full sequence computation through acceptance, including the rule that an empty pattern accepts every word. Parsing remains outside this proof. The ghost model recomputes a projection per output bit. The executable matcher keeps its packed representation and the original exporter still supplies the packed side of the comparison. See the <a href="../../libs/spark_patterns/lean/positions/README.md">position proof guide</a> for reproduction commands and assumptions.</aside>
 </section>
 <section id="trust">
 <div class="label">Scope and assumptions</div>

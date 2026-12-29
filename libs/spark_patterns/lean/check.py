@@ -24,18 +24,6 @@ def regexp_model(src=SRC):
 
 def effects_model(project=HERE.parent):
     translator = HERE.parent / "../../experiments/spark_to_lean/translate.py"
-    operations = (
-        "None",
-        "Epsilon",
-        "Leaf",
-        "Choose",
-        "Join",
-        "Multiply",
-        "Eligible",
-        "Intersect",
-        "Final",
-    )
-    sequences = ("Start", "Next_At", "Accepting")
     return subprocess.check_output(
         [
             sys.executable,
@@ -43,8 +31,7 @@ def effects_model(project=HERE.parent):
             translator,
             "-P",
             project / "spark_patterns.gpr",
-            *(f"{project}/src/regexp_effects.ads:{op}" for op in operations),
-            *(f"{project}/src/regexp_sequences.ads:{op}" for op in sequences),
+            f"{project}/src/regexp_sequences.ads:Language",
         ],
         text=True,
     )
@@ -148,8 +135,12 @@ def main():
                     "Ada.Regexp_Effects.language_correct",
                     "Ada.Regexp_Sequences.active_eq",
                     "Ada.Regexp_Sequences.test_eq",
+                    "Ada.Regexp_Sequences.denotation_eq",
+                    "Ada.Regexp_Sequences.project_eq",
                     "Ada.Regexp_Sequences.step_eq",
-                    "Ada.Regexp_Sequences.run_eq",
+                    "Ada.Regexp_Sequences.build_row_eq",
+                    "Ada.Regexp_Sequences.reached_outside",
+                    "Ada.Regexp_Sequences.reached_eq",
                     "Ada.Regexp_Sequences.language_correct",
                     "Ada.reached_sequences",
                     "Ada.language_sequences",

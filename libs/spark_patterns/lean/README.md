@@ -9,10 +9,12 @@ packed token model. The general [spark_to_lean](../../../experiments/spark_to_le
 translator reads [Regexp_Effects](../src/regexp_effects.ads) and
 [Regexp_Sequences](../src/regexp_sequences.ads) into one module,
 `Effects.lean`. The two sets of roots live in [check.py](check.py).
-The sequence roots are `Start`, `Next_At` and `Accepting`. Following their
-dependencies brings in the token, byte and frontier reads. GNATprove
-checks SPARK legality and Lean checks both bounds of each read before
-export. Run `make prove-lean` from `libs/spark_patterns` to check both
+The single sequence root is `Regexp_Sequences.Language`. Its dependencies
+include `Reached`, `Build_Row`, the recursive grammar traversal and all
+nine effect operations. GNATprove checks SPARK legality. Before emitting
+the module, Lean checks both bounds of each read and proves termination
+using the three decreasing big-integer variants.
+Run `make prove-lean` from `libs/spark_patterns` to check both
 models, or `make test-bridge` to replay the Ada traces as well. See the
 [position proofs](positions/README.md) for the exact correspondence.
 

@@ -174,14 +174,26 @@ theorem counterexample : ¬ Ada.Progress := by
         compile_module("Generated")
         compile_module("Correspondence", "y.nullable")
 
-        # Excluding the initial bit is safe for every list but changes
-        # the model. The sequence proof must catch the missing position.
+        # Each edit is safe and terminating, but changes the sequence
+        # semantics. The independent proof must reject every one.
         sequences = src / "regexp_sequences.ads"
         model = sequences.read_text()
-        sequences.write_text(model.replace("I >= 0", "I > 0"))
-        effects.write_text(effects_model(build))
-        compile_module("Effects")
-        compile_module("SequencesProof", "omega could not prove")
+        for old, new, error in [
+            ("I >= 0", "I > 0", "omega could not prove"),
+            ("Max (I, Child.Through)", "I", "r.Through'"),
+            ("then [False]", "then [True]", "unsolved goals"),
+            (
+                "Reached (Code, Text, N - 1)",
+                "Reached (Code, Text, N - 2)",
+                "Build_Row ts (Reached",
+            ),
+        ]:
+            if model.count(old) != 1:
+                raise SystemExit(f"Cannot locate {old!r}")
+            sequences.write_text(model.replace(old, new))
+            effects.write_text(effects_model(build))
+            compile_module("Effects")
+            compile_module("SequencesProof", error)
         sequences.write_text(model)
 
         # The wrong nullable operand still gives a total Boolean equation.

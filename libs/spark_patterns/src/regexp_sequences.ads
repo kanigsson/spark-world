@@ -63,8 +63,103 @@ is
        and then N <= Inputs.Length (Text)
        and then Next_Bit (Code, A, E, Inputs.Get (Text, N), I));
 
+   type Fragment is record
+      Value   : Effect;
+      Through : Big_Integer;
+   end record;
+
+   --  Fold a group at output position J. Offset counts consumed tokens.
+   --  When resuming after an opening token at I, the child has consumed
+   --  at least I tokens. Max makes progress explicit even without a
+   --  postcondition. The correspondence proof shows it never changes
+   --  the returned offset.
+   function Denotation
+     (Code      : Tokens.Sequence;
+      A         : Bits.Sequence;
+      J, Offset : Big_Integer;
+      Sum, Term : Effect) return Fragment
+   is (if Offset < 0 or else Offset >= Tokens.Length (Code)
+       then (Choose (Sum, Term), Offset)
+       else
+         (declare
+            I : constant Big_Integer := Offset + 1;
+            T : constant Token := Tokens.Get (Code, I);
+          begin
+            (case T.Op is
+               when Letter =>
+                 Denotation
+                   (Code,
+                    A,
+                    J,
+                    I,
+                    Sum,
+                    Join
+                      (Term,
+                       Multiply (Leaf (J = I, Active (A, I)), T.Repeat))),
+               when Open   =>
+                 (declare
+                    Child : constant Fragment :=
+                      Denotation (Code, A, J, I, None, Epsilon);
+                  begin
+                    Denotation
+                      (Code,
+                       A,
+                       J,
+                       Max (I, Child.Through),
+                       Sum,
+                       Join (Term, Child.Value))),
+               when Close  => (Multiply (Choose (Sum, Term), T.Repeat), I),
+               when Bar    =>
+                 Denotation (Code, A, J, I, Choose (Sum, Term), Epsilon))))
+   with
+     Subprogram_Variant =>
+       (Decreases => Max (Tokens.Length (Code) - Offset, 0));
+
+   function Project
+     (Code : Tokens.Sequence; A : Bits.Sequence; J : Big_Integer) return Effect
+   is (declare
+         Root : constant Fragment := Denotation (Code, A, J, 0, None, Epsilon);
+       begin
+         Root.Value);
+
+   --  After a move the start position is inactive. Append slots 1 .. I
+   --  in token order, without padding the last machine word.
+   function Build_Row
+     (Code : Tokens.Sequence;
+      A    : Bits.Sequence;
+      Text : Inputs.Sequence;
+      N, I : Big_Integer) return Bits.Sequence
+   is (if I <= 0
+       then [False]
+       else
+         Bits.Add
+           (Build_Row (Code, A, Text, N, I - 1),
+            Next_At (Code, A, Project (Code, A, I), Text, N, I)))
+   with Subprogram_Variant => (Decreases => Max (I, 0));
+
+   --  An invalid prefix has no active positions.
+   function Reached
+     (Code : Tokens.Sequence; Text : Inputs.Sequence; N : Big_Integer)
+      return Bits.Sequence
+   is (if N < 0 or else N > Inputs.Length (Text)
+       then Bits.Empty_Sequence
+       elsif N = 0
+       then Start
+       else
+         Build_Row
+           (Code, Reached (Code, Text, N - 1), Text, N, Tokens.Length (Code)))
+   with Subprogram_Variant => (Decreases => Max (N, 0));
+
    --  GNAT's empty pattern accepts every input.
    function Accepting
      (Code : Tokens.Sequence; A : Bits.Sequence; E : Effect) return Boolean
    is (Tokens.Length (Code) = 0 or else Final (E, Active (A, 0)));
+
+   function Language
+     (Code : Tokens.Sequence; Text : Inputs.Sequence) return Boolean
+   is (declare
+         A : constant Bits.Sequence :=
+           Reached (Code, Text, Inputs.Length (Text));
+       begin
+         Accepting (Code, A, Project (Code, A, 0)));
 end Regexp_Sequences;

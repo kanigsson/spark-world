@@ -18,7 +18,7 @@ with Lean 4.37.1. Use Python 3.10 or newer with Libadalang installed.
 Set `LEAN_PYTHON` on the make command line or in `local.mk` to select
 the interpreter. The driver exports the current Ada sources and rebuilds
 all modules in a temporary directory. It treats warnings as errors and
-checks the reported axiom dependencies of 29 position theorems.
+checks the reported axiom dependencies of 33 position theorems.
 [Audit.lean](Audit.lean) also exercises the position at the start
 of the second chunk and proves why reusing one leaf position in both
 factors of a concatenation is unsound.
@@ -99,15 +99,34 @@ For example, a letter at position 64 is token 64, frontier slot 65 and bit
 zero in packed chunk one. The final sequence row needs no word padding.
 Every index and byte number in these exported equations is a big integer.
 
-[SequencesProof.lean](SequencesProof.lean) uses Lean for the grammar fold,
-enumerating output positions and iterating over input prefixes. At each
-position it passes the projected effect to the exported `Next_At`. That
-function reads the input, computes eligibility and tests the token and
-its byte set. The exported `Accepting` handles the empty-pattern rule.
-`step_eq` allows any incoming Boolean list. `run_eq` proves equality of
-frontiers as functions on all natural positions after every valid prefix.
-`language_correct` relates the resulting answer to the independent
-language semantics for every token list and word of bytes.
+The general translator follows the dependencies of a single SPARK
+expression function, `Regexp_Sequences.Language`. Three recursive functions
+do the work. [SequencesProof.lean](SequencesProof.lean) proves each against
+the independent Lean model.
+
+1. `Denotation` processes tokens at a fixed output position. Its variant
+   is the remaining token count, bounded below by zero. At an opening
+   delimiter at position `I`, the child starts with `I` tokens consumed.
+   The parent resumes at `Max (I, Child.Through)`. This guarantees progress
+   without a function postcondition. The proof of `denotation_eq` uses the
+   child's agreement with the native traversal to prove that the maximum
+   always equals `Child.Through`. Both the effect and the offset agree,
+   even for unbalanced tokens.
+2. `Build_Row` starts with an inactive position zero and appends one bit
+   per token. Each `Next_At` uses the same incoming frontier. The theorem
+   `build_row_eq` proves the exact list for any incoming frontier and any
+   valid input step. Missing positions beyond the final bit read as false.
+3. `Reached` starts with `[True]` at prefix zero. For a positive valid
+   prefix it builds a row from the previous prefix and the current byte.
+   The theorem `reached_eq` proves agreement at every position after every
+   valid prefix. Negative and oversized prefixes yield the empty sequence,
+   as proved by `reached_outside`.
+
+Finally `Language` tests acceptance on the last row, preserving the
+empty-pattern rule. The theorem `language_correct` relates this exported
+function to the independent language semantics for every token list and
+word of bytes. This ghost model recomputes a projection per position.
+The runtime matcher continues to operate on packed words.
 
 [Correspondence.lean](Correspondence.lean) constructs a token list from
 the packed export. It evaluates the exported `Pattern_Bytes.Contains`

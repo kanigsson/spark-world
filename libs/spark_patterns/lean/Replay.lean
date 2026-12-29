@@ -175,7 +175,7 @@ def record (w : Option Walk) (line : String) : Trace (Option Walk) := do
   | 'R', [hit] :: data :: symbols =>
     let code ← symbols.mapM whole
     if Glushkov.language code data != (hit == 1) then throw "Regexp answer differs"
-    if Ada.Regexp_Sequences.language (code.map sequenceToken) (data.map Int.ofNat) != (hit == 1)
+    if Ada.Regexp_Sequences.Language (code.map sequenceToken) (data.map Int.ofNat) != (hit == 1)
     then throw "Sequence Regexp answer differs"
     return none
   | 'P', header :: data :: result :: program =>

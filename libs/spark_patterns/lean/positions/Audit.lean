@@ -44,9 +44,23 @@ private def first := Ada.Regexp_Effects.Leaf true false
 #guard !Next_At [high] Start first [255] 0 1
 #guard Next_At [high] Start first [255] 1 1
 #guard !Next_At [high] Start first [255] 2 1
-#guard Ada.Regexp_Sequences.language [high] [255]
-#guard !Ada.Regexp_Sequences.language [high] [254]
-#guard Ada.Regexp_Sequences.language [] [0, 255]
+#guard Reached [high] [255] 0 == [true]
+#guard Reached [high] [255] 1 == [false, true]
+#guard Reached [high] [255] 2 == []
+#guard Reached [high] [255] (-1) == []
+#guard Reached [] [255] 1 == [false]
+#guard Ada.Regexp_Sequences.Language [high] [255]
+#guard !Ada.Regexp_Sequences.Language [high] [254]
+#guard Ada.Regexp_Sequences.Language [] [0, 255]
+
+-- The first group ends after slot 3. Its successor must consume the
+-- second byte. This checks resumption as well as the previous frontier.
+private def nested : List Token :=
+  [⟨.Open', .Once', []⟩, high, ⟨.Close', .Once', []⟩, high]
+#guard Reached nested [255, 255] 1 == [false, false, true, false, false]
+#guard Reached nested [255, 255] 2 == [false, false, false, false, true]
+#guard !Ada.Regexp_Sequences.Language nested [255]
+#guard Ada.Regexp_Sequences.Language nested [255, 255]
 
 end
 
@@ -66,8 +80,12 @@ end
 #print axioms Ada.Regexp_Effects.language_correct
 #print axioms Ada.Regexp_Sequences.active_eq
 #print axioms Ada.Regexp_Sequences.test_eq
+#print axioms Ada.Regexp_Sequences.denotation_eq
+#print axioms Ada.Regexp_Sequences.project_eq
 #print axioms Ada.Regexp_Sequences.step_eq
-#print axioms Ada.Regexp_Sequences.run_eq
+#print axioms Ada.Regexp_Sequences.build_row_eq
+#print axioms Ada.Regexp_Sequences.reached_outside
+#print axioms Ada.Regexp_Sequences.reached_eq
 #print axioms Ada.Regexp_Sequences.language_correct
 #print axioms Ada.reached_sequences
 #print axioms Ada.language_sequences
