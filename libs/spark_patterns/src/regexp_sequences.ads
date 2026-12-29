@@ -5,7 +5,7 @@ with Regexp_Effects;     use Regexp_Effects;
 
 --  Logical views of the parsed code, input bytes and position frontier.
 --  Token and input positions are one-based. Position zero in a frontier
---  is the initial state. Byte numbers start at zero as well.
+--  is the initial state. Input elements are Ada characters.
 
 package Regexp_Sequences
   with SPARK_Mode, Ghost => Static
@@ -24,19 +24,20 @@ is
    package Tokens is new
      SPARK.Containers.Functional.Infinite_Sequences (Token);
    package Inputs is new
-     SPARK.Containers.Functional.Infinite_Sequences (Big_Integer);
+     SPARK.Containers.Functional.Infinite_Sequences (Character);
 
    --  Missing bits are false. No padding to a machine word is required.
-   function Active (A : Bits.Sequence; I : Big_Integer) return Boolean
-   is (I >= 0 and then I < Bits.Length (A) and then Bits.Get (A, I + 1));
+   function Active (A : Bits.Sequence; I : Big_Natural) return Boolean
+   is (I < Bits.Length (A) and then Bits.Get (A, I + 1));
 
    function Start return Bits.Sequence
    is ([True]);
 
-   function Contains (Set : Bits.Sequence; C : Big_Integer) return Boolean
-   is (C < 256 and then Active (Set, C));
+   function Contains (Set : Bits.Sequence; C : Character) return Boolean
+   is (Active (Set, To_Big_Integer (Character'Pos (C))));
 
-   function Test (Code : Tokens.Sequence; C, I : Big_Integer) return Boolean
+   function Test
+     (Code : Tokens.Sequence; C : Character; I : Big_Natural) return Boolean
    is (if I >= 1 and then I <= Tokens.Length (Code)
        then
          (declare
@@ -50,7 +51,8 @@ is
      (Code : Tokens.Sequence;
       A    : Bits.Sequence;
       E    : Effect;
-      C, I : Big_Integer) return Boolean
+      C    : Character;
+      I    : Big_Natural) return Boolean
    is (Intersect (Eligible (E, Active (A, 0)), Test (Code, C, I)));
 
    function Next_At
@@ -58,14 +60,14 @@ is
       A    : Bits.Sequence;
       E    : Effect;
       Text : Inputs.Sequence;
-      N, I : Big_Integer) return Boolean
-   is (N >= 1
-       and then N <= Inputs.Length (Text)
+      N    : Big_Positive;
+      I    : Big_Natural) return Boolean
+   is (N <= Inputs.Length (Text)
        and then Next_Bit (Code, A, E, Inputs.Get (Text, N), I));
 
    type Fragment is record
       Value   : Effect;
-      Through : Big_Integer;
+      Through : Big_Natural;
    end record;
 
    --  Fold a group at output position J. Offset counts consumed tokens.
@@ -76,13 +78,13 @@ is
    function Denotation
      (Code      : Tokens.Sequence;
       A         : Bits.Sequence;
-      J, Offset : Big_Integer;
+      J, Offset : Big_Natural;
       Sum, Term : Effect) return Fragment
-   is (if Offset < 0 or else Offset >= Tokens.Length (Code)
+   is (if Offset >= Tokens.Length (Code)
        then (Choose (Sum, Term), Offset)
        else
          (declare
-            I : constant Big_Integer := Offset + 1;
+            I : constant Big_Positive := Offset + 1;
             T : constant Token := Tokens.Get (Code, I);
           begin
             (case T.Op is
@@ -116,7 +118,7 @@ is
        (Decreases => Max (Tokens.Length (Code) - Offset, 0));
 
    function Project
-     (Code : Tokens.Sequence; A : Bits.Sequence; J : Big_Integer) return Effect
+     (Code : Tokens.Sequence; A : Bits.Sequence; J : Big_Natural) return Effect
    is (declare
          Root : constant Fragment := Denotation (Code, A, J, 0, None, Epsilon);
        begin
@@ -128,27 +130,28 @@ is
      (Code : Tokens.Sequence;
       A    : Bits.Sequence;
       Text : Inputs.Sequence;
-      N, I : Big_Integer) return Bits.Sequence
-   is (if I <= 0
+      N    : Big_Positive;
+      I    : Big_Natural) return Bits.Sequence
+   is (if I = 0
        then [False]
        else
          Bits.Add
            (Build_Row (Code, A, Text, N, I - 1),
             Next_At (Code, A, Project (Code, A, I), Text, N, I)))
-   with Subprogram_Variant => (Decreases => Max (I, 0));
+   with Subprogram_Variant => (Decreases => I);
 
-   --  An invalid prefix has no active positions.
+   --  A prefix longer than the text has no active positions.
    function Reached
-     (Code : Tokens.Sequence; Text : Inputs.Sequence; N : Big_Integer)
+     (Code : Tokens.Sequence; Text : Inputs.Sequence; N : Big_Natural)
       return Bits.Sequence
-   is (if N < 0 or else N > Inputs.Length (Text)
+   is (if N > Inputs.Length (Text)
        then Bits.Empty_Sequence
        elsif N = 0
        then Start
        else
          Build_Row
            (Code, Reached (Code, Text, N - 1), Text, N, Tokens.Length (Code)))
-   with Subprogram_Variant => (Decreases => Max (N, 0));
+   with Subprogram_Variant => (Decreases => N);
 
    --  GNAT's empty pattern accepts every input.
    function Accepting

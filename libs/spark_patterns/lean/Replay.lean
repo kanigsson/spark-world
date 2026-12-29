@@ -175,7 +175,9 @@ def record (w : Option Walk) (line : String) : Trace (Option Walk) := do
   | 'R', [hit] :: data :: symbols =>
     let code ← symbols.mapM whole
     if Glushkov.language code data != (hit == 1) then throw "Regexp answer differs"
-    if Ada.Regexp_Sequences.Language (code.map sequenceToken) (data.map Int.ofNat) != (hit == 1)
+    let bytes ← data.mapM fun x =>
+      if h : x < 256 then pure (⟨x, h⟩ : Fin 256) else throw "Regexp input outside byte range"
+    if Ada.Regexp_Sequences.Language (code.map sequenceToken) bytes != (hit == 1)
     then throw "Sequence Regexp answer differs"
     return none
   | 'P', header :: data :: result :: program =>

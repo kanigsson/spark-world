@@ -179,12 +179,16 @@ theorem counterexample : ¬ Ada.Progress := by
         sequences = src / "regexp_sequences.ads"
         model = sequences.read_text()
         for old, new, error in [
-            ("I >= 0", "I > 0", "omega could not prove"),
+            (
+                "I < Bits.Length (A)",
+                "I > 0 and then I < Bits.Length (A)",
+                "omega could not prove",
+            ),
             ("Max (I, Child.Through)", "I", "r.Through'"),
             ("then [False]", "then [True]", "unsolved goals"),
             (
-                "Reached (Code, Text, N - 1)",
-                "Reached (Code, Text, N - 2)",
+                "Reached (Code, Text, N - 1), Text, N",
+                "Reached (Code, Text, N - 1), Text, N + 1",
                 "Build_Row ts (Reached",
             ),
         ]:

@@ -91,13 +91,17 @@ and returns false. Lean checks the bounds at every call in the export.
 | Data | Sequence interpretation |
 | --- | --- |
 | Parsed code | Token `i` occupies slot `i`, starting at one. Only `Letter` consumes a byte. The other tokens still occupy positions. |
-| Byte set | Byte `c` occupies Boolean slot `c + 1`. Missing bits and numbers outside 0 through 255 are false. |
+| Byte set | Character `c` occupies Boolean slot `Character'Pos (c) + 1`. Missing bits are false. |
 | Frontier | Position `i` occupies Boolean slot `i + 1`. The initial sequence is `[True]`. Missing bits are false. |
-| Text | Slot `n` holds the byte number of the nth input character, independent of the Ada string's lower bound. |
+| Text | Slot `n` holds the nth input character, independent of the Ada string's lower bound. |
 
 For example, a letter at position 64 is token 64, frontier slot 65 and bit
 zero in packed chunk one. The final sequence row needs no word padding.
-Every index and byte number in these exported equations is a big integer.
+The text is a sequence of Ada characters. Both Lean models use
+`List (Fin 256)` directly. Offsets, output positions and prefix lengths
+are `Big_Natural` values, represented as `Nat`. A one-based input position
+in `Next_At` and `Build_Row` is a `Big_Positive`. Its lower bound is part
+of the type, and the guard checks the upper bound before the read.
 
 The general translator follows the dependencies of a single SPARK
 expression function, `Regexp_Sequences.Language`. Three recursive functions
@@ -119,8 +123,8 @@ the independent Lean model.
 3. `Reached` starts with `[True]` at prefix zero. For a positive valid
    prefix it builds a row from the previous prefix and the current byte.
    The theorem `reached_eq` proves agreement at every position after every
-   valid prefix. Negative and oversized prefixes yield the empty sequence,
-   as proved by `reached_outside`.
+   valid prefix. A prefix longer than the input yields the empty sequence,
+   as proved by `reached_outside`. The type excludes negative lengths.
 
 Finally `Language` tests acceptance on the last row, preserving the
 empty-pattern rule. The theorem `language_correct` relates this exported

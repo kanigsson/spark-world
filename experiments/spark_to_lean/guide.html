@@ -166,7 +166,7 @@ with Ghost, Global =&gt; null,
 <figure class="lean"><figcaption>Lean · shape of the claim</figcaption><pre>def Lemma : Prop :=
   ∀ (x : T), P x = true → Q x = true</pre></figure>
 </div>
-<p>The Python translator uses Libadalang to resolve names in the selected GPR project. It follows calls, field types, constants and contract expressions, emitting each definition once before its users. GNATprove checks SPARK legality of the reached source units before the tool writes any Lean. For modules with guarded reads or recursion, Lean also checks <a href="#access">each read</a> and <a href="#recursion">termination</a> before export.</p>
+<p>The Python translator uses Libadalang to resolve names in the selected GPR project. It follows calls, field types, constants and contract expressions, emitting each definition once before its users. GNATprove checks SPARK legality of the reached source units before the tool writes any Lean. Lean checks <a href="#natural">narrowing conversions</a>, <a href="#access">sequence reads</a> and <a href="#recursion">termination</a> before exporting a module with any of these proof obligations.</p>
 <ul>
 <li><strong>Functions</strong> have expression bodies, positional calls and plain <code>in</code> parameters without defaults. A separate declaration may have an expression function completion. Direct recursion needs a <a href="#recursion">checked variant</a>. The translator rejects function preconditions, postconditions and mutable state.</li>
 <li><strong>Package constants</strong> become Lean definitions. Each declaration must initialize one nonaliased constant of a supported type. The translator follows references in its initializer just as it does for a function body.</li>
@@ -185,6 +185,9 @@ with Ghost, Global =&gt; null,
 <tr><td><code>type Color is (Red, Amber, Green)</code></td><td><code>inductive</code></td><td>One constructor per identifier literal. The type qualifies each constructor, including overloaded literals.</td></tr>
 <tr><td>Plain record</td><td><code>structure</code></td><td>Named fields of supported types, including nested and null records. Equality compares every field.</td></tr>
 <tr><td><code>Big_Integer</code>, <code>Valid_Big_Integer</code></td><td><code>Int</code></td><td>Exact mathematical values under the <a href="#integers">validity assumption</a>.</td></tr>
+<tr><td><code>Big_Natural</code></td><td><code>Nat</code></td><td>A count or a zero-based offset. <a href="#natural">No upper bound</a>.</td></tr>
+<tr><td><code>Big_Positive</code></td><td><code>{ n : Nat // 0 &lt; n }</code></td><td>A one-based position. The value carries a proof that it is positive.</td></tr>
+<tr><td><code>Standard.Character</code></td><td><code>Fin 256</code></td><td>One of 256 ordered <a href="#character">character positions</a>.</td></tr>
 <tr><td><code>type Byte is mod 2**8</code></td><td><code>abbrev … := BitVec 8</code></td><td>Unsigned values and <a href="#modular">wrapping arithmetic</a> at the declared width.</td></tr>
 <tr><td><code>Infinite_Sequences</code> instance over <code>T</code></td><td><code>List T</code></td><td>Ordered elements with arbitrary finite length. <a href="#sequences">See the operation mapping</a>.</td></tr>
 </tbody></table>
@@ -223,7 +226,7 @@ with Ghost, Global =&gt; null,
 </div>
 <p><strong>Local bindings.</strong> Each declaration initializes one plain constant. Later bindings may refer to earlier ones. A nested scope can hide a name. The translator checks every initializer, including unused ones. A renaming or a mutable local is outside the fragment.</p>
 <p><strong>Case choices.</strong> The selector must be an enumeration, including Boolean. Match individual literals, groups separated by <code>|</code> or a final <code>others</code>. Ranges and named constants as choices are excluded. The translator checks even a redundant <code>others</code> arm and omits its unreachable pattern from Lean.</p>
-<p><strong>Qualification.</strong> A qualification can name the supported type itself, as in <code>Byte'(1)</code>. Conversions and qualifications through narrower subtypes would need separate safety reasoning.</p>
+<p><strong>Qualification.</strong> A qualification can name the supported type itself, as in <code>Byte'(1)</code>. When converting or qualifying a big integer, Lean checks any <a href="#natural">narrower predicate</a>.</p>
 </section>
 <section id="logic">
 <div class="label">Truth and proof</div>
@@ -266,11 +269,35 @@ with Ghost, Global =&gt; null,
 <figure class="lean"><figcaption>Unsigned byte · BitVec 8</figcaption><pre>255 + 1 = 0
   0 - 1 = 255</pre></figure>
 </div>
-<p>Both models support literals, unary signs, addition, subtraction, multiplication, equality and all four order comparisons. Division, <code>mod</code>, <code>rem</code>, exponentiation in expressions and conversions are excluded.</p>
+<p>Both models support literals, unary signs, addition, subtraction, multiplication, equality and all four order comparisons. Division, <code>mod</code>, <code>rem</code>, exponentiation in expressions and modular conversions are excluded.</p>
 <h3 id="integers">Mathematical integers</h3>
-<p>The translator maps <code>SPARK.Big_Integers</code> to Lean <code>Int</code>. It recognizes <code>Min</code>, <code>Max</code> and <code>abs</code> by their resolved declarations. Absolute value uses <code>Int.natAbs</code> with a coercion back to <code>Int</code>.</p>
+<p>The translator maps the unrestricted <code>Big_Integer</code> type to Lean <code>Int</code>. It recognizes <code>Min</code>, <code>Max</code> and <code>abs</code> by their resolved declarations. Absolute value uses <code>Int.natAbs</code> with a coercion back to <code>Int</code>.</p>
 <p>When a conditional has only literal branches, specify the intended type using <code>(if B then Big_Integer'(1) else Big_Integer'(0))</code>. A call to <code>To_Big_Integer (1)</code> would take a bounded integer argument. <a href="#distance">See the distance proof</a>.</p>
-<aside><strong>Validity is assumed.</strong> Every incoming big integer, including one stored inside a record or sequence, must be valid. Lean has no invalid <code>Int</code>. The bridge assumes the predicate of <code>Valid_Big_Integer</code> holds. User declarations of <code>Big_Natural</code> and <code>Big_Positive</code> impose additional bounds and remain unsupported.</aside>
+<aside><strong>Validity is assumed.</strong> Every incoming big integer, including one stored inside a record or sequence, must be valid. Lean has no invalid <code>Int</code>. The bridge assumes the predicate of <code>Valid_Big_Integer</code> holds.</aside>
+<h3 id="natural">Counts and positive positions</h3>
+<p>A sequence has a length, which can be zero, and positions, which start at one. Use <code>Big_Natural</code> for the length and <code>Big_Positive</code> for a position. Neither imposes a machine limit. A positive index still needs an upper bound before a read. <a href="#character-proof">See a complete example and its proof</a>.</p>
+<div class="pair">
+<figure><figcaption>SPARK · a count can start at zero</figcaption><pre>function Next (Offset : Big_Natural)
+  return Big_Positive
+is (Offset + 1);</pre></figure>
+<figure class="lean"><figcaption>Lean · simplified names and proof</figcaption><pre>abbrev SparkPositive :=
+  { n : Nat // 0 &lt; n }
+
+def nextIndex (offset : Nat) : SparkPositive :=
+  sparkPos ((↑offset : Int) + 1) (by omega)</pre></figure>
+</div>
+<p>A function receiving a <code>Big_Positive</code> can rely on the proof stored in the argument. The check belongs at the point where a wider value enters the subtype. Lean must establish <code>0 ≤ z</code> for <code>sparkNat z</code> or <code>0 &lt; z</code> for <code>sparkPos z</code> before either helper uses <code>z.toNat</code>. The same rule applies to function results, arguments, constants, record components, sequence elements, explicit conversions and qualifications.</p>
+<table><thead><tr><th>Expression for a natural N</th><th>Expected result</th><th>Reason</th></tr></thead><tbody>
+<tr><td><code>N - 1</code></td><td><code>Big_Integer</code></td><td>Accepted. At zero the answer is −1. Subtraction is performed in <code>Int</code>.</td></tr>
+<tr><td><code>N - 1</code></td><td><code>Big_Natural</code></td><td>Rejected without a guard. Converting −1 directly to a Lean natural would silently give zero.</td></tr>
+<tr><td><code>if N = 0 then N else N - 1</code></td><td><code>Big_Natural</code></td><td>Accepted. The second branch provides the missing fact that N is positive.</td></tr>
+<tr><td><code>N + 1</code></td><td><code>Big_Positive</code></td><td>Accepted for every N. The proof uses the lower bound carried by the input type.</td></tr>
+</tbody></table>
+<p>For a natural result, addition, multiplication, <code>Min</code> and <code>Max</code> can stay in <code>Nat</code> when the operands are already natural, positive or nonnegative literals. Other arithmetic uses mathematical integers. A failed automatic proof stops the export with the Ada source location and the predicate that could not be established.</p>
+<h3 id="character">Characters and byte values</h3>
+<p>Ada <code>Character</code> is an enumeration. Lean represents each value by its enumeration position in <code>Fin 256</code>. For example, <code>'A'</code> becomes <code>(65 : Fin 256)</code>. This preserves equality and ordering, and allows a <code>case</code> on character literals with an <code>others</code> arm. A sequence of characters becomes <code>List (Fin 256)</code>.</p>
+<p>For a byte-set lookup, <code>To_Big_Integer (Character'Pos (C))</code> uses <code>C.val</code>, widened to <code>Int</code> when required. The intermediate Ada integer is always in 0 through 255. This specific conversion requires the standard character type and the recognized big-integer function. General bounded integers, <code>Character'Val</code>, wide characters and Ada strings remain outside the fragment.</p>
+<p>Choose <code>Character</code> for a letter or input symbol. Choose a modular type when wrapping addition or bitwise operations are part of the model. Both can have 256 values, but their operations differ.</p>
 <h3 id="modular">Modular integers</h3>
 <p>A power-of-two modulus determines the bit width. Write a literal such as <code>256</code> or a power such as <code>2 ** 8</code> with a positive literal exponent. Operators <code>and</code>, <code>or</code>, <code>xor</code> and <code>not</code> act bitwise. Comparisons are unsigned, so byte 255 is greater than byte 0.</p>
 <p>Arithmetic wraps, but a literal must already fit. The translator rejects <code>Byte'(256)</code> before Lean could reduce it to zero. Distinct Ada types of equal width share a Lean representation. Ada checks their type distinctions. <a href="#wrap">See the wraparound proof</a>.</p>
@@ -391,7 +418,7 @@ _h : decide (I' ≤ Int.ofNat S'.length) = true
 
 <h3>What the extension costs</h3>
 <ul>
-<li><strong>Translation.</strong> The exporter tracks expressions enclosing a read, preserves the relevant control flow and adds one proof argument per read. Functions keep ordinary result types. Exports without reads or recursion keep their existing spelling and require no Lean process during translation.</li>
+<li><strong>Translation.</strong> The exporter tracks expressions enclosing a read, preserves the relevant control flow and adds one proof argument per read. Functions keep ordinary result types. Exports without reads, narrowing checks or recursion require no Lean process during translation.</li>
 <li><strong>Verification.</strong> A module containing reads gets one helper, one local tactic and one extra Lean invocation before any output. A missing checker, warning or failed proof stops the export, including all requested roots. Recompiling the saved module checks those proofs again.</li>
 <li><strong>Proof maintenance.</strong> The extra hypotheses and Boolean conversions can make simplification longer. Changing a guard to a logically equivalent helper may require improving the tactic. The supported library contract and its mapping to list positions remain trusted.</li>
 </ul>
@@ -450,6 +477,8 @@ decreasing_by
 <h3>How each variant becomes a natural number</h3>
 <table><thead><tr><th>SPARK expression</th><th>Decreases</th><th>Increases</th></tr></thead><tbody>
 <tr><td>Big integer <code>v</code></td><td><code>v.toNat</code> after proving <code>0 ≤ v</code></td><td>Rejected. There is no finite maximum.</td></tr>
+<tr><td><code>Big_Natural</code> or <code>Big_Positive</code></td><td>The natural value itself, or its <code>.val</code> field</td><td>Rejected. Neither type has a largest value.</td></tr>
+<tr><td><code>Character</code></td><td><code>c.val</code></td><td><code>255 - c.val</code></td></tr>
 <tr><td>Modular <code>x</code> of width <code>w</code></td><td><code>x.toNat</code></td><td><code>2^w - 1 - x.toNat</code></td></tr>
 <tr><td>Enumeration with <code>k</code> literals</td><td>Zero-based declaration position <code>p</code></td><td><code>k - 1 - p</code></td></tr>
 <tr><td>Boolean</td><td>False → 0, True → 1</td><td>False → 1, True → 0</td></tr>
@@ -496,10 +525,11 @@ with Subprogram_Variant =&gt; (Increases =&gt; X);</pre></figure>
 <tr><td><strong>64</strong></td><td><strong>64</strong></td><td><strong>65</strong></td><td><strong>Chunk 1, bit 0</strong></td></tr>
 </tbody></table>
 <p>For a concrete example, put 63 opening parentheses around the letter <code>a</code> and close all the groups. Each opening token takes a position. Reading <code>a</code> activates the letter at position 64. The replay test runs this example through the Ada matcher and both Lean computations.</p>
-<figure><figcaption>SPARK · read a zero-based frontier position</figcaption><pre>   function Active (A : Bits.Sequence; I : Big_Integer) return Boolean
-   is (I &gt;= 0 and then I &lt; Bits.Length (A) and then Bits.Get (A, I + 1));</pre></figure>
-<p>For position 64 the guard requires at least 65 entries. Lean derives the inclusive bounds for <code>I + 1</code> from the strict comparison on <code>I</code>. The initial list <code>[True]</code> therefore activates only position zero, regardless of how many tokens follow. A test changes <code>I &gt;= 0</code> to <code>I &gt; 0</code>. Access remains safe, but the proof of agreement fails at the initial position.</p>
-<figure><figcaption>SPARK · read a one-based token position</figcaption><pre>   function Test (Code : Tokens.Sequence; C, I : Big_Integer) return Boolean
+<figure><figcaption>SPARK · read a zero-based frontier position</figcaption><pre>   function Active (A : Bits.Sequence; I : Big_Natural) return Boolean
+   is (I &lt; Bits.Length (A) and then Bits.Get (A, I + 1));</pre></figure>
+<p>For position 64 the guard requires at least 65 entries. Lean derives the inclusive bounds for <code>I + 1</code> from the strict comparison on <code>I</code>. The initial list <code>[True]</code> therefore activates only position zero, regardless of how many tokens follow. A test adds the overly strict guard <code>I &gt; 0</code>. Access remains safe, but the proof of agreement fails at the initial position.</p>
+<figure><figcaption>SPARK · read a one-based token position</figcaption><pre>   function Test
+     (Code : Tokens.Sequence; C : Character; I : Big_Natural) return Boolean
    is (if I &gt;= 1 and then I &lt;= Tokens.Length (Code)
        then
          (declare
@@ -507,7 +537,7 @@ with Subprogram_Variant =&gt; (Increases =&gt; X);</pre></figure>
           begin
             Item.Op = Letter and then Contains (Item.Bytes, C))
        else False);</pre></figure>
-<p>The token at position 64 is already at slot 64. A group delimiter consumes no input. For a letter, <code>Contains</code> reads the Boolean slot for byte number <code>C</code> at <code>C + 1</code>. The packed correspondence constructs all 256 entries using the existing byte-set predicate.</p>
+<p>The token at position 64 is already at slot 64. A group delimiter consumes no input. For a letter, <code>Contains</code> reads the Boolean slot at <code>Character'Pos (C) + 1</code>. The exported input and the independent Lean model now share the type <code>List (Fin 256)</code>. The packed correspondence constructs all 256 entries using the existing byte-set predicate.</p>
 <h3>From a single bit to a complete match</h3>
 <p>The translator starts at <code>Regexp_Sequences.Language</code>. Following its dependencies brings in the grammar traversal, frontier construction, iteration over input prefixes and all nine effect operations. These computations are SPARK expression functions. Lean checks the generated definitions and compares them with an independent model.</p>
 <figure><figcaption>Export the whole sequence model from experiments/spark_to_lean</figcaption><pre>python3 -B translate.py -P ../../libs/spark_patterns/spark_patterns.gpr \
@@ -523,28 +553,29 @@ with Subprogram_Variant =&gt; (Increases =&gt; X);</pre></figure>
      (Code : Tokens.Sequence;
       A    : Bits.Sequence;
       Text : Inputs.Sequence;
-      N, I : Big_Integer) return Bits.Sequence
-   is (if I &lt;= 0
+      N    : Big_Positive;
+      I    : Big_Natural) return Bits.Sequence
+   is (if I = 0
        then [False]
        else
          Bits.Add
            (Build_Row (Code, A, Text, N, I - 1),
             Next_At (Code, A, Project (Code, A, I), Text, N, I)))
-   with Subprogram_Variant =&gt; (Decreases =&gt; Max (I, 0));
+   with Subprogram_Variant =&gt; (Decreases =&gt; I);
 
-   --  An invalid prefix has no active positions.
+   --  A prefix longer than the text has no active positions.
    function Reached
-     (Code : Tokens.Sequence; Text : Inputs.Sequence; N : Big_Integer)
+     (Code : Tokens.Sequence; Text : Inputs.Sequence; N : Big_Natural)
       return Bits.Sequence
-   is (if N &lt; 0 or else N &gt; Inputs.Length (Text)
+   is (if N &gt; Inputs.Length (Text)
        then Bits.Empty_Sequence
        elsif N = 0
        then Start
        else
          Build_Row
            (Code, Reached (Code, Text, N - 1), Text, N, Tokens.Length (Code)))
-   with Subprogram_Variant =&gt; (Decreases =&gt; Max (N, 0));</pre></figure>
-<p>The two variants count different things. <code>I</code> is the position being appended and <code>N</code> is the length of the input prefix. Their <code>Max</code> expressions give nonnegative ranks even for negative arguments. A negative or oversized prefix has no active bits. A valid empty prefix has the start bit set.</p>
+   with Subprogram_Variant =&gt; (Decreases =&gt; N);</pre></figure>
+<p>Both variants are natural numbers. <code>Build_Row</code> decreases the output position <code>I</code>. <code>Reached</code> decreases the prefix length <code>N</code>. In the last branch, Lean proves that <code>N - 1</code> is a valid natural prefix length and that <code>N</code> itself is a positive input position. Neither variant needs a <code>Max</code> with zero. A prefix longer than the text gives an empty row. Prefix zero gives the initial row.</p>
 <h3>How does the traversal resume after a group?</h3>
 <p><code>Project</code> calls <code>Denotation</code> to compute the effect at a single output position. The traversal tracks the number of tokens consumed in <code>Offset</code>. It decreases the remaining count <code>Max (Tokens.Length (Code) - Offset, 0)</code>. In the example the opening token is at <code>I = Offset + 1 = 1</code>. The child consumes the group through token 3, so the parent must resume at offset 3 to visit the last letter.</p>
 <p>The SPARK parent uses <code>Max (I, Child.Through)</code>. Even before the child result is known, this offset is at least <code>I</code>, which proves strict progress. Could the maximum change the answer? The Lean proof of <code>denotation_eq</code> shows that the child returns the same offset as the independent traversal, whose result carries a proof that it consumed at least <code>I</code> tokens. Thus the maximum always equals <code>Child.Through</code>. This works without adding function postconditions to the translator.</p>
@@ -566,7 +597,7 @@ with Subprogram_Variant =&gt; (Increases =&gt; X);</pre></figure>
 <li><strong>Libraries.</strong> Trust the mathematical interpretations of the installed big integer and sequence specifications. In the full profile, <code>SPARK.Big_Integers</code> renames <code>Ada.Numerics.Big_Numbers.Big_Integers</code>. The light profile provides a separate ghost specification. The translator checks the resolved library sources and omits private implementations.</li>
 </ul>
 <h3 id="limits">Why translation can fail</h3>
-<p>The supported safety checks cover sequence bounds, nonnegative big-integer variants and strict progress of recursive calls. Arrays, bounded signed arithmetic, constrained subtypes, quantifiers, user-defined operators, mutable state, imperative functions and other calls requiring preconditions fall outside this language.</p>
+<p>The supported safety checks cover the two big-integer subtype predicates, sequence bounds, nonnegative big-integer variants and strict progress of recursive calls. Arrays, bounded signed arithmetic, user-defined constrained subtypes, quantifiers, user-defined operators, mutable state, imperative functions and other calls requiring preconditions fall outside this language.</p>
 <div class="pair">
 <figure><figcaption>model.ads · rejected</figcaption><pre>package Model with SPARK_Mode is
   function Risky return Boolean
@@ -584,6 +615,78 @@ model.ads:3:20: unsupported aspect Pre</pre></figure>
 <div class="label">Source · Export · Proof</div>
 <h2>Worked proofs</h2>
 <p>Open a claim to compare the Ada source, exact generated Lean and handwritten proof. The tests compare each listing with the files used by the proof run.</p>
+<details id="character-proof">
+<summary>Reading a character at the next position <span>Characters.lean</span></summary>
+<p>The offset counts characters already consumed. Adding one produces a positive index. The function checks the upper bound and returns the default past the end. The lemma shows that an in-range offset always selects the corresponding character. <a href="#natural">See the two subtype rules</a>.</p>
+<figure><figcaption><a href="example/characters.ads">characters.ads</a> · SPARK</figcaption><pre>with SPARK.Big_Integers; use SPARK.Big_Integers;
+with SPARK.Containers.Functional.Infinite_Sequences;
+
+package Characters
+  with SPARK_Mode
+is
+   package Text is new
+     SPARK.Containers.Functional.Infinite_Sequences (Character);
+   use Text;
+
+   function Next (Offset : Big_Natural) return Big_Positive
+   is (Offset + 1);
+
+   function Read_Or
+     (S : Sequence; Index : Big_Positive; Default : Character) return Character
+   is (if Index &lt;= Length (S) then Get (S, Index) else Default);
+
+   procedure Lemma_Read
+     (S : Sequence; Offset : Big_Natural; Default : Character)
+   with
+     Ghost,
+     Global =&gt; null,
+     Pre    =&gt; Offset &lt; Length (S),
+     Post   =&gt; Read_Or (S, Next (Offset), Default) = Get (S, Offset + 1);
+end Characters;</pre></figure>
+<figure class="lean"><figcaption>Characters.lean · generated</figcaption><pre>abbrev SparkPositive := { n : Nat // 0 &lt; n }
+
+private abbrev sparkPos (z : Int) (h : 0 &lt; z) : SparkPositive :=
+  ⟨z.toNat, by omega⟩
+
+local macro "spark_narrow " msg:str : tactic =&gt;
+  `(tactic| first | omega | (simp_all &lt;;&gt; omega) | grind | fail $msg)
+
+private abbrev sparkGet (s : List α) (i : Int)
+    (h : 1 ≤ i ∧ i ≤ (s.length : Int)) : α :=
+  s[(i - 1).toNat]'(by omega)
+
+local macro "spark_bounds " site:str : tactic =&gt; do
+  let msg := Lean.quote (site.getString ++ ": unproved Get bounds")
+  `(tactic| first
+    | (try simp +zetaDelta only [Bool.and_eq_true, Bool.or_eq_true,
+        Bool.not_eq_true, Bool.not_eq_false, Bool.or_eq_false_iff,
+        Bool.and_eq_false_iff, decide_eq_true_eq, decide_eq_false_iff_not,
+        bne_iff_ne, List.ne_nil_iff_length_pos, Int.ofNat_eq_natCast,
+        List.length_append, List.length_cons, List.length_nil] at *) &lt;;&gt;
+      (first | omega | (split at * &lt;;&gt; first | contradiction | omega))
+    | fail $msg)
+
+def Ada.Characters.Next (Offset' : Nat) : SparkPositive :=
+  (sparkPos ((↑Offset' : Int) + (1 : Int)) (by spark_narrow "characters.ads:12:8: unproved Big_Positive predicate"))
+
+def Ada.Characters.Read_Or (S' : List (Fin 256)) (Index' : SparkPositive) (Default' : (Fin 256)) : (Fin 256) :=
+  (if _h : (decide ((↑Index'.val : Int) ≤ (Int.ofNat (List.length S')))) then (sparkGet S' (↑Index'.val : Int) (by spark_bounds "characters.ads:16:36")) else Default')
+
+def Ada.Characters.Lemma_Read : Prop :=
+  ∀ (S' : List (Fin 256)) (Offset' : Nat) (Default' : (Fin 256)), ∀ (_pre : ((↑Offset' : Int) &lt; (Int.ofNat (List.length S')))), ((Ada.Characters.Read_Or S' (Ada.Characters.Next Offset') Default') = (sparkGet S' ((↑Offset' : Int) + (1 : Int)) (by spark_bounds "characters.ads:24:54")))</pre></figure>
+<figure class="lean"><figcaption><a href="example/CharactersProof.lean">CharactersProof.lean</a> · handwritten</figcaption><pre>import Characters
+
+open Ada.Characters
+
+theorem lemma_read_character : Lemma_Read := by
+  intro s offset default h
+  unfold Read_Or Next
+  rw [dite_eq_left (by simp at *; omega)]
+  rfl
+
+#print axioms lemma_read_character</pre></figure>
+<p>In <code>Read_Or</code> the type of <code>Index</code> supplies its lower bound. In the lemma the premise supplies the upper bound for <code>Offset + 1</code>. Lean checks both reads as it elaborates the definitions. The handwritten proof then equates the returned values.</p>
+</details>
 <details id="recursion-proof">
 <summary>Searching a prefix and counting up to 255 <span>Recursion.lean</span></summary>
 <p><a href="#recursion">See how the termination arguments work</a>. One export contains two independent recursive functions. Only the prefix search needs a sequence read or a big-integer rank.</p>
@@ -617,7 +720,7 @@ end Recursion;</pre></figure>
 local macro "spark_bounds " site:str : tactic =&gt; do
   let msg := Lean.quote (site.getString ++ ": unproved Get bounds")
   `(tactic| first
-    | (try simp only [Bool.and_eq_true, Bool.or_eq_true,
+    | (try simp +zetaDelta only [Bool.and_eq_true, Bool.or_eq_true,
         Bool.not_eq_true, Bool.not_eq_false, Bool.or_eq_false_iff,
         Bool.and_eq_false_iff, decide_eq_true_eq, decide_eq_false_iff_not,
         bne_iff_ne, List.ne_nil_iff_length_pos, Int.ofNat_eq_natCast,
@@ -697,7 +800,7 @@ end Lookups;</pre></figure>
 local macro "spark_bounds " site:str : tactic =&gt; do
   let msg := Lean.quote (site.getString ++ ": unproved Get bounds")
   `(tactic| first
-    | (try simp only [Bool.and_eq_true, Bool.or_eq_true,
+    | (try simp +zetaDelta only [Bool.and_eq_true, Bool.or_eq_true,
         Bool.not_eq_true, Bool.not_eq_false, Bool.or_eq_false_iff,
         Bool.and_eq_false_iff, decide_eq_true_eq, decide_eq_false_iff_not,
         bne_iff_ne, List.ne_nil_iff_length_pos, Int.ofNat_eq_natCast,
@@ -1006,13 +1109,14 @@ theorem lemma_append : Ada.Histories.Lemma_Append := by
 <figure><figcaption>Shell · translate a function or contract</figcaption><pre>python3 -B translate.py -P example/demo.gpr example/cycles.ads:Advance
 python3 -B translate.py -P example/demo.gpr example/cycles.ads:Lemma_Advance
 python3 -B translate.py -P example/demo.gpr example/lookups.ads:Lemma_Read
+python3 -B translate.py -P example/demo.gpr example/characters.ads:Lemma_Read
 python3 -B translate.py -P example/demo.gpr example/recursion.ads:Any_Set example/recursion.ads:Remaining</pre></figure>
-<p>Use a source path relative to the current directory and one unambiguous, case-insensitive subprogram name. Pass several such selectors to share one module. Shared declarations appear once, and if any root fails the entire export fails. The first command prints the function and its dependencies. The second adds the claim. The third checks the guarded reads and prints the lookup example. The last checks both recursive functions together. For direct invocations, set <code>LEAN</code> in the environment if the executable is outside your search path. Generated modules stay separate from handwritten proofs.</p>
+<p>Use a source path relative to the current directory and one unambiguous, case-insensitive subprogram name. Pass several such selectors to share one module. Shared declarations appear once, and if any root fails the entire export fails. The first command prints the function and its dependencies. The second adds the claim. The next two check guarded reads for bit and character sequences. The last checks both recursive functions together. For direct invocations, set <code>LEAN</code> in the environment if the executable is outside your search path. Generated modules stay separate from handwritten proofs.</p>
 <figure><figcaption>Shell · check the project</figcaption><pre>make prove
 make test
 make flow
 make format-check</pre></figure>
-<p><code>make prove</code> builds the eight examples in <code>example/obj</code> and checks their proofs. <code>make test</code> exercises successful exports, refusals and changes that invalidate a proof. <code>make flow</code> runs GNATprove flow analysis on the Ada examples. The last command checks Ada formatting.</p>
+<p><code>make prove</code> builds the nine examples in <code>example/obj</code> and checks their proofs. <code>make test</code> exercises successful exports, refusals and changes that invalidate a proof. <code>make flow</code> runs GNATprove flow analysis on the Ada examples. The last command checks Ada formatting.</p>
 </section>
 <footer><a href="#top">Back to top ↑</a> &nbsp; · &nbsp; <a href="translate.py">Translator</a> &nbsp; · &nbsp; <a href="test.py">Tests</a> &nbsp; · &nbsp; <a href="README.md">README</a></footer>
 </main></div>

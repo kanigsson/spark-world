@@ -24,6 +24,8 @@ build:
 	cd example/obj && $(LEAN) -DwarningAsError=true -o Lookups.olean Lookups.lean
 	$(PYTHON) -B translate.py -P example/demo.gpr example/recursion.ads:Any_Set example/recursion.ads:Remaining > example/obj/Recursion.lean
 	cd example/obj && $(LEAN) -DwarningAsError=true -o Recursion.olean Recursion.lean
+	$(PYTHON) -B translate.py -P example/demo.gpr example/characters.ads:Lemma_Read > example/obj/Characters.lean
+	cd example/obj && $(LEAN) -DwarningAsError=true -o Characters.olean Characters.lean
 
 prove: build
 	LEAN_PATH=example/obj $(LEAN) -DwarningAsError=true example/Proof.lean
@@ -34,6 +36,7 @@ prove: build
 	LEAN_PATH=example/obj $(LEAN) -DwarningAsError=true example/CyclesProof.lean
 	LEAN_PATH=example/obj $(LEAN) -DwarningAsError=true example/LookupsProof.lean
 	LEAN_PATH=example/obj $(LEAN) -DwarningAsError=true example/RecursionProof.lean
+	LEAN_PATH=example/obj $(LEAN) -DwarningAsError=true example/CharactersProof.lean
 
 flow:
 	# Analyze the examples and use the installed SPARKlib contracts.

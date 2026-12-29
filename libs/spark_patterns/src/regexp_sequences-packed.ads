@@ -15,8 +15,7 @@ is
    is (X.Op = Y.Op
        and X.Repeat = Y.Repeat
        and (for all C in Character =>
-              Pattern_Bytes.Contains (X.Bytes, C)
-              = Contains (Y.Bytes, To_Big_Integer (Character'Pos (C)))));
+              Pattern_Bytes.Contains (X.Bytes, C) = Contains (Y.Bytes, C)));
 
    function Same_Code (Code : Symbols; Model : Tokens.Sequence) return Boolean
    is (Code'First = 1
@@ -48,7 +47,7 @@ is
            (Model,
             Row,
             Regexp_Effects.Packed.Observe (P.Project (Code, A, B), J),
-            To_Big_Integer (Character'Pos (C)),
+            C,
             To_Big_Integer (B * P.Width + J));
 private
    procedure Lemma_Step

@@ -4,9 +4,9 @@ Export expression functions, ghost procedure contracts and their transitive
 dependencies. The [illustrated guide](guide.html) walks through the
 examples, the accepted fragment and the trust assumptions.
 
-The supported types are `Standard.Boolean`, enumerations with identifier
-literals, plain records, SPARKlib big integers and infinite sequences, and
-power-of-two modular types.
+The supported types are `Standard.Boolean`, `Standard.Character`, enumerations
+with identifier literals, plain records, SPARKlib big integers and infinite
+sequences, and power-of-two modular types.
 The translator follows field types, resolves record aggregates and requires
 structural equality. A delta aggregate such as
 `(S with delta Enabled => False)` updates direct fields of a plain record.
@@ -21,10 +21,21 @@ A `case` expression on an enumeration (including Boolean) maps to a Lean
 The translator checks every arm, including unreachable ones.
 
 `Big_Integer` and `Valid_Big_Integer` map to Lean `Int`. We assume every
-big integer is valid. The model supports integer literals, comparisons,
-unary and binary signs, multiplication, `abs`, `Min` and `Max`. It excludes
-bounded signed integers, conversions, `Big_Natural`, `Big_Positive`, division,
-remainders and exponentiation.
+incoming big integer is valid. `Big_Natural` maps to `Nat` and `Big_Positive`
+to `{ n : Nat // 0 < n }`. Lean checks narrowing at arguments, results,
+constant initializers, record fields, sequence elements, conversions and
+qualifications. For example, a natural `N` can be passed to a positive
+formal inside a branch where `N > 0`. Subtraction always uses `Int`,
+so `N - 1` at zero cannot silently become zero. The supported arithmetic
+includes signs, addition, subtraction, multiplication, `Min`, `Max` and
+`abs`. Division, remainders and exponentiation remain excluded.
+
+`Standard.Character` maps to `Fin 256` in enumeration order. Supported
+operations include character literals, equality, ordering, case expressions
+and `To_Big_Integer (Character'Pos (C))`. The last form converts the
+ordinal to a mathematical integer. General bounded signed arithmetic,
+wide characters and strings remain excluded. See the
+[example with one-based character reads](guide.html#character-proof).
 
 The translator maps instances of `SPARK.Containers.Functional.Infinite_Sequences`
 to Lean lists. Use default element equality and comparators. The translator
@@ -50,7 +61,7 @@ must fit. Narrowing, conversions, division and remainders are excluded.
 
 A directly recursive expression function needs one numeric
 `Subprogram_Variant` aspect. Big integers support `Decreases` only.
-Modular integers, enumerations and Boolean support both directions.
+Modular integers, enumerations, Character and Boolean support both directions.
 Lean checks that a big-integer measure is nonnegative on entry, including
 at the base case. For an unrestricted big integer `N`, a countdown can use
 `Decreases => Max (N, 0)` and recur at `N - 1` only while `N > 0`.
@@ -64,7 +75,8 @@ with SPARKlib, and Lean 4. GPR must find `sparklib_internal.gpr` for the
 examples and `sparklib_light_internal.gpr` for the light profile test.
 The translator invokes GNATprove in SPARK legality mode with
 `--subdirs=spark_to_lean` to preserve existing proof results. If the export
-contains a read or recursion, it also runs Lean on the whole module before printing it.
+contains a read, narrowing proof or recursion, it also runs Lean on the
+whole module before printing it.
 Set the `LEAN` environment variable for direct invocations if needed.
 Run these commands from this directory.
 
@@ -79,7 +91,8 @@ proof](example/Proof.lean), [signal proof](example/SignalsProof.lean),
 [distance proof](example/OffsetsProof.lean), [append proof](example/HistoriesProof.lean),
 [wraparound proof](example/CountersProof.lean),
 [traffic-light history proof](example/CyclesProof.lean),
-[guarded read proofs](example/LookupsProof.lean) and
+[guarded read proofs](example/LookupsProof.lean),
+[character proof](example/CharactersProof.lean) and
 [recursion proofs](example/RecursionProof.lean).
 `make flow` runs GNATprove flow analysis on the examples.
 Set `PYTHON`, `LEAN` and `GNATPROVE` in an untracked
@@ -98,6 +111,7 @@ python3 -B translate.py -P example/demo.gpr example/histories.ads:Lemma_Append
 python3 -B translate.py -P example/demo.gpr example/counters.ads:Lemma_Wrap
 python3 -B translate.py -P example/demo.gpr example/cycles.ads:Lemma_Advance
 python3 -B translate.py -P example/demo.gpr example/lookups.ads:Lemma_Read
+python3 -B translate.py -P example/demo.gpr example/characters.ads:Lemma_Read
 python3 -B translate.py -P example/demo.gpr example/recursion.ads:Any_Set example/recursion.ads:Remaining
 ```
 

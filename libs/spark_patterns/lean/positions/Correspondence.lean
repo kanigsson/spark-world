@@ -259,14 +259,12 @@ theorem decode_code : (c.data.map Symbol.token).map Regexp_Sequences.decode = c.
 /-- The sequence view agrees at every bit of every packed row, including
 the initial bit, padding and the bit at each chunk boundary. -/
 theorem reached_sequences (t : Text) (n : Nat) (hn h) :
-    Regexp_Sequences.bits (Regexp_Sequences.Reached (c.data.map Symbol.token)
-      (Regexp_Sequences.input t.data) n) =
+    Regexp_Sequences.bits (Regexp_Sequences.Reached (c.data.map Symbol.token) t.data n) =
     unpack (view c (Reached c t n hn h).val (Reached c t n hn h).property) := by
   rw [Regexp_Sequences.reached_eq _ _ _ h.2, decode_code, reached_eq]
 
 theorem language_sequences (t : Text) (hc : c.first = 1) :
-    Language c t hc = Regexp_Sequences.Language (c.data.map Symbol.token)
-      (Regexp_Sequences.input t.data) := by
+    Language c t hc = Regexp_Sequences.Language (c.data.map Symbol.token) t.data := by
   rw [language_eq, Regexp_Sequences.language_eq, decode_code]
 
 private theorem move_congr (x : Byte) (a' : Frontier) (fit' : Fits c a' = true)

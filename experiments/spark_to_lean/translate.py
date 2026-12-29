@@ -142,7 +142,12 @@ OPS = {
 }
 
 
-BIG_TYPES = {"big_integer", "valid_big_integer"}
+BIG_TYPES = {
+    "big_integer": "Int",
+    "valid_big_integer": "Int",
+    "big_natural": "Nat",
+    "big_positive": "SparkPositive",
+}
 RELATIONS = {"=": "=", "/=": "≠", "<": "<", "<=": "≤", ">": ">", ">=": "≥"}
 
 
@@ -242,7 +247,7 @@ GET_SUPPORT = """private abbrev sparkGet (s : List α) (i : Int)
 local macro "spark_bounds " site:str : tactic => do
   let msg := Lean.quote (site.getString ++ ": unproved Get bounds")
   `(tactic| first
-    | (try simp only [Bool.and_eq_true, Bool.or_eq_true,
+    | (try simp +zetaDelta only [Bool.and_eq_true, Bool.or_eq_true,
         Bool.not_eq_true, Bool.not_eq_false, Bool.or_eq_false_iff,
         Bool.and_eq_false_iff, decide_eq_true_eq, decide_eq_false_iff_not,
         bne_iff_ne, List.ne_nil_iff_length_pos, Int.ofNat_eq_natCast,
@@ -256,11 +261,32 @@ local macro "spark_bounds " site:str : tactic => do
 RANK_SUPPORT = "private abbrev sparkRank (v : Int) (_ : 0 ≤ v) : Nat := v.toNat"
 
 
+POSITIVE_TYPE = "abbrev SparkPositive := { n : Nat // 0 < n }"
+NARROW_SUPPORT = """local macro "spark_narrow " msg:str : tactic =>
+  `(tactic| first | omega | (simp_all <;> omega) | grind | fail $msg)"""
+NARROWING = {
+    "Nat": (
+        "Big_Natural",
+        "sparkNat",
+        "private abbrev sparkNat (z : Int) (_ : 0 ≤ z) : Nat := z.toNat",
+    ),
+    "SparkPositive": (
+        "Big_Positive",
+        "sparkPos",
+        """private abbrev sparkPos (z : Int) (h : 0 < z) : SparkPositive :=
+  ⟨z.toNat, by omega⟩""",
+    ),
+}
+
+
 class Translation:
     def __init__(self, project):
         self.project = project
         self.big_packages = set()
         self.sequences = {}
+        self.element_types = {}
+        self.uses_positive = False
+        self.narrowings = set()
         self.active = []
         self.names = {}
         self.definitions = {}
@@ -270,12 +296,36 @@ class Translation:
         self.used_locals = set()
         # Lexical ancestors only. A caller never supplies facts to a callee.
         self.with_get = set()
+        self.with_narrowing = set()
         self.with_recursion = set()
         self.recursive = {}
         self.uses_rank = False
 
     def needs_guard(self, expr):
-        return expr in self.with_get or expr in self.with_recursion
+        return (
+            expr in self.with_get or expr in self.with_recursion or expr in self.with_narrowing
+        )
+
+    def convert(self, e, value, source, target):
+        """Widen exactly and prove any narrower predicate at the point of use."""
+        if source == target:
+            return value
+        if source == "SparkPositive":
+            value = f"{value}.val"
+            source = "Nat"
+        if source == "Nat":
+            if target == "Nat":
+                return value
+            value = f"(↑{value} : Int)"
+            source = "Int"
+        if target not in NARROWING:
+            return value
+        require(source == "Int", e, "expected big integer value")
+        self.with_narrowing.update(e.parents())
+        self.narrowings.add(target)
+        name, constructor, _ = NARROWING[target]
+        msg = json.dumps(f"{location(e)}: unproved {name} predicate")
+        return f"({constructor} {value} (by spark_narrow {msg}))"
 
     def visit(self, decl):
         if decl in self.names:
@@ -408,6 +458,7 @@ class Translation:
             "expected structural element equality",
         )
         result = f"List {typ}"
+        self.element_types[result] = typ
         self.sequences[instance] = result
         return result
 
@@ -436,8 +487,13 @@ class Translation:
     def type_name(self, decl, site):
         if decl == site.p_bool_type:
             return "Bool"
-        if self.big_member(decl) in BIG_TYPES:
-            return "Int"
+        if decl == site.p_std_char_type:
+            return "(Fin 256)"
+        big = self.big_member(decl)
+        if big in BIG_TYPES:
+            if big == "big_positive":
+                self.uses_positive = True
+            return BIG_TYPES[big]
         seq = self.sequence_member(decl)
         if seq and seq[0] == "sequence":
             return seq[1]
@@ -449,7 +505,7 @@ class Translation:
             )
             and decl == decl.p_canonical_part(),
             site,
-            "expected Standard.Boolean, Big_Integer, sequence, enumeration, modular type or plain record",
+            "expected Standard.Boolean, Character, a supported big integer, sequence, enumeration, modular type or plain record",
         )
         return self.visit(decl)
 
@@ -495,7 +551,7 @@ class Translation:
         else:
             lines = [f"structure {name} where"]
             fields = self.record_fields(t)
-            self.fields[decl] = list(fields)
+            self.fields[decl] = fields
             for field, typ in fields.items():
                 lines.append(f"  {identifier(field)} : {typ}")
         lines.append("  deriving DecidableEq")
@@ -565,9 +621,10 @@ class Translation:
             "expected a single initialized constant",
         )
         aspects(decl)
-        return self.subtype(decl.f_type_expr), self.expr(decl.f_default_expr, env)
+        typ = self.subtype(decl.f_type_expr)
+        return typ, self.expr(decl.f_default_expr, env, target=typ)
 
-    def declare_expr(self, e, env, prop):
+    def declare_expr(self, e, env, prop, target):
         scope = env.copy()
         bindings = []
         for decl in e.f_decls:
@@ -581,7 +638,7 @@ class Translation:
             name = decl.p_defining_name
             scope[name] = identifier(name)
             bindings.append((name, typ, value))
-        body = self.expr(e.f_expr, scope, prop)
+        body = self.expr(e.f_expr, scope, prop, target)
         lets = []
         for name, typ, value in bindings:
             binder = scope[name] if name in self.used_locals else "_"
@@ -603,13 +660,19 @@ class Translation:
         )
         increasing = direction == "increases"
         expr = assoc.f_r_expr
-        value = self.expr(expr, env)
         typ = expr.p_expression_type
-        if self.big_member(typ) in BIG_TYPES | {"big_natural", "big_positive"}:
+        big = self.big_member(typ)
+        if big in BIG_TYPES:
             require(not increasing, assoc, "Big_Integer variant must decrease")
+            if BIG_TYPES[big] in NARROWING:
+                return self.expr(expr, env, target="Nat")
+            value = self.expr(expr, env)
             self.uses_rank = True
             msg = json.dumps(f"{location(expr)}: unproved variant nonnegativity")
             return f"sparkRank {value} (by first | omega | grind | fail {msg})"
+        value = self.expr(expr, env)
+        if typ == expr.p_std_char_type:
+            return f"255 - {value}.val" if increasing else f"{value}.val"
         if is_modular(typ):
             rank = f"{value}.toNat"
             return f"2^{self.widths[typ]} - 1 - {rank}" if increasing else rank
@@ -665,7 +728,7 @@ class Translation:
             post = self.expr(contract["post"], env, prop=True)
             if pre:
                 prefix += (
-                    f"∀ (_pre : {pre}), " if contract["post"] in self.with_get else f"{pre} → "
+                    f"∀ (_pre : {pre}), " if self.needs_guard(contract["post"]) else f"{pre} → "
                 )
             return f"def {name} : Prop :=\n  {prefix}{post}"
 
@@ -683,7 +746,7 @@ class Translation:
             measure = self.variant(annotation, env)
             self.recursive[decl] = name
         args = f" {binders}" if binders else ""
-        value = self.expr(body.f_expr, env)
+        value = self.expr(body.f_expr, env, target=result)
         source = f"def {name}{args} : {result} :=\n  {value}"
         if annotation:
             require(body in self.with_recursion, annotation, "variant without recursive call")
@@ -701,14 +764,13 @@ class Translation:
                 assoc,
                 "expected named record update",
             )
-            value = self.expr(assoc.f_r_expr, env)
             for choice in assoc.f_designators:
                 require(isinstance(choice, lal.Identifier), choice, "expected a direct field")
                 field = choice.p_referenced_defining_name()
                 require(
                     field in fields and field not in updates, choice, "invalid record update"
                 )
-                updates[field] = value
+                updates[field] = self.expr(assoc.f_r_expr, env, target=fields[field])
         items = ", ".join(f"{identifier(k)} := {v}" for k, v in updates.items())
         return f"({{ {base} with {items} }} : {typ})"
 
@@ -733,10 +795,12 @@ class Translation:
         for field in fields:
             value = values[field]
             require(not isinstance(value, lal.BoxExpr), value, "defaulted component")
-            items.append(f"{identifier(field)} := {self.expr(value, env)}")
+            items.append(
+                f"{identifier(field)} := {self.expr(value, env, target=fields[field])}"
+            )
         return f"({{ {', '.join(items)} }} : {typ})"
 
-    def case_expr(self, e, env, prop):
+    def case_expr(self, e, env, prop, target):
         subject = self.expr(e.f_expr, env)
         typ = e.f_expr.p_expression_type
         require(
@@ -745,10 +809,16 @@ class Translation:
             e.f_expr,
             "expected an enumeration case selector",
         )
-        remaining = set(typ.f_type_def.f_enum_literals)
+        character = typ == e.p_std_char_type
+        if character:
+            # Libadalang represents Standard.Character with a synthetic literal.
+            subject = f"{subject}.val"
+            remaining = set(range(256))
+        else:
+            remaining = set(typ.f_type_def.f_enum_literals)
         arms = []
         for arm in e.f_cases:
-            value = self.expr(arm.f_expr, env, prop)
+            value = self.expr(arm.f_expr, env, prop, target)
             patterns = []
             for choice in arm.f_choices:
                 if isinstance(choice, lal.OthersDesignator):
@@ -757,6 +827,11 @@ class Translation:
                     if remaining:
                         patterns.append("_")
                     remaining.clear()
+                elif character:
+                    code = self.character_literal(choice)
+                    require(code in remaining, choice, "duplicate character")
+                    remaining.remove(code)
+                    patterns.append(str(code))
                 else:
                     require(
                         isinstance(choice, (lal.Identifier, lal.DottedName))
@@ -771,6 +846,11 @@ class Translation:
             else:
                 require(arm.f_expr not in self.with_get, arm, "Get in redundant case arm")
                 require(
+                    arm.f_expr not in self.with_narrowing,
+                    arm,
+                    "subtype check in redundant case arm",
+                )
+                require(
                     arm.f_expr not in self.with_recursion,
                     arm,
                     "recursive call in redundant case arm",
@@ -779,11 +859,67 @@ class Translation:
         guard = "_h : " if self.needs_guard(e) else ""
         return f"(match {guard}{subject} with {' '.join(arms)})"
 
-    def expr(self, e, env, prop=False):
+    @staticmethod
+    def character_literal(e):
+        require(
+            isinstance(e, lal.CharLiteral) and e.p_expression_type == e.p_std_char_type,
+            e,
+            "expected Standard.Character literal",
+        )
+        code = ord(e.p_denoted_value)
+        require(code < 256, e, "character outside Latin-1")
+        return code
+
+    def character_position(self, e, pos, env, target):
+        # This particular intermediate Integer is necessarily in 0 .. 255.
+        attr = pos.f_name
+        require(
+            attr.f_attribute.text.lower() == "pos"
+            and attr.f_prefix.p_referenced_decl() == e.p_std_char_type
+            and isinstance(pos.f_suffix, lal.AssocList)
+            and len(pos.f_suffix) == 1
+            and isinstance(pos.f_suffix[0], lal.ParamAssoc)
+            and not pos.f_suffix[0].f_designator,
+            pos,
+            "expected To_Big_Integer (Character'Pos (C))",
+        )
+        c = self.expr(pos.f_suffix[0].f_r_expr, env)
+        return self.convert(e, f"{c}.val", "Nat", target)
+
+    def big_operation(self, e, member, operands, env, prop, target):
+        # These operations preserve nonnegativity. In particular Max can
+        # combine two natural offsets directly, even during recursion.
+        natural = (
+            target == "Nat"
+            and member.strip('"') in ("min", "max", "+", "*")
+            and all(
+                isinstance(x, lal.IntLiteral)
+                or BIG_TYPES.get(self.big_member(x.p_expression_type)) in NARROWING
+                for x in operands
+            )
+        )
+        domain = "Nat" if natural else "Int"
+        args = [self.expr(x, env, target=domain) for x in operands]
+        value = numeric_operation(member, args, prop, e)
+        return self.convert(e, value, domain, target)
+
+    def arguments(self, e, decl, seq, actuals, env):
+        targets = ["Int"] * len(actuals)
+        if seq:
+            if seq[0] == "add" and len(actuals) == 2:
+                targets[1] = self.element_types[seq[1]]
+        elif isinstance(decl, (lal.ExprFunction, lal.SubpDecl)):
+            # Check narrow formals even if the callee ignores the parameter.
+            pairs = e.p_call_params
+            require([p.actual for p in pairs] == actuals, e, "expected complete argument list")
+            targets = [self.subtype(p.param.p_basic_decl.f_type_expr) for p in pairs]
+        return [self.expr(x, env, target=t) for x, t in zip(actuals, targets)]
+
+    def expr(self, e, env, prop=False, target="Int"):
         # LAL reports universal_integer for literals and their surrounding
         # parentheses. Only accept a literal in a supported numeric context.
         if isinstance(e, lal.ParenExpr):
-            return self.expr(e.f_expr, env, prop)
+            return self.expr(e.f_expr, env, prop, target)
         if isinstance(e, lal.IntLiteral):
             expected = e.p_expected_expression_type
             if is_modular(expected):
@@ -800,9 +936,11 @@ class Translation:
                 e,
                 "expected a Big_Integer literal or a modular literal",
             )
-            return f"({e.p_denoted_value} : Int)"
-        # Only these specific operations may return Big_Natural or Big_Positive.
-        # Recognize the declaration before applying the ordinary type whitelist.
+            if target == "Nat":
+                return f"({e.p_denoted_value} : Nat)"
+            return self.convert(e, f"({e.p_denoted_value} : Int)", "Int", target)
+        if isinstance(e, lal.CharLiteral):
+            return f"({self.character_literal(e)} : Fin 256)"
         ref = e.f_name if isinstance(e, lal.CallExpr) else e
         args = []
         if isinstance(ref, (lal.Identifier, lal.DottedName, lal.StringLiteral)):
@@ -816,32 +954,49 @@ class Translation:
                         a,
                         "expected positional argument",
                     )
-                    args.append(self.expr(a.f_r_expr, env))
+                member = self.big_member(decl)
+                if member == "to_big_integer" and len(e.f_suffix) == 1:
+                    pos = e.f_suffix[0].f_r_expr
+                    if isinstance(pos, lal.CallExpr) and isinstance(
+                        pos.f_name, lal.AttributeRef
+                    ):
+                        return self.character_position(e, pos, env, target)
+                if member in BIG_TYPES:
+                    require(len(e.f_suffix) == 1, e, "expected big integer conversion")
+                    typ = self.type_name(decl, e)
+                    value = self.expr(e.f_suffix[0].f_r_expr, env, target=typ)
+                    return self.convert(e, value, typ, target)
+                actuals = [a.f_r_expr for a in e.f_suffix]
+                if member:
+                    return self.big_operation(e, member, actuals, env, prop, target)
+                args = self.arguments(e, decl, seq, actuals, env)
             if seq and seq[0] == "get":
                 require(len(args) == 2, ref, "expected Get (Sequence, Position)")
                 self.with_get.update(e.parents())
                 site = json.dumps(location(ref), ensure_ascii=False)
                 value = f"(sparkGet {args[0]} {args[1]} (by spark_bounds {site}))"
-                return f"({value} = true)" if prop else value
+                return (
+                    f"({value} = true)"
+                    if prop
+                    else self.convert(e, value, self.element_types[seq[1]], target)
+                )
             if seq:
-                return sequence_operation(*seq, args, prop, ref)
-            if isinstance(e, lal.CallExpr):
-                member = self.big_member(decl)
-                if member:
-                    return numeric_operation(member, args, prop, ref)
+                if target == "Nat" and seq[0] in ("length", "last") and len(args) == 1:
+                    return f"(List.length {args[0]})"
+                return self.convert(e, sequence_operation(*seq, args, prop, ref), "Int", target)
 
         typ = self.type_name(e.p_expression_type, e)
         require(not prop or typ == "Bool", e, "expected Boolean expression")
         if isinstance(e, lal.DeclExpr):
-            return self.declare_expr(e, env, prop)
+            return self.declare_expr(e, env, prop, target)
         if isinstance(e, lal.QualExpr):
-            # A qualification with a narrower subtype would require a check.
             require(
                 e.f_prefix.p_referenced_decl() == e.p_expression_type,
                 e,
                 "subtype qualification",
             )
-            return self.expr(e.f_suffix, env, prop)
+            value = self.expr(e.f_suffix, env, prop, typ)
+            return self.convert(e, value, typ, target)
         if isinstance(e, lal.BracketAggregate):
             seq = self.sequence_member(e.p_expression_type)
             require(
@@ -856,7 +1011,7 @@ class Translation:
                     a,
                     "expected a positional sequence element",
                 )
-                elements.append(self.expr(a.f_r_expr, env))
+                elements.append(self.expr(a.f_r_expr, env, target=self.element_types[typ]))
             return f"([{', '.join(elements)}] : {typ})"
         if isinstance(e, (lal.Aggregate, lal.NullRecordAggregate, lal.DeltaAggregate)):
             require(e.p_expression_type in self.fields, e, "expected record aggregate")
@@ -871,30 +1026,28 @@ class Translation:
             if seq:
                 return sequence_operation(*seq, [self.expr(x, env) for x in operands], prop, op)
             member = self.big_member(decl)
-            # Built-in Boolean and modular operators have no declaration in LAL.
-            require(member or decl is None, op, "overloaded operator")
-            # Ordering has a Boolean result. A literal on the left gets its
-            # modular type from the context of the comparison.
-            if (
-                member
-                or is_modular(e.p_expression_type)
-                or (
-                    op.text in ("<", "<=", ">", ">=")
-                    and is_modular(
-                        e.f_left.p_expected_expression_type or e.f_left.p_expression_type
-                    )
+            if member:
+                return self.big_operation(e, member, operands, env, prop, target)
+            # Built-in Boolean, character and modular operators have no declaration.
+            require(decl is None, op, "overloaded operator")
+            modular = is_modular(e.p_expression_type)
+            if op.text in ("<", "<=", ">", ">="):
+                # Ordering has a Boolean result. A literal on the left gets
+                # its modular type from the context of the comparison.
+                modular = is_modular(
+                    e.f_left.p_expected_expression_type or e.f_left.p_expression_type
                 )
+            if modular or (
+                op.text in ("<", "<=", ">", ">=")
+                and e.f_left.p_expression_type == e.p_std_char_type
             ):
-                if not member:
-                    require(
-                        not isinstance(op, lal.OpPow), op, "unsupported modular operation **"
-                    )
+                require(not isinstance(op, lal.OpPow), op, "unsupported modular operation **")
                 return numeric_operation(
-                    member or op.text.lower(),
+                    op.text.lower(),
                     [self.expr(x, env) for x in operands],
                     prop,
                     op,
-                    modular=not member,
+                    modular=modular,
                 )
             if isinstance(op, lal.OpNot):
                 return f"({'¬ ' if prop else '!'}{self.expr(e.f_expr, env, prop)})"
@@ -911,23 +1064,23 @@ class Translation:
                     return f"(if _h : {left} then {'True' if prop else 'true'} else {right})"
             return f"({left} {symbol} {right})"
         if isinstance(e, lal.CaseExpr):
-            return self.case_expr(e, env, prop)
+            return self.case_expr(e, env, prop, target)
         if isinstance(e, lal.IfExpr):
             tail = (
-                self.expr(e.f_else_expr, env, prop)
+                self.expr(e.f_else_expr, env, prop, target)
                 if e.f_else_expr
                 else ("True" if prop else "true")
             )
             for arm in reversed([e, *e.f_alternatives]):
                 test = self.expr(arm.f_cond_expr, env)
-                value = self.expr(arm.f_then_expr, env, prop)
+                value = self.expr(arm.f_then_expr, env, prop, target)
                 guard = "_h : " if self.needs_guard(e) else ""
                 tail = f"(if {guard}{test} then {value} else {tail})"
             return tail
 
         value = self.reference(ref, args, env)
         if not prop:
-            return value
+            return self.convert(e, value, typ, target)
         return value.capitalize() if value in ("true", "false") else f"({value} = true)"
 
     def reference(self, ref, args, env):
@@ -1002,7 +1155,13 @@ def translate(project_file, selector, *others):
         source = RANK_SUPPORT + "\n\n" + source
     if module.with_get:
         source = GET_SUPPORT + "\n\n" + source
-    if module.with_get or module.recursive:
+    if module.narrowings:
+        source = NARROW_SUPPORT + "\n\n" + source
+    for typ in sorted(module.narrowings):
+        source = NARROWING[typ][2] + "\n\n" + source
+    if module.uses_positive:
+        source = POSITIVE_TYPE + "\n\n" + source
+    if module.with_get or module.recursive or module.with_narrowing:
         # Do not export a module with outstanding safety obligations.
         lean = subprocess.run(
             [os.environ.get("LEAN", "lean"), "-DwarningAsError=true", "--stdin"],
@@ -1014,6 +1173,8 @@ def translate(project_file, selector, *others):
             checks = []
             if module.with_get:
                 checks.append("Get requires 1 ≤ position ≤ Length (S)")
+            if module.with_narrowing:
+                checks.append("big integer subtype predicates must hold")
             if module.recursive:
                 checks.append("recursion requires a strictly decreasing natural rank")
             raise Unsupported(

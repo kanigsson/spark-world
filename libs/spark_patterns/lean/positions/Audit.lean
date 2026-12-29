@@ -37,17 +37,15 @@ open Ada.Regexp_Sequences
 
 -- Keep the distinguished position separate from the first token.
 private def high : Token := ⟨.Letter', .Once', List.replicate 255 false ++ [true]⟩
-#guard Active Start 0 && !Active Start 1 && !Active Start (-1)
+#guard Active Start 0 && !Active Start 1
 #guard Test [high] 255 1 && !Test [high] 255 0 && !Test [high] 255 2
-#guard !Contains [true] (-1) && !Contains (List.replicate 257 true) 256
+#guard Contains [true] 0 && !Contains [true] 255
 private def first := Ada.Regexp_Effects.Leaf true false
-#guard !Next_At [high] Start first [255] 0 1
-#guard Next_At [high] Start first [255] 1 1
-#guard !Next_At [high] Start first [255] 2 1
+#guard Next_At [high] Start first [255] (position 0) 1
+#guard !Next_At [high] Start first [255] (position 1) 1
 #guard Reached [high] [255] 0 == [true]
 #guard Reached [high] [255] 1 == [false, true]
 #guard Reached [high] [255] 2 == []
-#guard Reached [high] [255] (-1) == []
 #guard Reached [] [255] 1 == [false]
 #guard Ada.Regexp_Sequences.Language [high] [255]
 #guard !Ada.Regexp_Sequences.Language [high] [254]

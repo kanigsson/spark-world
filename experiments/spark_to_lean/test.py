@@ -529,13 +529,202 @@ def Ada.Model.Lemma : Prop :=
                     f"function F (X, Y : Big_Integer) return Big_Integer is ({expr});"
                 )
                 self.export("model.ads:F", error)
-        for subtype in ("Big_Natural", "Big_Positive"):
-            self.big_model(f"function F (X : {subtype}) return Big_Integer is (X);")
-            self.export("model.ads:F", "expected Standard.Boolean")
         self.big_model("function F (X : Big_Integer) return Boolean is (Is_Valid (X));")
         self.export("model.ads:F", "unsupported big integer operation")
         self.big_model("function F return Boolean is (1 < 2);")
         self.export("model.ads:F", "overloaded operator")
+
+    def test_characters(self):
+        self.export("characters.ads:Lemma_Read", module="Characters")
+        self.check_example(
+            ("characters.ads", "Characters.lean"), "CharactersProof", "lemma_read_character"
+        )
+
+    def test_character_operations(self):
+        self.sequence_model(
+            """
+          package Text is new SPARK.Containers.Functional.Infinite_Sequences (Character);
+          function Alphabet return Text.Sequence is (['A', 'B']);
+          function Ord (C : Character) return Big_Natural is
+            (To_Big_Integer (Standard.Character'Pos (C)));
+          function Matches (C : Character) return Boolean is
+            (case C is when 'A' | 'B' => True, when others => C >= 'a' and C <= 'z');
+          function Up (C : Character) return Character is
+            (if C < 'Z' then Up ('Z') else C)
+            with Subprogram_Variant => (Increases => C);
+        """
+        )
+        self.export(["model.ads:" + n for n in ("Alphabet", "Ord", "Matches", "Up")])
+        self.proof(
+            """
+          open Ada.Model
+          #guard Alphabet == [65, 66]
+          #guard Matches 65 && Matches 97 && !Matches 67 && !Matches 255
+          #guard Up 0 == 90 && Up 255 == 255
+          example (c : Fin 256) : Ord c = c.val := rfl
+        """
+        )
+
+    def test_reject_other_characters_and_conversions(self):
+        for decl, error in [
+            (
+                "function F (C : Wide_Character) return Boolean is (True);",
+                "expected Standard.Boolean",
+            ),
+            ("function F return Character is (Character'Val (256));", "unsupported expression"),
+            (
+                "function F (B : Boolean) return Big_Integer is (To_Big_Integer (Boolean'Pos (B)));",
+                "Character'Pos",
+            ),
+            (
+                "type Character is (A, B); function F (C : Character) return Big_Integer is (To_Big_Integer (Character'Pos (C)));",
+                "Character'Pos",
+            ),
+        ]:
+            with self.subTest(decl=decl):
+                self.big_model(decl)
+                self.export("model.ads:F", error)
+
+    def test_natural_values(self):
+        self.big_model(
+            """
+          type Span is record Start : Big_Natural; Width : Big_Positive; end record;
+          First : constant Big_Positive := 1;
+          function Step (N : Big_Natural) return Big_Positive is
+            (if N = 0 then First else N);
+          function Append (S : Span; N : Big_Natural) return Span is
+            ((S with delta Width => Step (S.Width + N)));
+          function Build (X : Big_Integer; N : Big_Natural) return Span is
+            ((Max (X, 0), Big_Positive'(N + 1)));
+          function Difference (X, Y : Big_Natural) return Big_Integer is (X - Y);
+          function Down (N : Big_Natural) return Big_Natural is
+            (if N = 0 then Big_Natural'(0) else Down (N - 1))
+            with Subprogram_Variant => (Decreases => N);
+          function Down_Pos (N : Big_Positive) return Big_Positive is
+            (if N > 1 then Down_Pos (N - 1) else N)
+            with Subprogram_Variant => (Decreases => N);
+        """
+        )
+        code = self.export(
+            ["model.ads:" + n for n in ("Append", "Build", "Difference", "Down", "Down_Pos")]
+        )
+        self.assertIn("termination_by N'\n", code)
+        self.assertIn("termination_by N'.val", code)
+        self.proof(
+            """
+          open Ada.Model
+          #guard Step 0 == ⟨1, by decide⟩
+          #guard Append (Build (-3) 0) 4 == ⟨0, ⟨5, by decide⟩⟩
+          #guard Difference 0 1 == -1
+          #guard Down 10 == 0 && Down_Pos ⟨10, by decide⟩ == ⟨1, by decide⟩
+        """
+        )
+
+    def test_natural_sequences(self):
+        self.sequence_model(
+            """
+          package Ns is new SPARK.Containers.Functional.Infinite_Sequences (Big_Natural);
+          package Ps is new SPARK.Containers.Functional.Infinite_Sequences (Big_Positive);
+          function Extend (N : Big_Natural) return Ps.Sequence is
+            (Ps.Add (Ps.Sequence'([N + 1]), N + 2));
+          function First (S : Ps.Sequence) return Big_Natural is
+            (if Ps.Length (S) > 0 then Ps.Get (S, 1) else Big_Natural'(0));
+          function L (S : Ns.Sequence) return Big_Natural is (Ns.Length (S));
+          function X (S : Ns.Sequence) return Big_Integer is
+            (if Ns.Length (S) > 0 then Ns.Get (S, 1) - 1 else Big_Integer'(0));
+        """
+        )
+        self.export(["model.ads:Extend", "model.ads:First", "model.ads:L", "model.ads:X"])
+        self.proof(
+            """
+          open Ada.Model
+          #guard First (Extend 6) == 7 && First [] == 0
+          #guard L [0, 1] == 2 && X [0, 1] == -1
+        """
+        )
+
+    def test_guarded_narrowing(self):
+        self.big_model(
+            """
+          function Check (Y : Big_Positive) return Boolean is (Y > 0);
+          function F (X : Big_Integer) return Boolean is
+            (X > 0 and then Check (X));
+          procedure Lemma (X : Big_Integer) with Ghost, Global => null,
+            Pre => X > 0, Post => Check (X);
+        """
+        )
+        self.export(["model.ads:F", "model.ads:Lemma"])
+        self.proof(
+            """
+          open Ada.Model
+          #guard !F (-1) && F 1
+          example : Lemma := by
+            intro x h
+            unfold Check
+            simp
+            omega
+        """
+        )
+
+    def test_light_narrowing(self):
+        self.use_light_sparklib()
+        self.big_model(
+            """
+          function Prev (X : Big_Positive) return Big_Natural is (X - 1)
+            with Ghost => Static;
+        """
+        )
+        self.export("model.ads:Prev")
+        self.proof("#guard Ada.Model.Prev ⟨1, by decide⟩ == 0\n")
+
+    def test_reject_narrowing(self):
+        for declaration, subtype in [
+            ("function F (N : Big_Natural) return Big_Natural is (N - 1);", "Natural"),
+            ("function F (N : Big_Natural) return Big_Positive is (N);", "Positive"),
+            ("function F return Big_Integer is (Big_Positive'(0));", "Positive"),
+            (
+                "function F (X : Big_Integer) return Big_Integer is (Big_Natural (X));",
+                "Natural",
+            ),
+            (
+                "Bad : constant Big_Positive := 0; function F return Big_Integer is (Bad);",
+                "Positive",
+            ),
+            (
+                "function F (X : Big_Integer) return Boolean is ((declare P : constant Big_Positive := X; begin True));",
+                "Positive",
+            ),
+            (
+                "function Ignore (N : Big_Natural) return Boolean is (True); function F (X : Big_Integer) return Boolean is (X >= 0 and Ignore (X));",
+                "Natural",
+            ),
+            (
+                "type R is record N : Big_Positive; end record; function F return R is ((N => 0));",
+                "Positive",
+            ),
+            (
+                "type R is record N : Big_Positive; end record; function F (X : R) return R is ((X with delta N => 0));",
+                "Positive",
+            ),
+            (
+                "function F (N : Big_Positive) return Boolean is (F (N - 1)) with Subprogram_Variant => (Decreases => N);",
+                "Positive",
+            ),
+        ]:
+            with self.subTest(declaration=declaration):
+                self.big_model(declaration)
+                self.export("model.ads:F", "unproved Big_" + subtype + " predicate")
+
+    def test_reject_narrow_elements(self):
+        for expr in ("[0]", "Ps.Add (Ps.Empty_Sequence, 0)"):
+            with self.subTest(expr=expr):
+                self.sequence_model(
+                    f"""
+                  package Ps is new SPARK.Containers.Functional.Infinite_Sequences (Big_Positive);
+                  function F return Ps.Sequence is ({expr});
+                """
+                )
+                self.export("model.ads:F", "unproved Big_Positive predicate")
 
     def test_big_operation_identity(self):
         self.big_model(
