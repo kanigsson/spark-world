@@ -280,6 +280,151 @@ def Ada.Model.Lemma : Prop :=
         )
         self.export("model.ads:F", "expected Standard.Boolean")
 
+    def test_offsets(self):
+        self.export("offsets.ads:Lemma_Distance", module="Offsets")
+        self.check_example(("offsets.ads", "Offsets.lean"), "OffsetsProof", "lemma_distance")
+
+    def test_light_big_integers(self):
+        # The light library has a separate ghost spec instead of a renaming.
+        project = self.work / "sparklib.gpr"
+        project.write_text(
+            project.read_text().lower().replace("sparklib_internal", "sparklib_light_internal")
+        )
+        spec = self.work / "offsets.ads"
+        spec.write_text(
+            spec.read_text()
+            .replace("Delta_X);", "Delta_X) with Ghost => Static;")
+            .replace("Ghost,", "Ghost => Static,")
+        )
+        self.export("offsets.ads:Lemma_Distance", module="Offsets")
+        self.run_tool(LEAN, "-DwarningAsError=true", "OffsetsProof.lean")
+
+    def big_model(self, declarations):
+        self.model(declarations, context="with SPARK.Big_Integers; use SPARK.Big_Integers;\n")
+
+    def test_big_arithmetic(self):
+        self.big_model(
+            """
+          Scale : constant Big_Integer := 100_000_000_000_000_000_000;
+          type Bounds is record Low, High : Big_Integer; end record;
+          function Sorted (X, Y : Big_Integer) return Bounds is
+            ((Min (X, Y), SPARK.Big_Integers.Max (X, Y)));
+          function F (X : Valid_Big_Integer) return Big_Integer is
+            (Scale * (Sorted (X, 16#FF#).High - Sorted (X, 16#FF#).Low)
+              + (abs (-X)) - (+1_0E2));
+        """
+        )
+        self.export("model.ads:F")
+        self.proof(
+            """
+          example : Ada.Model.F (-45) = 29999999999999999999045 := by decide
+          example : Ada.Model.F 255 = -745 := by decide
+          example : Ada.Model.F 260 = 499999999999999999260 := by decide
+        """
+        )
+
+    def test_big_comparisons(self):
+        self.big_model(
+            """
+          function Classify (X, Y : Big_Integer) return Big_Integer is
+            (if X < Y and then X <= Y and then X /= Y then Big_Integer'(-1)
+             elsif X > Y and then X >= Y then Big_Integer'(1)
+             elsif X = Y then Big_Integer'(0)
+             else Big_Integer'(2));
+        """
+        )
+        self.export("model.ads:Classify")
+        self.proof(
+            """
+          example : Ada.Model.Classify (-1) 0 = -1 := by decide
+          example : Ada.Model.Classify 99 99 = 0 := by decide
+          example : Ada.Model.Classify 1 0 = 1 := by decide
+        """
+        )
+
+    def test_big_comparison_boundaries(self):
+        self.big_model(
+            """
+          type Relations is record
+             Eq, Ne, Lt, Le, Gt, Ge : Boolean;
+          end record;
+          function Compare (X, Y : Big_Integer) return Relations is
+            ((X = Y, X /= Y, X < Y, X <= Y, X > Y, X >= Y));
+        """
+        )
+        self.export("model.ads:Compare")
+        self.proof(
+            """
+          open Ada.Model
+          example : Compare 7 7 = ⟨true, false, false, true, false, true⟩ := by decide
+          example : Compare 0 1 = ⟨false, true, true, true, false, false⟩ := by decide
+          example : Compare 1 0 = ⟨false, true, false, false, true, true⟩ := by decide
+        """
+        )
+
+    def test_runtime_big_integers(self):
+        self.model(
+            """
+          function F (X : Big_Integer) return Big_Integer is
+            ("+" (Big_Integer'(3), X));
+        """,
+            context="with Ada.Numerics.Big_Numbers.Big_Integers; use Ada.Numerics.Big_Numbers.Big_Integers;\n",
+        )
+        self.export("model.ads:F")
+        self.proof("example : Ada.Model.F (-5) = -2 := by decide\n")
+
+    def test_reject_partial_or_bounded_arithmetic(self):
+        for expr, error in [
+            ("X / Y", "unsupported big integer operation"),
+            ("X rem Y", "unsupported big integer operation"),
+            ("X mod Y", "unsupported big integer operation"),
+            ("X ** 2", "Big_Integer literal"),
+            ("To_Big_Integer (1)", "Big_Integer literal"),
+            ("if True then X else X / 1", "unsupported big integer operation"),
+        ]:
+            with self.subTest(expr=expr):
+                self.big_model(
+                    f"function F (X, Y : Big_Integer) return Big_Integer is ({expr});"
+                )
+                self.export("model.ads:F", error)
+        for subtype in ("Big_Natural", "Big_Positive"):
+            self.big_model(f"function F (X : {subtype}) return Big_Integer is (X);")
+            self.export("model.ads:F", "expected Standard.Boolean")
+        self.big_model("function F (X : Big_Integer) return Boolean is (Is_Valid (X));")
+        self.export("model.ads:F", "unsupported big integer operation")
+        self.big_model("function F return Boolean is (1 < 2);")
+        self.export("model.ads:F", "overloaded operator")
+
+    def test_big_operation_identity(self):
+        self.big_model(
+            """
+          function Min (X, Y : Big_Integer) return Big_Integer is (X + Y);
+          function F (X, Y : Big_Integer) return Big_Integer is (Min (X, Y));
+        """
+        )
+        self.export("model.ads:F")
+        self.proof("example : Ada.Model.F 1 2 = 3 := by decide\n")
+        self.big_model(
+            """
+          function "+" (X, Y : Big_Integer) return Big_Integer is (X);
+          function F (X, Y : Big_Integer) return Big_Integer is (X + Y);
+        """
+        )
+        self.export("model.ads:F", "overloaded operator")
+
+    def test_reject_substitute_sparklib(self):
+        (self.work / "demo.gpr").write_text("project Demo is end Demo;")
+        (self.work / "spark.ads").write_text("package SPARK with SPARK_Mode is end SPARK;")
+        (self.work / "spark-big_integers.ads").write_text(
+            """
+          package SPARK.Big_Integers with SPARK_Mode is
+             type Big_Integer is range 0 .. 10;
+          end SPARK.Big_Integers;
+        """
+        )
+        self.big_model("function F (X : Big_Integer) return Big_Integer is (X);")
+        self.export("model.ads:F", "unrecognized Big_Integers source")
+
     def test_dependency_path_even_in_dead_branch(self):
         self.model(
             """

@@ -1,15 +1,24 @@
 # SPARK to Lean
 
 Export one expression function or ghost procedure contract and its transitive
-dependencies. The supported types are `Standard.Boolean`, enumerations with
-identifier literals and plain records. The translator follows field types,
-resolves record aggregates and requires structural equality.
-The [illustrated guide](guide.html) walks
-through both examples, the accepted fragment and the trust assumptions.
+dependencies. The [illustrated guide](guide.html) walks through the three
+examples, the accepted fragment and the trust assumptions.
 
-Use Python 3.10+ with Libadalang, GNATprove with a matching GNAT installation,
-and Lean 4. The translator invokes GNATprove in SPARK legality mode. Run
-these commands from this directory.
+The supported types are `Standard.Boolean`, enumerations with identifier
+literals, plain records, and SPARKlib big integers. The translator follows
+field types, resolves record aggregates and requires structural equality.
+
+`Big_Integer` and `Valid_Big_Integer` map to Lean `Int`. We assume every
+big integer is valid. The model supports integer literals, comparisons,
+unary and binary signs, multiplication, `abs`, `Min` and `Max`. It excludes
+bounded integers, conversions, `Big_Natural`, `Big_Positive`, division,
+remainders and exponentiation.
+
+Use Python 3.10+ with Libadalang, a matching GNAT and GNATprove installation
+with SPARKlib, and Lean 4. GPR must find `sparklib_internal.gpr` for the
+examples and `sparklib_light_internal.gpr` for the light profile test.
+The translator invokes GNATprove in SPARK legality mode. Run these commands
+from this directory.
 
 ```sh
 make prove
@@ -17,19 +26,21 @@ make test
 make flow
 ```
 
-`make prove` builds both generated modules and checks the [Boolean switch
-proof](example/Proof.lean) and the [signal proof](example/SignalsProof.lean).
-`make flow` runs GNATprove flow analysis on both examples. Set `PYTHON`, `LEAN`
-and `GNATPROVE` in an untracked `local.mk` to select tools.
+`make prove` builds the generated modules and checks the [Boolean switch
+proof](example/Proof.lean), [signal proof](example/SignalsProof.lean) and
+[distance proof](example/OffsetsProof.lean). `make flow` runs GNATprove flow
+analysis on the examples. Set `PYTHON`, `LEAN` and `GNATPROVE` in an untracked
+`local.mk` to select tools.
 
 For a different entry point, pass the GPR project and a case-insensitive
 subprogram name in a project source. The file path is relative to the current
 directory. The first command exports a function without its callers. The
-second exports the signal lemma.
+other commands export lemmas.
 
 ```sh
 python3 -B translate.py -P example/demo.gpr example/switches.ads:Output
 python3 -B translate.py -P example/demo.gpr example/signals.ads:Lemma_Disabled
+python3 -B translate.py -P example/demo.gpr example/offsets.ads:Lemma_Distance
 ```
 
 Success writes Lean definitions to standard output. A procedure produces a

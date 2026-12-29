@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>From SPARK to Lean · Boolean switches and signals</title>
+<title>From SPARK to Lean · Switches, signals and big integers</title>
 <style>
 :root{--ink:#122f3b;--muted:#405c64;--mint:#94ebcf;--green:#006651;--rule:#c8d9d5;--paper:#fafbf7;--mono:ui-monospace,Consolas,"Liberation Mono",monospace}
 *{box-sizing:border-box}
@@ -58,10 +58,10 @@ footer{padding:24px 0 48px}
 </head>
 <body id="top">
 <header><div class="wrap">
-<small><span>spark_to_lean &nbsp; / &nbsp; Steps 01–02</span><span>Booleans · Enumerations · Records</span></small>
+<small><span>spark_to_lean &nbsp; / &nbsp; Steps 01–03</span><span>Booleans · Records · Big integers</span></small>
 <h1>From SPARK <span>to Lean</span></h1>
-<p>When a switch is ready and unblocked, its output must match its input. Prove that claim in Lean, then use a record and an enumeration to model a three-color signal.</p>
-<a class="jump" href="#switch">Try the switch ↓</a> <a class="jump" href="#signals">Explore the signal ↓</a>
+<p>When a switch is ready and unblocked, its output must match its input. Prove that claim in Lean, then use a record and an enumeration to model a three-color signal. Finally, prove that shifting two integers by the same amount preserves their distance.</p>
+<a class="jump" href="#switch">Try the switch ↓</a> <a class="jump" href="#signals">Explore the signal ↓</a> <a class="jump" href="#integers">Prove a distance lemma ↓</a>
 </div></header>
 <div class="wrap layout">
 <nav aria-label="Contents"><b>In this guide</b>
@@ -70,9 +70,10 @@ footer{padding:24px 0 48px}
 <a href="#translation">03 &nbsp; The translation</a>
 <a href="#proof">04 &nbsp; A checked proof</a>
 <a href="#signals">05 &nbsp; Records and enums</a>
-<a href="#limits">06 &nbsp; Rejected inputs</a>
-<a href="#trust">07 &nbsp; Assumptions</a>
-<a href="#run">08 &nbsp; Run it locally</a>
+<a href="#integers">06 &nbsp; Big integers</a>
+<a href="#limits">07 &nbsp; Rejected inputs</a>
+<a href="#trust">08 &nbsp; Assumptions</a>
+<a href="#run">09 &nbsp; Run it locally</a>
 </nav>
 <main>
 <section id="switch">
@@ -221,13 +222,61 @@ theorem lemma_disabled : Ada.Signals.Lemma_Disabled := by
 <p>Once <code>disabled</code> rules out an enabled signal, <code>simp</code> selects the red branch and reduces the flag to false. Both fields now match the expected record. Neither the old lamp nor the requested color affects this conclusion.</p>
 <aside><strong>Equality can hide a call.</strong> In Ada, comparing two outer records can invoke a user-defined equality for a record component. The translator checks the types of the fields recursively and rejects types with a user-defined primitive equality, even when the outer operator is predefined.</aside>
 </section>
+<section id="integers">
+<div class="step">06 &nbsp; / &nbsp; Mathematical integers</div>
+<h2>Shift both ends of an interval</h2>
+<p>Start with the points −3 and 5. Adding 10 to each gives 7 and 15. The distance is still 8. The following lemma asks Lean to prove this for any two ordered integers and any shift, including a negative one.</p>
+<figure><figcaption>example/offsets.ads · SPARK</figcaption><pre>with SPARK.Big_Integers; use SPARK.Big_Integers;
+
+package Offsets
+  with SPARK_Mode
+is
+   function Shift (X, Delta_X : Big_Integer) return Big_Integer
+   is (X + Delta_X);
+
+   procedure Lemma_Distance (X, Y, Delta_X : Big_Integer)
+   with
+     Ghost,
+     Global =&gt; null,
+     Pre    =&gt; X &lt;= Y,
+     Post   =&gt; Shift (Y, Delta_X) - Shift (X, Delta_X) = abs (X - Y);
+end Offsets;</pre></figure>
+<p>The premise <code>X &lt;= Y</code> fixes the order of the endpoints. We need that fact because the left side of the postcondition is a signed difference and the right side is an absolute value.</p>
+<figure class="lean"><figcaption>Offsets.lean · exact output</figcaption><pre>def Ada.Offsets.Shift (X' Delta_X' : Int) : Int :=
+  (X' + Delta_X')
+
+def Ada.Offsets.Lemma_Distance : Prop :=
+  ∀ (X' Y' Delta_X' : Int), (X' ≤ Y') → (((Ada.Offsets.Shift Y' Delta_X') - (Ada.Offsets.Shift X' Delta_X')) = (Int.natAbs (X' - Y') : Int))</pre></figure>
+<p>Lean’s <code>Int.natAbs</code> returns a natural number. The type annotation converts that value back to <code>Int</code> so that the comparison has the same type on both sides.</p>
+<figure class="lean"><figcaption>example/OffsetsProof.lean · handwritten</figcaption><pre>import Offsets
+
+theorem lemma_distance : Ada.Offsets.Lemma_Distance := by
+  intro x y d order
+  unfold Ada.Offsets.Shift
+  omega
+
+#print axioms lemma_distance</pre></figure>
+<p>Unfolding <code>Shift</code> exposes the two additions. The <code>omega</code> tactic uses the order premise to prove the arithmetic identity. If you remove that premise, taking <code>X = 5</code> and <code>Y = −3</code> makes the signed difference −8 and the distance 8.</p>
+<h3>Which operations cross the boundary?</h3>
+<table>
+<thead><tr><th>Ada</th><th>Lean</th></tr></thead>
+<tbody>
+<tr><td><code>Big_Integer</code>, <code>Valid_Big_Integer</code></td><td>Both map to <code>Int</code> under the validity assumption below.</td></tr>
+<tr><td><code>16#FF#</code></td><td><code>(255 : Int)</code> when the expected type is a big integer. Libadalang decodes the Ada literal.</td></tr>
+<tr><td><code>+</code>, <code>-</code>, <code>*</code></td><td>Integer addition, subtraction and multiplication. Unary plus preserves the value and unary minus negates it.</td></tr>
+<tr><td><code>abs</code>, <code>Min</code>, <code>Max</code></td><td>Absolute value, minimum and maximum on mathematical integers.</td></tr>
+<tr><td><code>=</code>, <code>/=</code>, <code>&lt;</code>, <code>&lt;=</code>, <code>&gt;</code>, <code>&gt;=</code></td><td>A proposition in a contract, or a Boolean computed with <code>decide</code> in a value expression.</td></tr>
+</tbody></table>
+<p>Ada needs enough context to resolve a literal. For a conditional with only literal branches, give each branch the intended type, as in <code>(if B then Big_Integer'(1) else Big_Integer'(0))</code>. Qualification names the type directly. The conversion <code>To_Big_Integer (1)</code> would introduce a bounded <code>Integer</code> argument and is rejected.</p>
+<aside><strong>Validity is an assumption.</strong> Every big integer entering the model must be valid, including those inside records. The operators take <code>Valid_Big_Integer</code>, whose predicate checks validity. Lean has no invalid <code>Int</code>. The translator assumes the predicate holds and generates no proof of it. The additional bounds of <code>Big_Natural</code> and <code>Big_Positive</code> are outside this assumption, so both subtypes are rejected.</aside>
+</section>
 <section id="limits">
-<div class="step">06 &nbsp; / &nbsp; The accepted fragment</div>
+<div class="step">07 &nbsp; / &nbsp; The accepted fragment</div>
 <h2>Every expression must be total</h2>
 <p>The entry point is one unambiguous function or procedure directly in a library package’s visible part or body. The translator accepts ASCII identifiers and explicit or inherited <code>SPARK_Mode</code> On.</p>
 <ul>
-<li>Parameters must be plain <code>in</code> parameters without defaults. Parameters, results and initialized constants can use <code>Standard.Boolean</code>, enumerations with identifier literals, and plain records with supported fields.</li>
-<li>Records can nest and may be empty. Field selection and complete positional, named, grouped and <code>others</code> aggregates are supported. A qualification must name the type itself. Discriminants, tagged or limited records, component defaults, <code>&lt;&gt;</code>, type aspects, predicates and private types are outside this fragment.</li>
+<li>Parameters must be plain <code>in</code> parameters without defaults. Parameters, results and initialized constants can use <code>Standard.Boolean</code>, enumerations with identifier literals, plain records with supported fields and the two big integer types above.</li>
+<li>Records can nest and may be empty. Field selection and complete positional, named, grouped and <code>others</code> aggregates are supported. A qualification must name the type itself. Discriminants, tagged or limited records, component defaults, <code>&lt;&gt;</code>, type aspects, predicates and private types in user code are outside this fragment.</li>
 <li>Expression functions may call other expression functions positionally. Separate expression completions are allowed. Recursion, mutable state, function contracts and imperative function bodies are rejected.</li>
 <li>Expressions can use literals, references, parentheses, <code>if</code> with optional <code>elsif</code>, predefined <code>not</code>, <code>and</code>, <code>and then</code>, <code>or</code>, <code>or else</code>, <code>xor</code>, <code>=</code> and <code>/=</code>.</li>
 <li>A procedure is allowed only as the selected lemma. It needs explicit <code>Ghost</code>, <code>Global =&gt; null</code> and <code>Post</code> aspects. An optional <code>Pre</code> becomes the premise. Contract pragmas are unsupported.</li>
@@ -244,28 +293,30 @@ end Model;</pre></figure>
 <figure><figcaption>Standard error · model.ads:F</figcaption><pre>translation failed: F -&gt; Middle -&gt; Risky
 model.ads:3:20: unsupported aspect Pre</pre></figure>
 </div>
-<p>Both branches are traversed, even with a constant guard. The translator generates no runtime safety obligations. It rejects expressions outside the fragment, including arrays, constrained subtypes, arithmetic, conversions, quantifiers and SPARKlib calls.</p>
+<p>Both branches are traversed, even with a constant guard. The translator generates no runtime safety obligations. It rejects expressions outside the fragment, including arrays, constrained subtypes, bounded integer arithmetic, division, <code>mod</code>, <code>rem</code>, exponentiation, conversions and quantifiers. SPARKlib support is limited to the big integer operations listed above.</p>
 </section>
 <section id="trust">
-<div class="step">07 &nbsp; / &nbsp; Trust boundary</div>
+<div class="step">08 &nbsp; / &nbsp; Trust boundary</div>
 <h2>What the proof establishes</h2>
 <p>Lean checks the handwritten theorem against the generated definitions. The intended correspondence assumes well-formed SPARK, fully initialized, valid inputs and successful elaboration. The model describes values and truth conditions. It omits execution cost, resource exhaustion, assertion policies and program elaboration.</p>
 <p>Libadalang’s project and name resolution, GNATprove’s SPARK legality checks and the Python translation are trusted. Use matching source files, project settings and tools. The translator requires SPARK mode on the declarations it visits and runs <code>gnatprove --mode=check_all</code> on reached units before printing the module.</p>
+<p>The bridge trusts the installed big integer specifications and their mathematical interpretation. In the full profile, <code>SPARK.Big_Integers</code> renames <code>Ada.Numerics.Big_Numbers.Big_Integers</code>. The light profile provides a separate ghost package. The translator checks the resolved declaration against the selected runtime or the light library sources. It never exports their private implementations.</p>
 <aside><strong>The proof runs are independent.</strong> GNATprove’s legality check does not establish the postcondition. Lean checks the exported statement. The bridge neither verifies the procedure implementation nor sends results back to GNATprove.</aside>
 </section>
 <section id="run">
-<div class="step">08 &nbsp; / &nbsp; Reproduction</div>
+<div class="step">09 &nbsp; / &nbsp; Reproduction</div>
 <h2>Run the examples</h2>
-<p>From <code>experiments/spark_to_lean</code>, use Python 3.10+ with Libadalang, a matching GNAT and GNATprove installation, and Lean 4. Both proofs use Lean’s standard environment.</p>
+<p>From <code>experiments/spark_to_lean</code>, use Python 3.10+ with Libadalang, matching GNAT, GNATprove and SPARKlib installations, and Lean 4. Make sure GPR can find <code>sparklib_internal.gpr</code> and <code>sparklib_light_internal.gpr</code>. All three proofs use Lean’s standard environment.</p>
 <figure><figcaption>Shell · build and verify</figcaption><pre>make prove
 make test
 make flow</pre></figure>
-<p><code>make prove</code> builds <code>Generated.lean</code> and <code>Signals.lean</code> in <code>example/obj</code> and checks both handwritten proofs. <code>make test</code> exercises translation, Boolean output stability, nested record equality, overloaded enumeration literals, the changed contract and rejection cases in temporary projects. <code>make flow</code> runs Ada flow analysis on both examples.</p>
+<p><code>make prove</code> builds <code>Generated.lean</code>, <code>Signals.lean</code> and <code>Offsets.lean</code> in <code>example/obj</code> and checks all three handwritten proofs. <code>make test</code> exercises translation, Boolean output stability, nested record equality, overloaded enumeration literals, both big integer profiles, the changed contract and rejection cases in temporary projects. <code>make flow</code> runs Ada flow analysis on all three examples.</p>
 <figure><figcaption>Shell · inspect the exports</figcaption><pre>python3 -B translate.py -P example/demo.gpr example/switches.ads:Lemma_Open
-python3 -B translate.py -P example/demo.gpr example/signals.ads:Lemma_Disabled</pre></figure>
+python3 -B translate.py -P example/demo.gpr example/signals.ads:Lemma_Disabled
+python3 -B translate.py -P example/demo.gpr example/offsets.ads:Lemma_Distance</pre></figure>
 <p>Replace <code>Lemma_Open</code> with <code>Output</code> to see just the two function definitions. On failure, the tool exits with an error and leaves standard output empty.</p>
 </section>
-<footer><a href="#top">Back to top ↑</a> &nbsp; · &nbsp; <a href="translate.py">Translator</a> &nbsp; · &nbsp; <a href="test.py">Tests</a> &nbsp; · &nbsp; <a href="example/Proof.lean">Switch proof</a> &nbsp; · &nbsp; <a href="example/SignalsProof.lean">Signal proof</a></footer>
+<footer><a href="#top">Back to top ↑</a> &nbsp; · &nbsp; <a href="translate.py">Translator</a> &nbsp; · &nbsp; <a href="test.py">Tests</a> &nbsp; · &nbsp; <a href="example/Proof.lean">Switch proof</a> &nbsp; · &nbsp; <a href="example/SignalsProof.lean">Signal proof</a> &nbsp; · &nbsp; <a href="example/OffsetsProof.lean">Distance proof</a></footer>
 </main></div>
 <script>
 const demo = document.querySelector('.demo')

@@ -80,9 +80,12 @@ def aspects(decl, lemma=False):
                 # A local constant may hide Standard.True.
                 ghost = value.p_referenced_decl() if isinstance(value, lal.Name) else None
                 require(
-                    ghost is not None
-                    and ghost.unit == value.p_standard_unit
-                    and ghost.p_defining_name.text.lower() in ("true", "static"),
+                    ghost is not None and ghost.unit == value.p_standard_unit
+                    # Standard.Static is synthetic and can have empty source text.
+                    and (
+                        ghost.p_defining_name.text.lower() == "true"
+                        or isinstance(ghost, lal.AssertionLevelDecl)
+                    ),
                     item,
                     "expected Ghost",
                 )
@@ -125,8 +128,37 @@ OPS = {
 }
 
 
+BIG_TYPES = {"big_integer", "valid_big_integer"}
+BIG_RELATIONS = {"=": "=", "/=": "≠", "<": "<", "<=": "≤", ">": ">", ">=": "≥"}
+
+
+def big_operation(member, args, prop, site):
+    """Only total operations on valid big integers have a mathematical model."""
+    op = member.strip('"')
+    if len(args) == 1:
+        x = args[0]
+        if op == "+":
+            return x
+        if op == "-":
+            return f"(-{x})"
+        if op == "abs":
+            return f"(Int.natAbs {x} : Int)"
+    if len(args) == 2:
+        x, y = args
+        if op in ("+", "-", "*"):
+            return f"({x} {op} {y})"
+        if op in ("min", "max"):
+            return f"({op} {x} {y})"
+        if op in BIG_RELATIONS:
+            relation = f"({x} {BIG_RELATIONS[op]} {y})"
+            return relation if prop else f"(decide {relation})"
+    require(False, site, f"unsupported big integer operation {member}")
+
+
 class Translation:
-    def __init__(self):
+    def __init__(self, project):
+        self.project = project
+        self.big_packages = set()
         self.active = []
         self.names = {}
         self.definitions = {}
@@ -169,16 +201,47 @@ class Translation:
             require(decl.p_resolve_names, decl, "name resolution failed")
         self.sources.add(Path(decl.unit.filename).name)
 
+    def big_member(self, decl):
+        """Recognize declarations by their resolved library unit and source."""
+        if decl is None:
+            return None
+        package = decl.p_parent_basic_decl
+        if not isinstance(package, lal.PackageDecl) or not package.p_is_compilation_unit_root:
+            return None
+        unit = package.p_canonical_fully_qualified_name
+        if package not in self.big_packages:
+            if unit == "ada.numerics.big_numbers.big_integers":
+                # Full SPARK.Big_Integers renames this runtime unit.
+                modes = lal.SourceFilesMode
+                sources = set(self.project.source_files(modes.whole_project_with_runtime))
+                sources.difference_update(self.project.source_files(modes.whole_project))
+            elif unit == "spark.big_integers":
+                # The light profile declares its own ghost type and operations.
+                light = lal.GPRProject("sparklib_light_internal.gpr")
+                sources = light.source_files(lal.SourceFilesMode.root_project)
+            else:
+                return None
+            require(
+                str(Path(decl.unit.filename).resolve()) in sources,
+                decl,
+                "unrecognized Big_Integers source",
+            )
+            self.big_packages.add(package)
+        # The implicit "/=" has no source text for its defining name.
+        return decl.p_canonical_fully_qualified_name.removeprefix(unit + ".")
+
     def type_name(self, decl, site):
         if decl == site.p_bool_type:
             return "Bool"
+        if self.big_member(decl) in BIG_TYPES:
+            return "Int"
         require(
             isinstance(decl, lal.ConcreteTypeDecl)
             and decl.unit != site.p_standard_unit
             and isinstance(decl.f_type_def, (lal.EnumTypeDef, lal.RecordTypeDef))
             and decl == decl.p_canonical_part(),
             site,
-            "expected Standard.Boolean, enumeration or plain record",
+            "expected Standard.Boolean, Big_Integer, enumeration or plain record",
         )
         return self.visit(decl)
 
@@ -353,6 +416,17 @@ class Translation:
         return f"({{ {', '.join(items)} }} : {typ})"
 
     def expr(self, e, env, prop=False):
+        # Even in a Big_Integer context LAL reports universal_integer for
+        # literals and their surrounding parentheses. Never map it globally.
+        if isinstance(e, lal.ParenExpr):
+            return self.expr(e.f_expr, env, prop)
+        if isinstance(e, lal.IntLiteral):
+            require(
+                self.big_member(e.p_expected_expression_type) in BIG_TYPES,
+                e,
+                "expected a Big_Integer literal",
+            )
+            return f"({e.p_denoted_value} : Int)"
         typ = self.type_name(e.p_expression_type, e)
         require(not prop or typ == "Bool", e, "expected Boolean expression")
         if isinstance(e, lal.QualExpr):
@@ -366,12 +440,15 @@ class Translation:
         if isinstance(e, (lal.Aggregate, lal.NullRecordAggregate)):
             require(e.p_expression_type in self.fields, e, "expected record aggregate")
             return self.aggregate(e, typ, env)
-        if isinstance(e, lal.ParenExpr):
-            return self.expr(e.f_expr, env, prop)
         if isinstance(e, (lal.UnOp, lal.BinOp)):
             op = e.f_op
+            decl = op.p_referenced_decl()
+            member = self.big_member(decl)
+            if member:
+                operands = [e.f_expr] if isinstance(e, lal.UnOp) else [e.f_left, e.f_right]
+                return big_operation(member, [self.expr(x, env) for x in operands], prop, op)
             # Built-in Boolean operators have no explicit declaration in LAL.
-            require(op.p_referenced_decl() is None, op, "overloaded operator")
+            require(decl is None, op, "overloaded operator")
             if isinstance(op, lal.OpNot):
                 return f"({'¬ ' if prop else '!'}{self.expr(e.f_expr, env, prop)})"
             require(type(op) in OPS, op, f"unsupported operator {op.text}")
@@ -392,12 +469,6 @@ class Translation:
                 tail = f"(if {test} then {value} else {tail})"
             return tail
 
-        value = self.reference(e, env)
-        if not prop:
-            return value
-        return value.capitalize() if value in ("true", "false") else f"({value} = true)"
-
-    def reference(self, e, env):
         args = []
         ref = e
         if isinstance(e, lal.CallExpr):
@@ -410,6 +481,16 @@ class Translation:
                     "expected positional argument",
                 )
                 args.append(self.expr(a.f_r_expr, env))
+            member = self.big_member(ref.p_referenced_decl())
+            if member:
+                return big_operation(member, args, prop, ref)
+
+        value = self.reference(ref, args, env)
+        if not prop:
+            return value
+        return value.capitalize() if value in ("true", "false") else f"({value} = true)"
+
+    def reference(self, ref, args, env):
         require(
             isinstance(ref, (lal.Identifier, lal.DottedName)),
             ref,
@@ -418,7 +499,7 @@ class Translation:
         d = ref.p_referenced_decl()
         require(d is not None, ref, f"unresolved name {ref.text}")
         if isinstance(d, lal.EnumLiteralDecl):
-            if d.unit == e.p_standard_unit:
+            if d.unit == ref.p_standard_unit:
                 return d.p_defining_name.text.lower()
             typ = self.type_name(d.p_parent_basic_decl, ref)
             return f"{typ}.{identifier(d.p_defining_name)}"
@@ -441,7 +522,7 @@ class Translation:
 def translate(project_file, selector):
     project = lal.GPRProject(project_file)
     root = entry_point(project, selector)
-    module = Translation()
+    module = Translation(project)
     try:
         module.visit(root)
     except Unsupported as error:

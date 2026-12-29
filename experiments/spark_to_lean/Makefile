@@ -12,13 +12,17 @@ build:
 	cd example/obj && $(LEAN) -DwarningAsError=true -o Generated.olean Generated.lean
 	$(PYTHON) -B translate.py -P example/demo.gpr example/signals.ads:Lemma_Disabled > example/obj/Signals.lean
 	cd example/obj && $(LEAN) -DwarningAsError=true -o Signals.olean Signals.lean
+	$(PYTHON) -B translate.py -P example/demo.gpr example/offsets.ads:Lemma_Distance > example/obj/Offsets.lean
+	cd example/obj && $(LEAN) -DwarningAsError=true -o Offsets.olean Offsets.lean
 
 prove: build
 	LEAN_PATH=example/obj $(LEAN) -DwarningAsError=true example/Proof.lean
 	LEAN_PATH=example/obj $(LEAN) -DwarningAsError=true example/SignalsProof.lean
+	LEAN_PATH=example/obj $(LEAN) -DwarningAsError=true example/OffsetsProof.lean
 
 flow:
-	$(GNATPROVE) -P example/demo.gpr --mode=flow
+	# Analyze the examples and use the installed SPARKlib contracts.
+	$(GNATPROVE) -P example/demo.gpr --mode=flow --no-subprojects
 
 test:
 	LEAN=$(LEAN) $(PYTHON) -B test.py
