@@ -1005,6 +1005,205 @@ def Ada.Model.Lemma : Prop :=
                 )
                 self.export("model.ads:F", "expected a power-of-two modulus")
 
+    def test_recursion(self):
+        self.export(["recursion.ads:Any_Set", "recursion.ads:Remaining"], module="Recursion")
+        self.check_example(
+            ("recursion.ads", "Recursion.lean"), "RecursionProof", "any_set_prefix"
+        )
+
+    def test_recursive_dependency(self):
+        # The variant belongs to the spec. Its formal and the completion's
+        # formal have different declaration identities and spelling.
+        self.big_model(
+            """
+          function Count (N : Big_Integer) return Big_Integer
+            with Subprogram_Variant => (Decreases => Max (N, 0));
+          procedure Lemma (N : Big_Integer) with Ghost, Global => null,
+            Post => Count (N) >= 0;
+        """
+        )
+        (self.work / "model.adb").write_text(
+            """
+          package body Model with SPARK_Mode is
+            function Count (n : Big_Integer) return Big_Integer is
+              (if n <= 0 then Big_Integer'(0) else 1 + Count (n - 1));
+            procedure Lemma (N : Big_Integer) is null;
+          end Model;
+        """
+        )
+        code = self.export(["model.ads:Lemma", "model.adb:Count"])
+        self.assertEqual(code.count("def Ada.Model.Count "), 1)
+        self.assertIn("termination_by sparkRank (max n'", code)
+        self.proof(
+            """
+          #guard Ada.Model.Count 4 == 4
+          #guard Ada.Model.Count (-3) == 0
+        """
+        )
+
+    def test_recursive_expressions(self):
+        self.big_model(
+            """
+          function Cursor (I, Last : Big_Integer) return Big_Integer is
+            (if I >= Last then I else Cursor (I + 1, Last))
+            with Subprogram_Variant => (Decreases => Max (Last - I, 0));
+          function Fib (N : Big_Integer) return Big_Integer is
+            (if N <= 1 then N else Fib (N - 1) + Fib (N - 2))
+            with Subprogram_Variant => (Decreases => Max (N, 0));
+        """
+        )
+        code = self.export(["model.ads:Cursor", "model.ads:Fib"])
+        self.assertEqual(code.count("private abbrev sparkRank"), 1)
+        self.proof(
+            """
+          #guard Ada.Model.Cursor (-2) 2 == 2
+          #guard Ada.Model.Fib 7 == 13
+        """
+        )
+
+    def test_discrete_variants(self):
+        self.model(
+            """
+          type Word is mod 2 ** 32;
+          function Down (X : Word) return Boolean is (X = 0 or else Down (X - 1))
+            with Subprogram_Variant => (Decreases => X);
+          function Up (X : Word) return Boolean is
+            (if X < 5 then Up (X + 1) else X = 5)
+            with Subprogram_Variant => (Increases => X);
+          type State is (Zulu, Alpha, Ended);
+          function Forward (S : State) return Boolean is
+            (case S is when Zulu => Forward (Alpha), when Alpha => Forward (Ended),
+             when Ended => True)
+            with Subprogram_Variant => (Increases => S);
+          function Backward (S : State) return Boolean is
+            (case S is when Zulu => True, when Alpha => Backward (Zulu),
+             when Ended => Backward (Alpha))
+            with Subprogram_Variant => (Decreases => S);
+          function Onward (B : Boolean) return Boolean is (B or else Onward (True))
+            with Subprogram_Variant => (Increases => B);
+          function Offward (B : Boolean) return Boolean is (B and then Offward (False))
+            with Subprogram_Variant => (Decreases => B);
+        """
+        )
+        names = ("Down", "Up", "Forward", "Backward", "Onward", "Offward")
+        code = self.export(["model.ads:" + name for name in names])
+        self.assertNotIn("sparkRank", code)
+        self.assertNotIn("sparkGet", code)
+        self.assertIn("termination_by 2^32 - 1 - X'.toNat", code)
+        self.assertIn("| .Zulu' => 0 | .Alpha' => 1 | .Ended' => 2", code)
+        self.proof(
+            """
+          open Ada.Model
+          #guard Down 4 && Up 2 && !Up 6
+          #guard Forward .Zulu' && Backward .Ended'
+          #guard Onward false && !Offward true
+        """
+        )
+
+    def test_sequence_variant(self):
+        self.bits_model(
+            """
+          function Clear (S : Sequence) return Sequence is
+            (if Length (S) = 0 then S else Clear (Empty_Sequence))
+            with Subprogram_Variant => (Decreases => Length (S));
+        """
+        )
+        self.export("model.ads:Clear")
+        self.proof("#guard Ada.Model.Clear [true, false] == []\n")
+
+    def test_reject_big_variants(self):
+        for variant, error in [
+            ("Decreases => N", "unproved variant nonnegativity"),
+            ("Increases => N", "Big_Integer variant must decrease"),
+            ("Decreases => Max (N, 0), Decreases => Max (N, 0)", "single numeric"),
+            ("Decreases => Max (N, 0) / 2", "unsupported"),
+            ("Decreases => Max (N + 1, 2)", "unproved recursive decrease"),
+        ]:
+            with self.subTest(variant=variant):
+                self.big_model(
+                    f"""
+                  function F (N : Big_Integer) return Boolean is (N <= 0 or else F (N - 1))
+                    with Subprogram_Variant => ({variant});
+                """
+                )
+                self.export(["recursion.ads:Remaining", "model.ads:F"], error)
+
+    def test_reject_recursive_calls(self):
+        for expr, variant in [
+            ("F (N - 1)", "Decreases"),
+            ("F (N + 1)", "Increases"),
+            ("N = 0 or else F (N + 1)", "Increases"),
+            ("N = 0 or F (N - 1)", "Decreases"),
+            ("N /= 0 and F (N - 1)", "Decreases"),
+            ("if N = 0 then True else F (N + 1)", "Decreases"),
+            ("(declare X : constant Boolean := F (N - 1); begin True)", "Decreases"),
+        ]:
+            with self.subTest(expr=expr):
+                self.model(
+                    f"""
+                  type Byte is mod 256;
+                  function F (N : Byte) return Boolean is ({expr})
+                    with Subprogram_Variant => ({variant} => N);
+                """
+                )
+                self.export("model.ads:F", "unproved recursive decrease")
+
+    def test_reject_recursive_dependencies(self):
+        for declarations, message in [
+            ("function F (B : Boolean) return Boolean is (F (not B));", "recursive dependency"),
+            (
+                """
+              function F (B : Boolean) return Boolean is (B)
+                with Subprogram_Variant => (Increases => B);
+             """,
+                "variant without recursive call",
+            ),
+            (
+                """
+              function F (B : Boolean) return Boolean is (B or else F (True))
+                with Subprogram_Variant => (Increases => F (B));
+             """,
+                "recursive dependency",
+            ),
+            (
+                """
+              function F (B : Boolean) return Boolean is (B or else F (True))
+                with Pre => B, Subprogram_Variant => (Increases => B);
+             """,
+                "unsupported aspect Pre",
+            ),
+            (
+                """
+              function F (B : Boolean) return Boolean is (B or else F (True))
+                with Subprogram_Variant => (Structural => B);
+             """,
+                "expected Decreases or Increases",
+            ),
+        ]:
+            with self.subTest(declarations=declarations):
+                self.model(declarations)
+                self.export("model.ads:F", message)
+
+    def test_reject_mutual_recursion(self):
+        self.model(
+            """
+          function F (B : Boolean) return Boolean with
+            Subprogram_Variant => (Increases => B);
+          function G (B : Boolean) return Boolean with
+            Subprogram_Variant => (Increases => B);
+        """
+        )
+        (self.work / "model.adb").write_text(
+            """
+          package body Model with SPARK_Mode is
+             function F (B : Boolean) return Boolean is (B or else G (True));
+             function G (B : Boolean) return Boolean is (B or else F (True));
+          end Model;
+        """
+        )
+        error = self.export("model.ads:F", "recursive dependency")
+        self.assertIn("F -> G -> F", error)
+
     def test_dependency_path_even_in_dead_branch(self):
         self.model(
             """

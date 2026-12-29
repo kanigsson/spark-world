@@ -48,12 +48,23 @@ Addition, subtraction, negation and multiplication wrap. Comparisons are
 unsigned. Bitwise `and`, `or`, `xor` and `not` preserve the width. Literals
 must fit. Narrowing, conversions, division and remainders are excluded.
 
+A directly recursive expression function needs one numeric
+`Subprogram_Variant` aspect. Big integers support `Decreases` only.
+Modular integers, enumerations and Boolean support both directions.
+Lean checks that a big-integer measure is nonnegative on entry, including
+at the base case. For an unrestricted big integer `N`, a countdown can use
+`Decreases => Max (N, 0)` and recur at `N - 1` only while `N > 0`.
+Every recursive call must strictly lower the natural-number rank.
+The [recursion guide](guide.html#recursion) explains the ranks, wraparound
+and proof automation. Mutual recursion, structural and multi-component
+variants, and function preconditions and postconditions are excluded.
+
 Use Python 3.10+ with Libadalang, a matching GNAT and GNATprove installation
 with SPARKlib, and Lean 4. GPR must find `sparklib_internal.gpr` for the
 examples and `sparklib_light_internal.gpr` for the light profile test.
 The translator invokes GNATprove in SPARK legality mode with
 `--subdirs=spark_to_lean` to preserve existing proof results. If the export
-contains a read, it also runs Lean on the whole module before printing it.
+contains a read or recursion, it also runs Lean on the whole module before printing it.
 Set the `LEAN` environment variable for direct invocations if needed.
 Run these commands from this directory.
 
@@ -67,8 +78,9 @@ make flow
 proof](example/Proof.lean), [signal proof](example/SignalsProof.lean),
 [distance proof](example/OffsetsProof.lean), [append proof](example/HistoriesProof.lean),
 [wraparound proof](example/CountersProof.lean),
-[traffic-light history proof](example/CyclesProof.lean) and
-[guarded read proofs](example/LookupsProof.lean).
+[traffic-light history proof](example/CyclesProof.lean),
+[guarded read proofs](example/LookupsProof.lean) and
+[recursion proofs](example/RecursionProof.lean).
 `make flow` runs GNATprove flow analysis on the examples.
 Set `PYTHON`, `LEAN` and `GNATPROVE` in an untracked
 `local.mk` to select tools.
@@ -76,7 +88,7 @@ Set `PYTHON`, `LEAN` and `GNATPROVE` in an untracked
 For a different entry point, pass the GPR project and a case-insensitive
 subprogram name in a project source. The file path is relative to the current
 directory. The first command exports a function without its callers. The
-other commands export lemmas.
+last exports two recursive functions together. The others export lemmas.
 
 ```sh
 python3 -B translate.py -P example/demo.gpr example/switches.ads:Output
@@ -86,6 +98,7 @@ python3 -B translate.py -P example/demo.gpr example/histories.ads:Lemma_Append
 python3 -B translate.py -P example/demo.gpr example/counters.ads:Lemma_Wrap
 python3 -B translate.py -P example/demo.gpr example/cycles.ads:Lemma_Advance
 python3 -B translate.py -P example/demo.gpr example/lookups.ads:Lemma_Read
+python3 -B translate.py -P example/demo.gpr example/recursion.ads:Any_Set example/recursion.ads:Remaining
 ```
 
 Pass several `FILE:NAME` arguments to export a single Lean module. Shared types

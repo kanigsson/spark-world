@@ -73,7 +73,7 @@ def identifier(name):
 CONTRACT_PRAGMAS = ("pre", "post", "precondition", "postcondition", "contract_cases")
 
 
-def aspects(decl, lemma=False):
+def aspects(decl, lemma=False, *, function=False):
     result = {}
     for item in decl.f_aspects.f_aspect_assocs if decl.f_aspects else ():
         key = item.f_id.text.lower()
@@ -94,6 +94,15 @@ def aspects(decl, lemma=False):
                     item,
                     "expected Ghost",
                 )
+        elif function and key == "subprogram_variant":
+            require(
+                isinstance(value, lal.Aggregate)
+                and not value.f_ancestor_expr
+                and len(value.f_assocs) == 1,
+                item,
+                "expected a single numeric Subprogram_Variant",
+            )
+            require(item.p_resolve_names, item, "variant resolution failed")
         elif lemma and key in ("pre", "post"):
             require(
                 value is not None and item.p_resolve_names, item, "contract resolution failed"
@@ -104,7 +113,7 @@ def aspects(decl, lemma=False):
         result[key] = value
 
     # Pragmas may supply additional contracts even when aspects are present.
-    for key in (*CONTRACT_PRAGMAS, "import"):
+    for key in (*CONTRACT_PRAGMAS, "import", "subprogram_variant"):
         pragma = decl.p_get_pragma(key)
         require(not pragma, pragma, f"unsupported pragma {key}")
     if isinstance(decl, lal.SubpBody):
@@ -242,6 +251,11 @@ local macro "spark_bounds " site:str : tactic => do
     | fail $msg)"""
 
 
+# Int.toNat truncates negative values. Check the SPARK entry obligation
+# before conversion, independently of any guards in the function body.
+RANK_SUPPORT = "private abbrev sparkRank (v : Int) (_ : 0 ≤ v) : Nat := v.toNat"
+
+
 class Translation:
     def __init__(self, project):
         self.project = project
@@ -256,6 +270,12 @@ class Translation:
         self.used_locals = set()
         # Lexical ancestors only. A caller never supplies facts to a callee.
         self.with_get = set()
+        self.with_recursion = set()
+        self.recursive = {}
+        self.uses_rank = False
+
+    def needs_guard(self, expr):
+        return expr in self.with_get or expr in self.with_recursion
 
     def visit(self, decl):
         if decl in self.names:
@@ -568,6 +588,50 @@ class Translation:
             lets.append(f"let {binder} : {typ} := {value}; ")
         return f"({''.join(lets)}{body})"
 
+    def variant(self, aspect, env):
+        assoc = aspect.f_assocs[0]
+        require(
+            isinstance(assoc, lal.AggregateAssoc)
+            and len(assoc.f_designators) == 1
+            and isinstance(assoc.f_designators[0], lal.Identifier),
+            assoc,
+            "expected a numeric variant",
+        )
+        direction = assoc.f_designators[0].text.lower()
+        require(
+            direction in ("decreases", "increases"), assoc, "expected Decreases or Increases"
+        )
+        increasing = direction == "increases"
+        expr = assoc.f_r_expr
+        value = self.expr(expr, env)
+        typ = expr.p_expression_type
+        if self.big_member(typ) in BIG_TYPES | {"big_natural", "big_positive"}:
+            require(not increasing, assoc, "Big_Integer variant must decrease")
+            self.uses_rank = True
+            msg = json.dumps(f"{location(expr)}: unproved variant nonnegativity")
+            return f"sparkRank {value} (by first | omega | grind | fail {msg})"
+        if is_modular(typ):
+            rank = f"{value}.toNat"
+            return f"2^{self.widths[typ]} - 1 - {rank}" if increasing else rank
+        if typ == expr.p_bool_type:
+            return (
+                f"(if {value} then 0 else 1 : Nat)"
+                if increasing
+                else f"(if {value} then 1 else 0 : Nat)"
+            )
+        require(
+            isinstance(typ, lal.ConcreteTypeDecl)
+            and isinstance(typ.f_type_def, lal.EnumTypeDef),
+            expr,
+            "expected a discrete or Big_Integer variant",
+        )
+        literals = typ.f_type_def.f_enum_literals
+        arms = []
+        for i, literal in enumerate(literals):
+            score = len(literals) - 1 - i if increasing else i
+            arms.append(f"| .{identifier(literal.p_defining_name)} => {score}")
+        return f"(match {value} with {' '.join(arms)} : Nat)"
+
     def definition(self, decl, name):
         self.check_part(decl)
         if isinstance(decl, lal.ConcreteTypeDecl):
@@ -579,7 +643,7 @@ class Translation:
         spec = decl.f_subp_spec
         lemma = isinstance(spec.f_subp_kind, lal.SubpKindProcedure)
         require(not lemma or len(self.active) == 1, decl, "procedure dependency")
-        contract = aspects(decl, lemma)
+        contract = aspects(decl, lemma, function=not lemma)
         env, binders = self.parameters(spec)
         body = decl.p_next_part_for_decl() if isinstance(decl, lal.SubpDecl) else decl
         if lemma and body:
@@ -590,7 +654,10 @@ class Translation:
             )
         if body and body != decl:
             self.check_part(body)
-            aspects(body)
+            completion = aspects(body, function=not lemma)
+            if "subprogram_variant" in completion:
+                require("subprogram_variant" not in contract, body, "duplicate variant")
+                contract["subprogram_variant"] = completion["subprogram_variant"]
 
         if lemma:
             prefix = f"∀ {binders}, " if env else ""
@@ -606,9 +673,23 @@ class Translation:
         require(isinstance(body, lal.ExprFunction), decl, "expected an expression function")
         if body != decl:
             self.subtype(body.f_subp_spec.f_subp_returns)
-            env, binders = self.parameters(body.f_subp_spec)
+            body_env, binders = self.parameters(body.f_subp_spec)
+            # A specification and its completion have distinct formal nodes.
+            require(len(env) == len(body_env), body, "incompatible completion parameters")
+            env = dict(zip(env, body_env.values())) | body_env
+        annotation = contract.get("subprogram_variant")
+        if annotation:
+            # A variant cannot call the function whose termination it justifies.
+            measure = self.variant(annotation, env)
+            self.recursive[decl] = name
         args = f" {binders}" if binders else ""
-        return f"def {name}{args} : {result} :=\n  {self.expr(body.f_expr, env)}"
+        value = self.expr(body.f_expr, env)
+        source = f"def {name}{args} : {result} :=\n  {value}"
+        if annotation:
+            require(body in self.with_recursion, annotation, "variant without recursive call")
+            msg = json.dumps(f"{location(annotation)}: unproved recursive decrease for {name}")
+            source += f"\ntermination_by {measure}\ndecreasing_by all_goals first | grind | fail {msg}"
+        return source
 
     def record_update(self, e, typ, env):
         fields = self.fields[e.p_expression_type]
@@ -689,8 +770,13 @@ class Translation:
                 arms.append(f"| {' | '.join(patterns)} => {value}")
             else:
                 require(arm.f_expr not in self.with_get, arm, "Get in redundant case arm")
+                require(
+                    arm.f_expr not in self.with_recursion,
+                    arm,
+                    "recursive call in redundant case arm",
+                )
         require(not remaining, e, "incomplete enumeration case")
-        guard = "_h : " if e in self.with_get else ""
+        guard = "_h : " if self.needs_guard(e) else ""
         return f"(match {guard}{subject} with {' '.join(arms)})"
 
     def expr(self, e, env, prop=False):
@@ -818,7 +904,7 @@ class Translation:
             left = self.expr(e.f_left, env, logical)
             right = self.expr(e.f_right, env, logical)
             # Only short-circuit operators guard their right operand.
-            if e.f_right in self.with_get:
+            if self.needs_guard(e.f_right):
                 if isinstance(op, lal.OpAndThen):
                     return f"(if _h : {left} then {right} else {'False' if prop else 'false'})"
                 if isinstance(op, lal.OpOrElse):
@@ -835,7 +921,7 @@ class Translation:
             for arm in reversed([e, *e.f_alternatives]):
                 test = self.expr(arm.f_cond_expr, env)
                 value = self.expr(arm.f_then_expr, env, prop)
-                guard = "_h : " if e in self.with_get else ""
+                guard = "_h : " if self.needs_guard(e) else ""
                 tail = f"(if {guard}{test} then {value} else {tail})"
             return tail
 
@@ -868,7 +954,12 @@ class Translation:
             require(formal in env, ref, "unexpected formal")
             value = env[formal]
         elif isinstance(d, (lal.ExprFunction, lal.SubpDecl, lal.ObjectDecl, lal.SubpBody)):
-            value = self.visit(d.p_canonical_part())
+            target = d.p_canonical_part()
+            if target == self.active[-1] and target in self.recursive:
+                self.with_recursion.update(ref.parents())
+                value = self.recursive[target]
+            else:
+                value = self.visit(target)
             if args:
                 value = f"({value} {' '.join(args)})"
         else:
@@ -907,9 +998,12 @@ def translate(project_file, selector, *others):
     if check.returncode:
         raise Unsupported("GNATprove SPARK legality check failed")
     source = "\n\n".join(module.definitions.values())
+    if module.uses_rank:
+        source = RANK_SUPPORT + "\n\n" + source
     if module.with_get:
-        # Do not export a module with outstanding safety obligations.
         source = GET_SUPPORT + "\n\n" + source
+    if module.with_get or module.recursive:
+        # Do not export a module with outstanding safety obligations.
         lean = subprocess.run(
             [os.environ.get("LEAN", "lean"), "-DwarningAsError=true", "--stdin"],
             input=source,
@@ -917,8 +1011,15 @@ def translate(project_file, selector, *others):
             capture_output=True,
         )
         if lean.returncode:
+            checks = []
+            if module.with_get:
+                checks.append("Get requires 1 ≤ position ≤ Length (S)")
+            if module.recursive:
+                checks.append("recursion requires a strictly decreasing natural rank")
             raise Unsupported(
-                "Lean check failed (Get requires 1 ≤ position ≤ Length (S))\n"
+                "Lean check failed ("
+                + ", ".join(checks)
+                + ")\n"
                 + (lean.stdout + lean.stderr).rstrip()
             )
     return source

@@ -107,6 +107,12 @@ summary:hover{text-decoration:underline}
 #reader p{max-width:unset}
 #reader .values div{flex-basis:138px}
 @media(max-width:570px){#reader .values div{flex-basis:43%}#reader strong{font-size:14px}#reader select{font-size:14px}}
+#ranks{display:flex;gap:7px;flex-wrap:wrap;margin:16px 0}
+#ranks div{flex:1 1 88px;text-align:center;background:white;border-radius:5px;padding:10px 3px;font:14px/1.7 var(--mono)}
+#ranks b{display:block;color:var(--green)}
+#ranks .jump-up{background:#fff1df;border:1px solid #b05d32}
+#ranks .jump-up b{color:#913800}
+@media(max-width:570px){#ranks div{flex-basis:72px;font-size:12px}#countdown .range{gap:5px}}
 </style>
 </head>
 <body id="top">
@@ -141,6 +147,7 @@ summary:hover{text-decoration:underline}
 <a href="#sequences">Sequences</a>
 <b>Verification</b>
 <a href="#access">Guarded reads</a>
+<a href="#recursion">Recursive functions</a>
 <a href="#regexp">Regexp case study</a>
 <a href="#trust">Scope and assumptions</a>
 <a href="#examples">Worked proofs</a>
@@ -159,9 +166,9 @@ with Ghost, Global =&gt; null,
 <figure class="lean"><figcaption>Lean · shape of the claim</figcaption><pre>def Lemma : Prop :=
   ∀ (x : T), P x = true → Q x = true</pre></figure>
 </div>
-<p>The Python translator uses Libadalang to resolve names in the selected GPR project. It follows calls, field types, constants and contract expressions, emitting each definition once before its users. GNATprove checks SPARK legality of the reached source units before the tool writes any Lean. When a dependency uses <code>Get</code>, the translator also asks Lean to <a href="#access">check every read</a> before export.</p>
+<p>The Python translator uses Libadalang to resolve names in the selected GPR project. It follows calls, field types, constants and contract expressions, emitting each definition once before its users. GNATprove checks SPARK legality of the reached source units before the tool writes any Lean. For modules with guarded reads or recursion, Lean also checks <a href="#access">each read</a> and <a href="#recursion">termination</a> before export.</p>
 <ul>
-<li><strong>Functions</strong> have expression bodies, positional calls and plain <code>in</code> parameters without defaults. A separate declaration may have an expression function completion. The translator rejects function contracts, recursion and mutable state.</li>
+<li><strong>Functions</strong> have expression bodies, positional calls and plain <code>in</code> parameters without defaults. A separate declaration may have an expression function completion. Direct recursion needs a <a href="#recursion">checked variant</a>. The translator rejects function preconditions, postconditions and mutable state.</li>
 <li><strong>Package constants</strong> become Lean definitions. Each declaration must initialize one nonaliased constant of a supported type. The translator follows references in its initializer just as it does for a function body.</li>
 <li><strong>Procedures</strong> can appear only at the root. They require explicit <code>Ghost</code>, <code>Global =&gt; null</code> and <code>Post</code> aspects. Without <code>Pre</code>, the conclusion stands alone. The procedure body contributes no proof.</li>
 <li><strong>Names</strong> come from resolved declarations. The translator uses ASCII identifiers, qualifies global names under <code>Ada</code> and adds an apostrophe to field, constructor, parameter and local names to avoid Lean keywords.</li>
@@ -231,7 +238,7 @@ with Ghost, Global =&gt; null,
 <tr><td><code>xor</code></td><td><code>x != y</code></td><td><code>x ≠ y</code></td></tr>
 <tr><td><code>=</code>, <code>/=</code></td><td><code>==</code>, <code>!=</code></td><td><code>=</code>, <code>≠</code></td></tr>
 </tbody></table>
-<p>These are the usual forms. When the right operand contains a <a href="#access">guarded read</a>, <code>and then</code> and <code>or else</code> use a Lean conditional to make the left operand’s result available as evidence. Numeric comparisons and sequence prefix tests use <code>decide</code> when a Boolean result is needed.</p>
+<p>These are the usual forms. When the right operand contains a <a href="#access">guarded read</a> or <a href="#recursion">recursive call</a>, <code>and then</code> and <code>or else</code> use a Lean conditional to make the left operand’s result available as evidence. Numeric comparisons and sequence prefix tests use <code>decide</code> when a Boolean result is needed.</p>
 <h3 id="switch">Try the premise of a lemma</h3>
 <p>A switch passes its input when ready and unblocked. Otherwise the output is false. The lemma promises <code>Output = Input</code> whenever the switch is open.</p>
 <div class="demo" hidden>
@@ -384,7 +391,7 @@ _h : decide (I' ≤ Int.ofNat S'.length) = true
 
 <h3>What the extension costs</h3>
 <ul>
-<li><strong>Translation.</strong> The exporter tracks expressions enclosing a read, preserves the relevant control flow and adds one proof argument per read. Functions keep ordinary result types. Exports without reads keep their existing spelling and require no Lean process during translation.</li>
+<li><strong>Translation.</strong> The exporter tracks expressions enclosing a read, preserves the relevant control flow and adds one proof argument per read. Functions keep ordinary result types. Exports without reads or recursion keep their existing spelling and require no Lean process during translation.</li>
 <li><strong>Verification.</strong> A module containing reads gets one helper, one local tactic and one extra Lean invocation before any output. A missing checker, warning or failed proof stops the export, including all requested roots. Recompiling the saved module checks those proofs again.</li>
 <li><strong>Proof maintenance.</strong> The extra hypotheses and Boolean conversions can make simplification longer. Changing a guard to a logically equivalent helper may require improving the tactic. The supported library contract and its mapping to list positions remain trusted.</li>
 </ul>
@@ -401,6 +408,82 @@ with Pre =&gt; Length (S) &gt; 0;</pre></figure>
   sparkGet s 1 (by omega)</pre></figure>
 </div>
 <p>This body is easy to check once <code>h</code> is available. The extra work moves to <em>every call</em>. The translator would need to check the precondition itself, substitute actual arguments for formals and produce evidence for each call, including those in other contracts. A precondition can mention arbitrary predicates whose proofs need more than arithmetic. Exporting a function alone would also expose the proof argument to Lean users.</p>
+</section>
+<section id="recursion">
+<div class="label">Direct recursion · Subprogram_Variant</div>
+<h2>How does Lean prove termination?</h2>
+<p>A recursive expression function needs one numeric <code>Subprogram_Variant</code>. The translator turns the declared measure into a natural number, called the <em>rank</em>. Lean checks that every recursive call has a strictly smaller rank than its caller. An infinite sequence of strictly decreasing natural numbers is impossible.</p>
+<p>The exported function keeps its usual arguments and result. No caller supplies a proof or a recursion limit. <a href="#recursion-proof">See the exact export and three correctness proofs</a>.</p>
+
+<h3>Searching a prefix</h3>
+<p><code>Any_Set</code> looks backwards through the first <code>N</code> bits of <code>S</code>. It returns false for an empty prefix or an invalid length. The search stops at the first true bit it encounters.</p>
+<div class="pair">
+<figure><figcaption>SPARK · decreasing big integer</figcaption><pre>function Any_Set
+  (S : Sequence; N : Big_Integer)
+   return Boolean
+is (N &gt; 0
+    and then N &lt;= Length (S)
+    and then (Get (S, N)
+              or else Any_Set (S, N - 1)))
+with Subprogram_Variant =&gt;
+  (Decreases =&gt; Max (N, 0));</pre></figure>
+<figure class="lean"><figcaption>Lean · simplified guard and names</figcaption><pre>def anySet (s : List Bool) (n : Int) : Bool :=
+  if h : 1 ≤ n ∧ n ≤ (s.length : Int) then
+    if sparkGet s n h then true
+    else anySet s (n - 1)
+  else false
+termination_by
+  sparkRank (max n 0) (by omega)
+decreasing_by
+  grind</pre></figure>
+</div>
+<p>Each use of the guard has its own proof obligation.</p>
+<ol>
+<li><strong>On entry</strong>, Lean proves that <code>max n 0</code> is nonnegative for <em>every</em> integer. No branch condition is available yet.</li>
+<li><strong>At the read</strong>, both comparisons succeeded. The resulting bounds justify <code>Get (S, N)</code>.</li>
+<li><strong>At the recursive call</strong>, the read returned false and <code>N &gt; 0</code>. Thus <code>max (n - 1) 0 &lt; max n 0</code>. The sequence stays the same.</li>
+</ol>
+<figure class="lean"><figcaption>Generated once for big-integer measures</figcaption><pre>private abbrev sparkRank (v : Int) (_ : 0 ≤ v) : Nat := v.toNat</pre></figure>
+<aside><strong>Why not simply use <code>Decreases =&gt; N</code>?</strong> At <code>N = -1</code> the body returns false immediately, but the declared measure is already negative. Converting it directly to a natural number would hide the failed SPARK check. The proof argument to <code>sparkRank</code> rules this out. The choice to use <code>Max</code> belongs to the Ada author.</aside>
+<p>For example, on <code>[False, True, False, False]</code> with <code>N = 4</code>, the calls visit positions 4, 3 and 2. The ranks are 4, 3 and 2. The true bit at position 2 ends the search. A rank need not reach zero.</p>
+
+<h3>How each variant becomes a natural number</h3>
+<table><thead><tr><th>SPARK expression</th><th>Decreases</th><th>Increases</th></tr></thead><tbody>
+<tr><td>Big integer <code>v</code></td><td><code>v.toNat</code> after proving <code>0 ≤ v</code></td><td>Rejected. There is no finite maximum.</td></tr>
+<tr><td>Modular <code>x</code> of width <code>w</code></td><td><code>x.toNat</code></td><td><code>2^w - 1 - x.toNat</code></td></tr>
+<tr><td>Enumeration with <code>k</code> literals</td><td>Zero-based declaration position <code>p</code></td><td><code>k - 1 - p</code></td></tr>
+<tr><td>Boolean</td><td>False → 0, True → 1</td><td>False → 1, True → 0</td></tr>
+</tbody></table>
+<p>Enumeration positions follow declaration order. For <code>type State is (Zulu, Alpha, Ended)</code>, an increasing traversal from Zulu to Alpha to Ended has ranks 2, 1 and 0. The exporter emits a Lean <code>match</code> over constructors. Boolean uses an <code>if</code>.</p>
+<p>The variant may itself be an expression. For a cursor that advances towards a limit, <code>Decreases =&gt; Max (Last - I, 0)</code> can justify the call at <code>I + 1</code> when <code>I &lt; Last</code>. The translator checks dependencies of the measure just as it checks the body.</p>
+
+<h3>What happens at the last byte?</h3>
+<figure><figcaption>SPARK · increasing modular integer</figcaption><pre>type Byte is mod 256;
+
+function Remaining (X : Byte) return Big_Integer
+is (if X = 255 then Big_Integer'(0) else Remaining (X + 1) + 1)
+with Subprogram_Variant =&gt; (Increases =&gt; X);</pre></figure>
+<p>The recursive argument uses eight-bit addition. The termination measure uses natural-number subtraction. Stopping at 255 makes the rank <code>255 - x.toNat</code> decrease strictly at every call.</p>
+<div class="demo" id="countdown" hidden>
+<div class="label">Try changing the stopping value</div>
+<div class="range"><label for="byte">X = <b id="byte-value"></b></label><span>250</span><input id="byte" type="range" min="250" max="255" value="252"><span>255</span></div>
+<div class="inputs">
+<label><input type="radio" name="stop" value="255" checked>Stop at 255</label>
+<label><input type="radio" name="stop" value="0" id="wrap-stop">Stop at 0</label>
+</div>
+<div aria-live="polite">
+<div id="ranks"></div>
+<strong id="progress"></strong>
+<p id="step-reason"></p>
+</div>
+</div>
+<p>With the stopping value set to zero, the rank decreases until the last step. At <code>255 → 0</code>, the rank jumps from zero to 255. The modified function eventually stops, but the declared <code>Increases =&gt; X</code> is false. The bridge rejects it.</p>
+
+<h3>What the exporter checks</h3>
+<p>Libadalang resolves a direct call to the very declaration being translated. The declaration may be separate from its expression function completion. The translator checks the variant before allowing self-calls, so the measure cannot use the function it is meant to justify. Each self-call has its own decrease obligation. The translator rejects a variant on a function without a self-call.</p>
+<p><code>if</code>, <code>case</code>, <code>and then</code> and <code>or else</code> preserve evidence along the evaluation path. For a byte counter, <code>X = 0 or else Down (X - 1)</code> skips subtraction at zero. Replacing <code>or else</code> with eager <code>or</code> requires checking the call even at zero, where subtraction wraps to 255.</p>
+<p>Lean elaborates the definition using <code>termination_by</code>. The generated <code>decreasing_by</code> runs <code>grind</code> on all recursive calls. A failure reports the declared variant and the unsolved goal when available. No module is printed if any obligation remains. Tactic failure can also mean that a valid argument needs reasoning beyond the automatic proof.</p>
+<p>Mutual recursion, structural measures, lists of measures, function preconditions and function postconditions remain outside this fragment. The termination argument proves mathematical progress. Available stack space and execution time remain outside the model.</p>
 </section>
 <section id="regexp">
 <div class="label">Case study · spark_patterns</div>
@@ -432,7 +515,7 @@ with Pre =&gt; Length (S) &gt; 0;</pre></figure>
 <li><a href="../../libs/spark_patterns/lean/positions/Correspondence.lean">Ada.reached_sequences</a> compares every frontier position after every valid prefix with the packed SPARK export. <code>Ada.language_sequences</code> equates the final answers. Text can have any legal Ada string origin.</li>
 <li><a href="../../libs/spark_patterns/src/regexp_sequences-packed.ads">Regexp_Sequences.Packed</a> checks the local transition in GNATprove given corresponding code, a matching start bit and the packed projection at the requested position.</li>
 </ul>
-<aside><strong>Boundary.</strong> The proof starts with parsed tokens. The matcher retains its packed representation. Its recursive <code>Reached</code> function still belongs to the original exporter. The general translator reads only total expressions. See the <a href="../../libs/spark_patterns/lean/positions/README.md">position proof guide</a> for reproduction commands and assumptions.</aside>
+<aside><strong>Boundary.</strong> The proof starts with parsed tokens. The matcher retains its packed representation. Its recursive <code>Reached</code> function still belongs to the original exporter. The general translator can now express a decreasing prefix length. Moving the traversal into SPARK also requires a definition for building a whole frontier and a proof of progress after nested groups. See the <a href="../../libs/spark_patterns/lean/positions/README.md">position proof guide</a> for reproduction commands and assumptions.</aside>
 </section>
 <section id="trust">
 <div class="label">Scope and assumptions</div>
@@ -444,7 +527,7 @@ with Pre =&gt; Length (S) &gt; 0;</pre></figure>
 <li><strong>Libraries.</strong> Trust the mathematical interpretations of the installed big integer and sequence specifications. In the full profile, <code>SPARK.Big_Integers</code> renames <code>Ada.Numerics.Big_Numbers.Big_Integers</code>. The light profile provides a separate ghost specification. The translator checks the resolved library sources and omits private implementations.</li>
 </ul>
 <h3 id="limits">Why translation can fail</h3>
-<p>The only runtime safety obligations supported here are the two bounds on each sequence read. Arrays, bounded signed arithmetic, constrained subtypes, quantifiers, user-defined operators, mutable state, imperative functions and other calls requiring preconditions fall outside this language.</p>
+<p>The supported safety checks cover sequence bounds, nonnegative big-integer variants and strict progress of recursive calls. Arrays, bounded signed arithmetic, constrained subtypes, quantifiers, user-defined operators, mutable state, imperative functions and other calls requiring preconditions fall outside this language.</p>
 <div class="pair">
 <figure><figcaption>model.ads · rejected</figcaption><pre>package Model with SPARK_Mode is
   function Risky return Boolean
@@ -462,6 +545,89 @@ model.ads:3:20: unsupported aspect Pre</pre></figure>
 <div class="label">Source · Export · Proof</div>
 <h2>Worked proofs</h2>
 <p>Open a claim to compare the Ada source, exact generated Lean and handwritten proof. The tests compare each listing with the files used by the proof run.</p>
+<details id="recursion-proof">
+<summary>Searching a prefix and counting up to 255 <span>Recursion.lean</span></summary>
+<p><a href="#recursion">See how the termination arguments work</a>. One export contains two independent recursive functions. Only the prefix search needs a sequence read or a big-integer rank.</p>
+<figure><figcaption><a href="example/recursion.ads">recursion.ads</a> · SPARK</figcaption><pre>with SPARK.Big_Integers; use SPARK.Big_Integers;
+with SPARK.Containers.Functional.Infinite_Sequences;
+
+package Recursion
+  with SPARK_Mode
+is
+   package Bits is new
+     SPARK.Containers.Functional.Infinite_Sequences (Boolean);
+   use Bits;
+
+   --  Invalid prefix lengths return False.
+   function Any_Set (S : Sequence; N : Big_Integer) return Boolean
+   is (N &gt; 0
+       and then N &lt;= Length (S)
+       and then (Get (S, N) or else Any_Set (S, N - 1)))
+   with Subprogram_Variant =&gt; (Decreases =&gt; Max (N, 0));
+
+   type Byte is mod 256;
+
+   function Remaining (X : Byte) return Big_Integer
+   is (if X = 255 then Big_Integer'(0) else Remaining (X + 1) + 1)
+   with Subprogram_Variant =&gt; (Increases =&gt; X);
+end Recursion;</pre></figure>
+<figure class="lean"><figcaption>Recursion.lean · Generated Lean</figcaption><pre>private abbrev sparkGet (s : List α) (i : Int)
+    (h : 1 ≤ i ∧ i ≤ (s.length : Int)) : α :=
+  s[(i - 1).toNat]'(by omega)
+
+local macro "spark_bounds " site:str : tactic =&gt; do
+  let msg := Lean.quote (site.getString ++ ": unproved Get bounds")
+  `(tactic| first
+    | (try simp only [Bool.and_eq_true, Bool.or_eq_true,
+        Bool.not_eq_true, Bool.not_eq_false, Bool.or_eq_false_iff,
+        Bool.and_eq_false_iff, decide_eq_true_eq, decide_eq_false_iff_not,
+        bne_iff_ne, List.ne_nil_iff_length_pos, Int.ofNat_eq_natCast,
+        List.length_append, List.length_cons, List.length_nil] at *) &lt;;&gt;
+      (first | omega | (split at * &lt;;&gt; first | contradiction | omega))
+    | fail $msg)
+
+private abbrev sparkRank (v : Int) (_ : 0 ≤ v) : Nat := v.toNat
+
+def Ada.Recursion.Any_Set (S' : List Bool) (N' : Int) : Bool :=
+  (if _h : ((decide (N' &gt; (0 : Int))) &amp;&amp; (decide (N' ≤ (Int.ofNat (List.length S'))))) then (if _h : (sparkGet S' N' (by spark_bounds "recursion.ads:15:18")) then true else (Ada.Recursion.Any_Set S' (N' - (1 : Int)))) else false)
+termination_by sparkRank (max N' (0 : Int)) (by first | omega | grind | fail "recursion.ads:16:45: unproved variant nonnegativity")
+decreasing_by all_goals first | grind | fail "recursion.ads:16:31: unproved recursive decrease for Ada.Recursion.Any_Set"
+
+abbrev Ada.Recursion.Byte := BitVec 8
+
+def Ada.Recursion.Remaining (X' : Ada.Recursion.Byte) : Int :=
+  (if _h : (X' == (255 : Ada.Recursion.Byte)) then (0 : Int) else ((Ada.Recursion.Remaining (X' + (1 : Ada.Recursion.Byte))) + (1 : Int)))
+termination_by 2^8 - 1 - X'.toNat
+decreasing_by all_goals first | grind | fail "recursion.ads:22:31: unproved recursive decrease for Ada.Recursion.Remaining"</pre></figure>
+<figure class="lean"><figcaption><a href="example/RecursionProof.lean">RecursionProof.lean</a> · Handwritten Lean</figcaption><pre>import Recursion
+
+open Ada.Recursion
+
+theorem any_set_prefix (s : List Bool) (n : Nat) (h : n ≤ s.length) :
+    Any_Set s n = true ↔ true ∈ s.take n := by
+  induction n with
+  | zero =&gt; rw [Any_Set]; simp
+  | succ k ih =&gt;
+    have hk : k &lt; s.length := h
+    rw [Any_Set, dite_eq_left (by simp; omega)]
+    change (if s[((↑(k + 1 : Nat) : Int) - 1).toNat]'(by omega) then true
+            else Any_Set s (↑(k + 1 : Nat) - 1)) = true ↔ _
+    simp [ih (by omega)]
+    rw [List.take_succ_eq_append_getElem hk, List.mem_append, List.mem_singleton]
+    exact or_comm.trans (or_congr_right eq_comm)
+
+theorem any_set_outside (s : List Bool) (n : Int) (h : n &lt; 0 ∨ (s.length : Int) &lt; n) :
+    Any_Set s n = false := by
+  rw [Any_Set, dite_eq_right (by simp; omega)]
+
+theorem remaining_eq (x : Byte) : Remaining x = 255 - (x.toNat : Int) := by
+  induction x using Remaining.induct &lt;;&gt; rw [Remaining] &lt;;&gt; grind
+
+#print axioms any_set_prefix
+#print axioms any_set_outside
+#print axioms remaining_eq</pre></figure>
+<p>The prefix proof splits off the last element of a nonempty prefix. Its induction hypothesis covers all preceding elements. A separate theorem covers invalid lengths. The byte proof uses <code>Remaining.induct</code>, the induction principle Lean derives from the actual recursive calls. The step uses the result at <code>x + 1</code> to establish the result at <code>x</code>.</p>
+</details>
 <details id="lookup-proof">
 <summary>Reading a bit at a valid position <span>Lookups.lean</span></summary>
 <p>The translator checks two uses of <code>Get</code> before emitting this module. One is in the function, the other in the claim. <a href="#access">Follow the two bounds proofs</a>.</p>
@@ -800,13 +966,14 @@ theorem lemma_append : Ada.Histories.Lemma_Append := by
 <p>From <code>experiments/spark_to_lean</code>, use Python 3.10+ with Libadalang, Lean 4 and matching GNAT, GNATprove and SPARKlib installations. GPR must find <code>sparklib_internal.gpr</code> and <code>sparklib_light_internal.gpr</code>. Select local tools in an untracked <code>local.mk</code>.</p>
 <figure><figcaption>Shell · translate a function or contract</figcaption><pre>python3 -B translate.py -P example/demo.gpr example/cycles.ads:Advance
 python3 -B translate.py -P example/demo.gpr example/cycles.ads:Lemma_Advance
-python3 -B translate.py -P example/demo.gpr example/lookups.ads:Lemma_Read</pre></figure>
-<p>Use a source path relative to the current directory and one unambiguous, case-insensitive subprogram name. Pass several such selectors to share one module. Shared declarations appear once, and if any root fails the entire export fails. The first command prints the function and its dependencies. The second adds the claim. The third checks the guarded reads and prints the lookup example. For direct invocations, set <code>LEAN</code> in the environment if the executable is outside your search path. Generated modules stay separate from handwritten proofs.</p>
+python3 -B translate.py -P example/demo.gpr example/lookups.ads:Lemma_Read
+python3 -B translate.py -P example/demo.gpr example/recursion.ads:Any_Set example/recursion.ads:Remaining</pre></figure>
+<p>Use a source path relative to the current directory and one unambiguous, case-insensitive subprogram name. Pass several such selectors to share one module. Shared declarations appear once, and if any root fails the entire export fails. The first command prints the function and its dependencies. The second adds the claim. The third checks the guarded reads and prints the lookup example. The last checks both recursive functions together. For direct invocations, set <code>LEAN</code> in the environment if the executable is outside your search path. Generated modules stay separate from handwritten proofs.</p>
 <figure><figcaption>Shell · check the project</figcaption><pre>make prove
 make test
 make flow
 make format-check</pre></figure>
-<p><code>make prove</code> builds the seven examples in <code>example/obj</code> and checks their proofs. <code>make test</code> exercises successful exports, refusals and changes that invalidate a proof. <code>make flow</code> runs GNATprove flow analysis on the Ada examples. The last command checks Ada formatting.</p>
+<p><code>make prove</code> builds the eight examples in <code>example/obj</code> and checks their proofs. <code>make test</code> exercises successful exports, refusals and changes that invalidate a proof. <code>make flow</code> runs GNATprove flow analysis on the Ada examples. The last command checks Ada formatting.</p>
 </section>
 <footer><a href="#top">Back to top ↑</a> &nbsp; · &nbsp; <a href="translate.py">Translator</a> &nbsp; · &nbsp; <a href="test.py">Tests</a> &nbsp; · &nbsp; <a href="README.md">README</a></footer>
 </main></div>
@@ -869,6 +1036,33 @@ field('reader').addEventListener('input', readBit)
 readBit()
 field('reader').hidden = false
 
+
+function showRanks() {
+  const start = Number(field('byte').value)
+  const wrap = field('wrap-stop').checked
+  field('byte-value').textContent = start
+  const row = field('ranks')
+  row.replaceChildren()
+  for (let x = start; x <= (wrap ? 256 : 255); x++) {
+    const byte = x % 256
+    const cell = document.createElement('div')
+    const rank = document.createElement('b')
+    cell.textContent = 'X = ' + byte
+    rank.textContent = 'Rank ' + (255 - byte)
+    if (x === 256) cell.className = 'jump-up'
+    cell.append(rank)
+    row.append(cell)
+  }
+  field('progress').textContent = wrap ? 'Rejected · rank increases on wraparound'
+    : start === 255 ? 'Accepted · already at the base case' : 'Accepted · every call lowers the rank'
+  field('progress').style.color = wrap ? '#983d13' : '#095349'
+  field('step-reason').textContent = wrap
+    ? 'The last call adds one to 255. The byte becomes zero and the rank returns to 255.'
+    : 'The function returns ' + (255 - start) + '. No call adds one to 255.'
+}
+field('countdown').addEventListener('input', showRanks)
+showRanks()
+field('countdown').hidden = false
 
 const colors = ['Red','Green','Amber']
 const lights = ['#ff8276','#72e4ab','#ffcb6d']
