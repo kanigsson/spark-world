@@ -1,0 +1,10 @@
+with "instances.gpr";
+with "sequence_diff.gpr";
+with "sparklib";
+
+project Bridge is
+   for Source_Dirs use ("lean");
+   for Object_Dir use "obj/bridge";
+   package Compiler renames Sequence_Diff.Compiler;
+   package Prove renames Sequence_Diff.Prove;
+end Bridge;

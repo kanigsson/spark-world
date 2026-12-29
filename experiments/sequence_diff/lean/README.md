@@ -18,8 +18,10 @@ GNATprove also checks the classification of nonempty rows, arithmetic,
 indexing and termination.
 
 [Correspondence.lean](Correspondence.lean) proves the interpretation of
-those contracts for arbitrary input sizes. The bridge is manual. Lean
-does not parse Ada, and GNATprove receives no assumed theorem.
+those contracts for arbitrary input sizes. The table gives the manual
+mapping. The [grid experiment](#translating-the-edit-grid) checks the
+central recurrences and flags using a translation of SPARK. GNATprove
+receives no assumed theorem.
 
 | SPARK | Lean |
 | --- | --- |
@@ -52,6 +54,50 @@ The SPARK proof independently uses the length bounds on `Optimum` and
 `Lemma_Step` justifies discarding a score when its cost plus the opposite
 length difference exceeds the budget. The band postcondition covers
 every column, including those omitted from storage.
+
+## Translating the edit grid
+
+Run `make test-grid LEAN_PYTHON=python3` from `experiments/sequence_diff`
+with Libadalang available to that interpreter, SPARKlib visible to the
+project tools and Lean on PATH. `make prove-grid` checks just the proofs.
+Run `make prove` separately for the implementation. The library and
+`make test-bridge` remain independent of the translator.
+
+The [total model](edit_grid.ads) uses one Boolean per pair of input
+elements. Row `i`, column `j` records whether the elements at those
+one-based offsets compare equal. The separate column count preserves the
+target length for an empty source. For example, comparing `aa` to `a`
+gives two rows of one true bit each. The distance is one. The first
+source element can be deleted at column zero or kept at column one.
+Both flags must survive.
+
+* The [generic adapter](grid_bridge.ads) constructs this grid in static
+  ghost code, using the actual equality of the instance. The quadratic
+  table never enters the running algorithm. GNATprove checks the
+  [character instance](character_grid.ads), including arbitrary array
+  origins, for every input allowed by the original contracts. Two
+  inductions establish equality with `Optimum` under `Insert_Delete`
+  and with `Remaining`. The other lemmas relate `Eligible`, `Through`
+  and both fields of `Exact` at every valid cell.
+* [spark_to_lean](../../../experiments/spark_to_lean/README.md) starts at
+  `Edit_Grid.Flag` and emits `obj/lean/Grid.lean`. Its dependencies are
+  total on arbitrary grids. Missing comparisons are false. The prefix
+  recurrence extends to all natural coordinates, as required by `Prefix`.
+  The suffix recurrence stops at or beyond either boundary. Its measure
+  is the remaining sum of the two coordinates' distances to the far
+  corner, clamped at zero.
+* [GridProof.lean](GridProof.lean) instantiates the existing `Prefix`,
+  `Suffix` and `History.Layer` definitions with the translated functions.
+  `flag_witness` characterizes each flag at the global optimum by a shortest
+  path witness. `cut` derives the same result when a distance is a lower
+  bound on all eligible crossings and is attained by a flagged crossing.
+  These are the two facts supplied by the single-row contract.
+
+The proof relies on the translator preserving the SPARK expressions.
+The quantified procedure postconditions still require the mapping above.
+The experiment covers insertion/deletion correspondence. Levenshtein,
+script construction, band storage, history updates and merge search stay
+outside the export.
 
 ## Linear histories
 
@@ -88,7 +134,10 @@ The build compares both traces byte for byte on 3,038 single-row
 queries and 1,275 sets covering every subset of source positions on
 binary words through length three. The Ada test also checks that dense
 and banded history steps agree. This finite test checks the manual
-mapping independently of the proof.
+mapping independently of the proof. `make test-grid` also runs
+[GridReplay](GridReplay.lean) with the translated optimum and flags.
+Both Lean computations use the same [trace format](Trace.lean) and
+are checked separately against Ada.
 
 ## Merge search
 
