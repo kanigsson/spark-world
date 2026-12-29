@@ -8,7 +8,9 @@ The supported types are `Standard.Boolean`, enumerations with identifier
 literals, plain records, SPARKlib big integers and infinite sequences, and
 power-of-two modular types.
 The translator follows field types, resolves record aggregates and requires
-structural equality.
+structural equality. A delta aggregate such as
+`(S with delta Enabled => False)` updates direct fields of a plain record.
+Grouped choices are allowed. Nested update paths are excluded.
 
 `Big_Integer` and `Valid_Big_Integer` map to Lean `Int`. We assume every
 big integer is valid. The model supports integer literals, comparisons,

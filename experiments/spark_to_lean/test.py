@@ -280,6 +280,43 @@ def Ada.Model.Lemma : Prop :=
         )
         self.export("model.ads:F", "expected Standard.Boolean")
 
+    def test_record_updates(self):
+        self.model(
+            """
+          type Flags is record Left, Right, Saved : Boolean; end record;
+          function Swap (X : Flags) return Flags is
+            ((X with delta right => X.Left, Left => X.Right));
+          function Set (X : Flags) return Flags is
+            ((Swap (X) with delta Left | Saved => X.Right));
+        """
+        )
+        self.export("model.ads:Set")
+        self.proof(
+            """
+          open Ada.Model
+          example (x : Flags) : (Swap x).Saved' = x.Saved' := by rfl
+          example : Swap ⟨true, false, true⟩ = ⟨false, true, true⟩ := by rfl
+          example : Set ⟨false, true, false⟩ = ⟨true, false, true⟩ := by rfl
+        """
+        )
+
+    def test_reject_record_update_dependencies(self):
+        for expr, error in [
+            ("Bad (X) with delta A => False", "unsupported aspect Pre"),
+            ("X with delta A => Bad (X).A", "unsupported aspect Pre"),
+            ("X with delta Part.On_Flag => True", "expected a direct field"),
+        ]:
+            with self.subTest(expr=expr):
+                self.model(
+                    f"""
+                  type Inner is record On_Flag : Boolean; end record;
+                  type R is record A : Boolean; Part : Inner; end record;
+                  function Bad (X : R) return R is (X) with Pre => False;
+                  function F (X : R) return R is (({expr}));
+                """
+                )
+                self.export("model.ads:F", error)
+
     def test_offsets(self):
         self.export("offsets.ads:Lemma_Distance", module="Offsets")
         self.check_example(("offsets.ads", "Offsets.lean"), "OffsetsProof", "lemma_distance")

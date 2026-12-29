@@ -551,6 +551,27 @@ class Translation:
         args = f" {binders}" if binders else ""
         return f"def {name}{args} : {result} :=\n  {self.expr(body.f_expr, env)}"
 
+    def record_update(self, e, typ, env):
+        fields = self.fields[e.p_expression_type]
+        base = self.expr(e.f_ancestor_expr, env)
+        updates = {}
+        for assoc in e.f_assocs:
+            require(
+                isinstance(assoc, lal.AggregateAssoc) and assoc.f_designators,
+                assoc,
+                "expected named record update",
+            )
+            value = self.expr(assoc.f_r_expr, env)
+            for choice in assoc.f_designators:
+                require(isinstance(choice, lal.Identifier), choice, "expected a direct field")
+                field = choice.p_referenced_defining_name()
+                require(
+                    field in fields and field not in updates, choice, "invalid record update"
+                )
+                updates[field] = value
+        items = ", ".join(f"{identifier(k)} := {v}" for k, v in updates.items())
+        return f"({{ {base} with {items} }} : {typ})"
+
     def aggregate(self, e, typ, env):
         fields = self.fields[e.p_expression_type]
         if isinstance(e, lal.NullRecordAggregate):
@@ -630,8 +651,10 @@ class Translation:
                 "subtype qualification",
             )
             return self.expr(e.f_suffix, env, prop)
-        if isinstance(e, (lal.Aggregate, lal.NullRecordAggregate)):
+        if isinstance(e, (lal.Aggregate, lal.NullRecordAggregate, lal.DeltaAggregate)):
             require(e.p_expression_type in self.fields, e, "expected record aggregate")
+            if isinstance(e, lal.DeltaAggregate):
+                return self.record_update(e, typ, env)
             return self.aggregate(e, typ, env)
         if isinstance(e, (lal.UnOp, lal.BinOp)):
             op = e.f_op
