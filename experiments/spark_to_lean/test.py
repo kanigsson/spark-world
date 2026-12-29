@@ -284,12 +284,15 @@ def Ada.Model.Lemma : Prop :=
         self.export("offsets.ads:Lemma_Distance", module="Offsets")
         self.check_example(("offsets.ads", "Offsets.lean"), "OffsetsProof", "lemma_distance")
 
-    def test_light_big_integers(self):
-        # The light library has a separate ghost spec instead of a renaming.
+    def use_light_sparklib(self):
         project = self.work / "sparklib.gpr"
         project.write_text(
             project.read_text().lower().replace("sparklib_internal", "sparklib_light_internal")
         )
+
+    def test_light_big_integers(self):
+        # The light library has a separate ghost spec instead of a renaming.
+        self.use_light_sparklib()
         spec = self.work / "offsets.ads"
         spec.write_text(
             spec.read_text()
@@ -424,6 +427,122 @@ def Ada.Model.Lemma : Prop :=
         )
         self.big_model("function F (X : Big_Integer) return Big_Integer is (X);")
         self.export("model.ads:F", "unrecognized Big_Integers source")
+
+    def test_histories(self):
+        self.export("histories.ads:Lemma_Append", module="Histories")
+        self.check_example(
+            ("histories.ads", "Histories.lean"), "HistoriesProof", "lemma_append"
+        )
+
+    def test_light_histories(self):
+        self.use_light_sparklib()
+        spec = self.work / "histories.ads"
+        spec.write_text(
+            spec.read_text()
+            .replace("with SPARK_Mode", "with SPARK_Mode, Ghost => Static")
+            .replace("Ghost,", "Ghost => Static,")
+        )
+        self.export("histories.ads:Lemma_Append", module="Histories")
+        self.check_example(("Histories.lean",), "HistoriesProof", "lemma_append")
+
+    def sequence_model(self, declarations):
+        self.model(
+            declarations,
+            context="with SPARK.Big_Integers; use SPARK.Big_Integers;\n"
+            "with SPARK.Containers.Functional.Infinite_Sequences;\n",
+        )
+
+    def test_sequence_operations(self):
+        self.sequence_model(
+            """
+          package Numbers is new SPARK.Containers.Functional.Infinite_Sequences
+            (Element_Type => Big_Integer);
+          use Numbers;
+          function Extend (S : Sequence; X : Big_Integer) return Sequence is (Add (S, X));
+          function Check (S : Sequence; X : Big_Integer) return Boolean is
+            (S /= Empty_Sequence and then First = 1 and then Last (S) = Length (S)
+             and then Extend (S, X) = Add (Add (Empty_Sequence, 1), 2));
+        """
+        )
+        self.export("model.ads:Check")
+        self.proof(
+            """
+          example : Ada.Model.Extend [1, -2] 3 = [1, -2, 3] := by rfl
+          example : Ada.Model.Check [1] 2 = true := by decide
+          example : Ada.Model.Check [2] 1 = false := by decide
+          example : Ada.Model.Check [] 2 = false := by decide
+        """
+        )
+
+    def test_library_sequence_instance(self):
+        (self.work / "bits.ads").write_text(
+            """
+          pragma SPARK_Mode (On);
+          with SPARK.Containers.Functional.Infinite_Sequences;
+          package Bits is new SPARK.Containers.Functional.Infinite_Sequences (Boolean);
+        """
+        )
+        self.model(
+            "function Push (S : Bits.Sequence) return Bits.Sequence is (Bits.Add (S, True));",
+            context="with Bits;\n",
+        )
+        self.export("model.ads:Push")
+        self.proof("example : Ada.Model.Push [false] = [false, true] := by rfl\n")
+
+    def test_sequence_instances(self):
+        self.sequence_model(
+            """
+          type Event is record Done : Boolean; end record;
+          package Events is new SPARK.Containers.Functional.Infinite_Sequences (Event);
+          package Flags is new SPARK.Containers.Functional.Infinite_Sequences (Boolean);
+          type Log is record Entries : Events.Sequence; Bits : Flags.Sequence; end record;
+          function Save (L : Log; E : Event) return Log is
+            ((Events.Add (L.Entries, E), Flags.Add (L.Bits, E.Done)));
+        """
+        )
+        self.export("model.ads:Save")
+        self.proof(
+            """
+          open Ada.Model
+          example : Save ⟨[], [false]⟩ ⟨true⟩ = ⟨[⟨true⟩], [false, true]⟩ := by rfl
+        """
+        )
+
+    def test_reject_sequence_operations(self):
+        for expr in [
+            "Get (S, 1)",
+            "if Length (S) > 0 then Get (S, 1) else False",
+            "Set (S, 1, True) = S",
+            "Remove (S, 1) = S",
+            "Add (S, 1, True) = S",
+            "S <= S",
+            "Find (S, True) = 0",
+        ]:
+            with self.subTest(expr=expr):
+                self.sequence_model(
+                    f"""
+                  package Bits is new SPARK.Containers.Functional.Infinite_Sequences (Boolean);
+                  use Bits;
+                  function F (S : Sequence) return Boolean is ({expr});
+                """
+                )
+                self.export("model.ads:F", "unsupported sequence operation")
+
+    def test_reject_sequence_comparators(self):
+        for op, actuals, error in [
+            ('"="', "Boolean", "structural element equality"),
+            ("Equal", 'Boolean, "=" => Equal', "default sequence comparisons"),
+            ("Equal", "Boolean, Equivalent_Elements => Equal", "default sequence comparisons"),
+        ]:
+            with self.subTest(actuals=actuals):
+                self.sequence_model(
+                    f"""
+                  function {op} (X, Y : Boolean) return Boolean is (True);
+                  package Bits is new SPARK.Containers.Functional.Infinite_Sequences ({actuals});
+                  function F return Bits.Sequence is (Bits.Empty_Sequence);
+                """
+                )
+                self.export("model.ads:F", error)
 
     def test_dependency_path_even_in_dead_branch(self):
         self.model(

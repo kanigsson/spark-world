@@ -14,11 +14,14 @@ build:
 	cd example/obj && $(LEAN) -DwarningAsError=true -o Signals.olean Signals.lean
 	$(PYTHON) -B translate.py -P example/demo.gpr example/offsets.ads:Lemma_Distance > example/obj/Offsets.lean
 	cd example/obj && $(LEAN) -DwarningAsError=true -o Offsets.olean Offsets.lean
+	$(PYTHON) -B translate.py -P example/demo.gpr example/histories.ads:Lemma_Append > example/obj/Histories.lean
+	cd example/obj && $(LEAN) -DwarningAsError=true -o Histories.olean Histories.lean
 
 prove: build
 	LEAN_PATH=example/obj $(LEAN) -DwarningAsError=true example/Proof.lean
 	LEAN_PATH=example/obj $(LEAN) -DwarningAsError=true example/SignalsProof.lean
 	LEAN_PATH=example/obj $(LEAN) -DwarningAsError=true example/OffsetsProof.lean
+	LEAN_PATH=example/obj $(LEAN) -DwarningAsError=true example/HistoriesProof.lean
 
 flow:
 	# Analyze the examples and use the installed SPARKlib contracts.

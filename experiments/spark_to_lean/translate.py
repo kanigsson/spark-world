@@ -155,10 +155,29 @@ def big_operation(member, args, prop, site):
     require(False, site, f"unsupported big integer operation {member}")
 
 
+SEQUENCES = "spark.containers.functional.infinite_sequences"
+
+
+def sequence_operation(member, typ, args, prop, site):
+    if member == "empty_sequence" and not args:
+        return f"([] : {typ})"
+    if member == "first" and not args:
+        return "(1 : Int)"
+    if member in ("length", "last") and len(args) == 1:
+        return f"(Int.ofNat (List.length {args[0]}))"
+    if member == "add" and len(args) == 2:
+        return f"({args[0]} ++ [{args[1]}])"
+    if member in ('"="', '"/="') and len(args) == 2:
+        op = lal.OpEq if member == '"="' else lal.OpNeq
+        return f"({args[0]} {OPS[op][prop]} {args[1]})"
+    require(False, site, f"unsupported sequence operation {member} with {len(args)} arguments")
+
+
 class Translation:
     def __init__(self, project):
         self.project = project
         self.big_packages = set()
+        self.sequences = {}
         self.active = []
         self.names = {}
         self.definitions = {}
@@ -230,11 +249,105 @@ class Translation:
         # The implicit "/=" has no source text for its defining name.
         return decl.p_canonical_fully_qualified_name.removeprefix(unit + ".")
 
+    def sequence_type(self, instance):
+        if instance in self.sequences:
+            return self.sequences[instance]
+        generic = instance.p_designated_generic_decl.p_get_uninstantiated_node
+        source = Path(generic.unit.filename).resolve()
+        profile = "light_" if source.parent.name == "light" else ""
+        library = lal.GPRProject(f"sparklib_{profile}internal.gpr")
+        require(
+            str(source) in library.source_files(lal.SourceFilesMode.root_project),
+            instance,
+            "unrecognized Infinite_Sequences source",
+        )
+        if instance.p_is_compilation_unit_root:
+            check_unit(instance.unit)
+            # A library-level instantiation takes SPARK_Mode from configuration
+            # pragmas. The aspect itself cannot be placed on this declaration.
+            modes = instance.unit.root.p_config_pragmas("spark_mode")
+            require(
+                modes
+                and all(not m.f_args or m.f_args[0].f_expr.text.lower() == "on" for m in modes),
+                instance,
+                "SPARK_Mode On required",
+            )
+            self.sources.add(Path(instance.unit.filename).name)
+        else:
+            self.check_part(instance)
+        aspects(instance)
+        require(instance.p_resolve_names, instance, "instance resolution failed")
+        for i, assoc in enumerate(instance.f_params):
+            key = assoc.f_designator
+            if (not key and i == 0) or (key and key.text.lower() == "element_type"):
+                continue
+            arg = assoc.f_r_expr
+            require(
+                key
+                and key.text.lower() == "use_logical_equality"
+                and isinstance(arg, lal.Name)
+                and arg.p_referenced_decl()
+                and arg.p_referenced_decl().unit == arg.p_standard_unit
+                and arg.p_expression_type == arg.p_bool_type,
+                assoc,
+                "expected default sequence comparisons and lemmas",
+            )
+        # Even omitted "=" can bind to an overload visible at the instance.
+        params = instance.p_inst_params
+        element, equality = params[0].actual, params[1].actual
+        require(
+            isinstance(element, (lal.Identifier, lal.DottedName)),
+            instance,
+            "expected a named sequence element type",
+        )
+        decl = element.p_referenced_decl()
+        typ = self.type_name(decl, element)
+        require(
+            isinstance(equality, lal.DefiningName)
+            and (
+                (
+                    isinstance(equality, lal.SyntheticDefiningName)
+                    and equality.p_basic_decl == decl
+                )
+                or self.big_member(equality.p_basic_decl) == '"="'
+            ),
+            instance,
+            "expected structural element equality",
+        )
+        result = f"List {typ}"
+        self.sequences[instance] = result
+        return result
+
+    def sequence_member(self, decl):
+        if decl is None or not decl.p_generic_instantiations:
+            return None
+        instances = decl.p_generic_instantiations
+        original = decl.p_get_uninstantiated_node
+        owner = original.p_parent_basic_decl
+        if (
+            len(instances) != 1
+            or not isinstance(owner, lal.GenericPackageDecl)
+            or owner.p_canonical_fully_qualified_name != SEQUENCES
+        ):
+            return None
+        member = original.p_canonical_fully_qualified_name.removeprefix(SEQUENCES + ".")
+        # Check the resolved overload before translating any position argument.
+        if isinstance(original, lal.SubpDecl):
+            require(
+                not original.p_has_aspect("pre"),
+                decl,
+                f"unsupported sequence operation {member} with precondition",
+            )
+        return member, self.sequence_type(instances[0])
+
     def type_name(self, decl, site):
         if decl == site.p_bool_type:
             return "Bool"
         if self.big_member(decl) in BIG_TYPES:
             return "Int"
+        seq = self.sequence_member(decl)
+        if seq and seq[0] == "sequence":
+            return seq[1]
         require(
             isinstance(decl, lal.ConcreteTypeDecl)
             and decl.unit != site.p_standard_unit
@@ -427,6 +540,29 @@ class Translation:
                 "expected a Big_Integer literal",
             )
             return f"({e.p_denoted_value} : Int)"
+        # Only these specific operations may return Big_Natural or Big_Positive.
+        # Recognize the declaration before applying the ordinary type whitelist.
+        ref = e.f_name if isinstance(e, lal.CallExpr) else e
+        args = []
+        if isinstance(ref, (lal.Identifier, lal.DottedName, lal.StringLiteral)):
+            decl = ref.p_referenced_decl()
+            seq = self.sequence_member(decl)
+            if isinstance(e, lal.CallExpr):
+                require(isinstance(e.f_suffix, lal.AssocList), e, "expected argument list")
+                for a in e.f_suffix:
+                    require(
+                        isinstance(a, lal.ParamAssoc) and not a.f_designator,
+                        a,
+                        "expected positional argument",
+                    )
+                    args.append(self.expr(a.f_r_expr, env))
+            if seq:
+                return sequence_operation(*seq, args, prop, ref)
+            if isinstance(e, lal.CallExpr):
+                member = self.big_member(decl)
+                if member:
+                    return big_operation(member, args, prop, ref)
+
         typ = self.type_name(e.p_expression_type, e)
         require(not prop or typ == "Bool", e, "expected Boolean expression")
         if isinstance(e, lal.QualExpr):
@@ -443,6 +579,10 @@ class Translation:
         if isinstance(e, (lal.UnOp, lal.BinOp)):
             op = e.f_op
             decl = op.p_referenced_decl()
+            seq = self.sequence_member(decl)
+            if seq:
+                args = [self.expr(e.f_left, env), self.expr(e.f_right, env)]
+                return sequence_operation(*seq, args, prop, op)
             member = self.big_member(decl)
             if member:
                 operands = [e.f_expr] if isinstance(e, lal.UnOp) else [e.f_left, e.f_right]
@@ -468,22 +608,6 @@ class Translation:
                 value = self.expr(arm.f_then_expr, env, prop)
                 tail = f"(if {test} then {value} else {tail})"
             return tail
-
-        args = []
-        ref = e
-        if isinstance(e, lal.CallExpr):
-            ref = e.f_name
-            require(isinstance(e.f_suffix, lal.AssocList), e, "expected argument list")
-            for a in e.f_suffix:
-                require(
-                    isinstance(a, lal.ParamAssoc) and not a.f_designator,
-                    a,
-                    "expected positional argument",
-                )
-                args.append(self.expr(a.f_r_expr, env))
-            member = self.big_member(ref.p_referenced_decl())
-            if member:
-                return big_operation(member, args, prop, ref)
 
         value = self.reference(ref, args, env)
         if not prop:

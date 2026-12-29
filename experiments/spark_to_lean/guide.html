@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>From SPARK to Lean · Switches, signals and big integers</title>
+<title>From SPARK to Lean · SPARK models and proofs</title>
 <style>
 :root{--ink:#122f3b;--muted:#405c64;--mint:#94ebcf;--green:#006651;--rule:#c8d9d5;--paper:#fafbf7;--mono:ui-monospace,Consolas,"Liberation Mono",monospace}
 *{box-sizing:border-box}
@@ -58,9 +58,9 @@ footer{padding:24px 0 48px}
 </head>
 <body id="top">
 <header><div class="wrap">
-<small><span>spark_to_lean &nbsp; / &nbsp; Steps 01–03</span><span>Booleans · Records · Big integers</span></small>
+<small><span>spark_to_lean &nbsp; / &nbsp; Steps 01–04</span><span>Values · Expressions · Lemmas</span></small>
 <h1>From SPARK <span>to Lean</span></h1>
-<p>When a switch is ready and unblocked, its output must match its input. Prove that claim in Lean, then use a record and an enumeration to model a three-color signal. Finally, prove that shifting two integers by the same amount preserves their distance.</p>
+<p>When a switch is ready and unblocked, its output must match its input. Prove that claim in Lean, then use a record and an enumeration to model a three-color signal. Then explore mathematical integers and sequences.</p>
 <a class="jump" href="#switch">Try the switch ↓</a> <a class="jump" href="#signals">Explore the signal ↓</a> <a class="jump" href="#integers">Prove a distance lemma ↓</a>
 </div></header>
 <div class="wrap layout">
@@ -71,9 +71,10 @@ footer{padding:24px 0 48px}
 <a href="#proof">04 &nbsp; A checked proof</a>
 <a href="#signals">05 &nbsp; Records and enums</a>
 <a href="#integers">06 &nbsp; Big integers</a>
-<a href="#limits">07 &nbsp; Rejected inputs</a>
-<a href="#trust">08 &nbsp; Assumptions</a>
-<a href="#run">09 &nbsp; Run it locally</a>
+<a href="#sequences">07 &nbsp; Infinite sequences</a>
+<a href="#limits">08 &nbsp; Rejected inputs</a>
+<a href="#trust">09 &nbsp; Assumptions</a>
+<a href="#run">10 &nbsp; Run it locally</a>
 </nav>
 <main>
 <section id="switch">
@@ -270,12 +271,63 @@ theorem lemma_distance : Ada.Offsets.Lemma_Distance := by
 <p>Ada needs enough context to resolve a literal. For a conditional with only literal branches, give each branch the intended type, as in <code>(if B then Big_Integer'(1) else Big_Integer'(0))</code>. Qualification names the type directly. The conversion <code>To_Big_Integer (1)</code> would introduce a bounded <code>Integer</code> argument and is rejected.</p>
 <aside><strong>Validity is an assumption.</strong> Every big integer entering the model must be valid, including those inside records. The operators take <code>Valid_Big_Integer</code>, whose predicate checks validity. Lean has no invalid <code>Int</code>. The translator assumes the predicate holds and generates no proof of it. The additional bounds of <code>Big_Natural</code> and <code>Big_Positive</code> are outside this assumption, so both subtypes are rejected.</aside>
 </section>
+<section id="sequences">
+<div class="step">07 &nbsp; / &nbsp; Infinite sequences</div>
+<h2>Append one bit to a history</h2>
+<p>SPARKlib’s <code>Infinite_Sequences</code> allows sequences of arbitrary finite length. The instance below holds Booleans. Its Lean model is <code>List Bool</code>, with no fixed capacity. The lemma says that recording a bit always adds one entry and produces a nonempty history.</p>
+<figure><figcaption>example/histories.ads · SPARK</figcaption><pre>with SPARK.Big_Integers; use SPARK.Big_Integers;
+with SPARK.Containers.Functional.Infinite_Sequences;
+
+package Histories
+  with SPARK_Mode
+is
+   package Bits is new
+     SPARK.Containers.Functional.Infinite_Sequences
+       (Boolean,
+        Use_Logical_Equality =&gt; True);
+   use Bits;
+
+   function Record_Bit (S : Sequence; B : Boolean) return Sequence
+   is (Add (S, B));
+
+   procedure Lemma_Append (S : Sequence; B : Boolean)
+   with
+     Ghost,
+     Global =&gt; null,
+     Post   =&gt;
+       Length (Record_Bit (S, B)) = Length (S) + 1
+       and then Record_Bit (S, B) /= Empty_Sequence;
+end Histories;</pre></figure>
+<figure class="lean"><figcaption>Histories.lean · exact output</figcaption><pre>def Ada.Histories.Record_Bit (S' : List Bool) (B' : Bool) : List Bool :=
+  (S' ++ [B'])
+
+def Ada.Histories.Lemma_Append : Prop :=
+  ∀ (S' : List Bool) (B' : Bool), (((Int.ofNat (List.length (Ada.Histories.Record_Bit S' B'))) = ((Int.ofNat (List.length S')) + (1 : Int))) ∧ ((Ada.Histories.Record_Bit S' B') ≠ ([] : List Bool)))</pre></figure>
+<p>The translator recognizes the installed generic and checks the actual element type and equality for each instance. This is the only supported generic. The following interpretations are trusted.</p>
+<table><thead><tr><th>SPARKlib</th><th>Lean interpretation</th></tr></thead><tbody>
+<tr><td><code>Empty_Sequence</code></td><td>The empty list of the instance’s element type.</td></tr>
+<tr><td><code>Add (S, B)</code></td><td><code>S ++ [B]</code> preserves the order of existing elements and appends one new element.</td></tr>
+<tr><td><code>First</code></td><td>The integer 1, including for the empty sequence.</td></tr>
+<tr><td><code>Length (S)</code> and <code>Last (S)</code></td><td>The list length converted to <code>Int</code>. One-based indexing makes the last position equal to the length. Both are zero for the empty list.</td></tr>
+<tr><td><code>=</code> and <code>/=</code></td><td>Equality and inequality of lists, comparing corresponding elements in order.</td></tr>
+</tbody></table>
+<p>The model can use <code>First</code> and <code>Length</code> directly because their definitions guarantee positive and nonnegative values respectively. User declarations with these restricted integer subtypes still require checks and remain unsupported.</p>
+<figure class="lean"><figcaption>example/HistoriesProof.lean · handwritten</figcaption><pre>import Histories
+
+theorem lemma_append : Ada.Histories.Lemma_Append := by
+  intro s b
+  simp [Ada.Histories.Record_Bit]
+
+#print axioms lemma_append</pre></figure>
+<p>Unfolding <code>Record_Bit</code> exposes the singleton at the end. Lean simplifies both the length and the comparison with the empty list.</p>
+<aside><strong>Check the instance and the overload.</strong> The translator accepts an element type and an optional literal <code>Use_Logical_Equality</code> flag. Even the default element equality can resolve to a local overload, so the translator checks its declaration. It rejects custom comparators and operations with preconditions, including <code>Get</code>, <code>Set</code>, <code>Remove</code> and three-argument <code>Add</code>, even under guards.</aside>
+</section>
 <section id="limits">
-<div class="step">07 &nbsp; / &nbsp; The accepted fragment</div>
+<div class="step">08 &nbsp; / &nbsp; The accepted fragment</div>
 <h2>Every expression must be total</h2>
 <p>The entry point is one unambiguous function or procedure directly in a library package’s visible part or body. The translator accepts ASCII identifiers and explicit or inherited <code>SPARK_Mode</code> On.</p>
 <ul>
-<li>Parameters must be plain <code>in</code> parameters without defaults. Parameters, results and initialized constants can use <code>Standard.Boolean</code>, enumerations with identifier literals, plain records with supported fields and the two big integer types above.</li>
+<li>Parameters must be plain <code>in</code> parameters without defaults. Parameters, results and initialized constants can use <code>Standard.Boolean</code>, enumerations with identifier literals, plain records with supported fields, the two big integer types and the supported sequence instances above.</li>
 <li>Records can nest and may be empty. Field selection and complete positional, named, grouped and <code>others</code> aggregates are supported. A qualification must name the type itself. Discriminants, tagged or limited records, component defaults, <code>&lt;&gt;</code>, type aspects, predicates and private types in user code are outside this fragment.</li>
 <li>Expression functions may call other expression functions positionally. Separate expression completions are allowed. Recursion, mutable state, function contracts and imperative function bodies are rejected.</li>
 <li>Expressions can use literals, references, parentheses, <code>if</code> with optional <code>elsif</code>, predefined <code>not</code>, <code>and</code>, <code>and then</code>, <code>or</code>, <code>or else</code>, <code>xor</code>, <code>=</code> and <code>/=</code>.</li>
@@ -293,30 +345,31 @@ end Model;</pre></figure>
 <figure><figcaption>Standard error · model.ads:F</figcaption><pre>translation failed: F -&gt; Middle -&gt; Risky
 model.ads:3:20: unsupported aspect Pre</pre></figure>
 </div>
-<p>Both branches are traversed, even with a constant guard. The translator generates no runtime safety obligations. It rejects expressions outside the fragment, including arrays, constrained subtypes, bounded integer arithmetic, division, <code>mod</code>, <code>rem</code>, exponentiation, conversions and quantifiers. SPARKlib support is limited to the big integer operations listed above.</p>
+<p>Both branches are traversed, even with a constant guard. The translator generates no runtime safety obligations. It rejects expressions outside the fragment, including arrays, constrained subtypes, bounded integer arithmetic, division, <code>mod</code>, <code>rem</code>, exponentiation, conversions and quantifiers. SPARKlib support is limited to the big integer and sequence operations listed above.</p>
 </section>
 <section id="trust">
-<div class="step">08 &nbsp; / &nbsp; Trust boundary</div>
+<div class="step">09 &nbsp; / &nbsp; Trust boundary</div>
 <h2>What the proof establishes</h2>
 <p>Lean checks the handwritten theorem against the generated definitions. The intended correspondence assumes well-formed SPARK, fully initialized, valid inputs and successful elaboration. The model describes values and truth conditions. It omits execution cost, resource exhaustion, assertion policies and program elaboration.</p>
 <p>Libadalang’s project and name resolution, GNATprove’s SPARK legality checks and the Python translation are trusted. Use matching source files, project settings and tools. The translator requires SPARK mode on the declarations it visits and runs <code>gnatprove --mode=check_all</code> on reached units before printing the module.</p>
-<p>The bridge trusts the installed big integer specifications and their mathematical interpretation. In the full profile, <code>SPARK.Big_Integers</code> renames <code>Ada.Numerics.Big_Numbers.Big_Integers</code>. The light profile provides a separate ghost package. The translator checks the resolved declaration against the selected runtime or the light library sources. It never exports their private implementations.</p>
+<p>The bridge trusts the installed sequence and big integer specifications and their mathematical interpretation. In the full profile, <code>SPARK.Big_Integers</code> renames <code>Ada.Numerics.Big_Numbers.Big_Integers</code>. The light profile provides a separate ghost package. The translator checks the resolved declaration against the selected runtime or the light library sources. It never exports their private implementations.</p>
 <aside><strong>The proof runs are independent.</strong> GNATprove’s legality check does not establish the postcondition. Lean checks the exported statement. The bridge neither verifies the procedure implementation nor sends results back to GNATprove.</aside>
 </section>
 <section id="run">
-<div class="step">09 &nbsp; / &nbsp; Reproduction</div>
+<div class="step">10 &nbsp; / &nbsp; Reproduction</div>
 <h2>Run the examples</h2>
-<p>From <code>experiments/spark_to_lean</code>, use Python 3.10+ with Libadalang, matching GNAT, GNATprove and SPARKlib installations, and Lean 4. Make sure GPR can find <code>sparklib_internal.gpr</code> and <code>sparklib_light_internal.gpr</code>. All three proofs use Lean’s standard environment.</p>
+<p>From <code>experiments/spark_to_lean</code>, use Python 3.10+ with Libadalang, matching GNAT, GNATprove and SPARKlib installations, and Lean 4. Make sure GPR can find <code>sparklib_internal.gpr</code> and <code>sparklib_light_internal.gpr</code>. The proofs use Lean’s standard environment.</p>
 <figure><figcaption>Shell · build and verify</figcaption><pre>make prove
 make test
 make flow</pre></figure>
-<p><code>make prove</code> builds <code>Generated.lean</code>, <code>Signals.lean</code> and <code>Offsets.lean</code> in <code>example/obj</code> and checks all three handwritten proofs. <code>make test</code> exercises translation, Boolean output stability, nested record equality, overloaded enumeration literals, both big integer profiles, the changed contract and rejection cases in temporary projects. <code>make flow</code> runs Ada flow analysis on all three examples.</p>
+<p><code>make prove</code> builds <code>Generated.lean</code>, <code>Signals.lean</code>, <code>Offsets.lean</code> and <code>Histories.lean</code> in <code>example/obj</code> and checks the handwritten proofs. <code>make test</code> exercises translation, Boolean output stability, nested record equality, overloaded enumeration literals, both SPARKlib profiles, sequence instances, the changed contract and rejection cases in temporary projects. <code>make flow</code> runs Ada flow analysis on the examples.</p>
 <figure><figcaption>Shell · inspect the exports</figcaption><pre>python3 -B translate.py -P example/demo.gpr example/switches.ads:Lemma_Open
 python3 -B translate.py -P example/demo.gpr example/signals.ads:Lemma_Disabled
-python3 -B translate.py -P example/demo.gpr example/offsets.ads:Lemma_Distance</pre></figure>
+python3 -B translate.py -P example/demo.gpr example/offsets.ads:Lemma_Distance
+python3 -B translate.py -P example/demo.gpr example/histories.ads:Lemma_Append</pre></figure>
 <p>Replace <code>Lemma_Open</code> with <code>Output</code> to see just the two function definitions. On failure, the tool exits with an error and leaves standard output empty.</p>
 </section>
-<footer><a href="#top">Back to top ↑</a> &nbsp; · &nbsp; <a href="translate.py">Translator</a> &nbsp; · &nbsp; <a href="test.py">Tests</a> &nbsp; · &nbsp; <a href="example/Proof.lean">Switch proof</a> &nbsp; · &nbsp; <a href="example/SignalsProof.lean">Signal proof</a> &nbsp; · &nbsp; <a href="example/OffsetsProof.lean">Distance proof</a></footer>
+<footer><a href="#top">Back to top ↑</a> &nbsp; · &nbsp; <a href="translate.py">Translator</a> &nbsp; · &nbsp; <a href="test.py">Tests</a> &nbsp; · &nbsp; <a href="example/Proof.lean">Switch proof</a> &nbsp; · &nbsp; <a href="example/SignalsProof.lean">Signal proof</a> &nbsp; · &nbsp; <a href="example/OffsetsProof.lean">Distance proof</a> &nbsp; · &nbsp; <a href="example/HistoriesProof.lean">Append proof</a></footer>
 </main></div>
 <script>
 const demo = document.querySelector('.demo')
