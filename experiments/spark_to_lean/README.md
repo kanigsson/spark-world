@@ -16,6 +16,10 @@ A `declare` expression becomes a sequence of Lean `let` bindings. Each local
 declaration must initialize one plain constant of a supported type. The
 translator checks every initializer, including those of unused constants.
 
+A `case` expression on an enumeration (including Boolean) maps to a Lean
+`match`. Choices may be individual literals, grouped literals or `others`.
+The translator checks every arm, including unreachable ones.
+
 `Big_Integer` and `Valid_Big_Integer` map to Lean `Int`. We assume every
 big integer is valid. The model supports integer literals, comparisons,
 unary and binary signs, multiplication, `abs`, `Min` and `Max`. It excludes

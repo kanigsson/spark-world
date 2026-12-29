@@ -368,6 +368,51 @@ def Ada.Model.Lemma : Prop :=
                 )
                 self.export("model.ads:F", error)
 
+    def test_enum_case(self):
+        self.model(
+            """
+          type Color is (Red, Amber, Green);
+          function Next (C : Color) return Color is
+            (case C is when Red => Green, when Green => Amber, when Amber => Red);
+          function Stop (C : Color) return Boolean is
+            (case C is when Model.Red | Amber => True, when others => False);
+          procedure Lemma (C : Color) with Ghost, Global => null, Post =>
+            (case Stop (Next (C)) is
+               when True => C /= Red, when False => C = Red);
+        """
+        )
+        self.export("model.ads:Lemma")
+        self.proof(
+            """
+          open Ada.Model
+          example : Next Color.Green' = Color.Amber' := by rfl
+          example : Lemma := by
+            intro c
+            cases c <;> simp [Stop, Next]
+        """
+        )
+
+    def test_reject_case_choices(self):
+        for selector, choices, error in [
+            ("C", "Red .. Amber => True, when others => False", "enumeration literal"),
+            ("C", "Special => True, when others => False", "enumeration literal"),
+            ("B", "0 => True, when others => False", "enumeration case selector"),
+            ("Red", "Red => True, when others => Bad", "unsupported aspect Pre"),
+            ("C", "Red | Amber | Green => True, when others => Bad", "unsupported aspect Pre"),
+        ]:
+            with self.subTest(choices=choices):
+                self.model(
+                    f"""
+                  type Color is (Red, Amber, Green);
+                  type Bit is mod 2;
+                  Special : constant Color := Red;
+                  function Bad return Boolean is (True) with Pre => False;
+                  function F (C : Color; B : Bit) return Boolean is
+                    (case {selector} is when {choices});
+                """
+                )
+                self.export("model.ads:F", error)
+
     def test_offsets(self):
         self.export("offsets.ads:Lemma_Distance", module="Offsets")
         self.check_example(("offsets.ads", "Offsets.lean"), "OffsetsProof", "lemma_distance")

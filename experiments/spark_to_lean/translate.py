@@ -621,6 +621,41 @@ class Translation:
             items.append(f"{identifier(field)} := {self.expr(value, env)}")
         return f"({{ {', '.join(items)} }} : {typ})"
 
+    def case_expr(self, e, env, prop):
+        subject = self.expr(e.f_expr, env)
+        typ = e.f_expr.p_expression_type
+        require(
+            isinstance(typ, lal.ConcreteTypeDecl)
+            and isinstance(typ.f_type_def, lal.EnumTypeDef),
+            e.f_expr,
+            "expected an enumeration case selector",
+        )
+        remaining = set(typ.f_type_def.f_enum_literals)
+        arms = []
+        for arm in e.f_cases:
+            value = self.expr(arm.f_expr, env, prop)
+            patterns = []
+            for choice in arm.f_choices:
+                if isinstance(choice, lal.OthersDesignator):
+                    # Ada allows a redundant others. Check its expression
+                    # above, but omit a pattern Lean would reject as unreachable.
+                    if remaining:
+                        patterns.append("_")
+                    remaining.clear()
+                else:
+                    require(
+                        isinstance(choice, (lal.Identifier, lal.DottedName))
+                        and choice.p_referenced_decl() in remaining,
+                        choice,
+                        "expected a distinct enumeration literal",
+                    )
+                    remaining.remove(choice.p_referenced_decl())
+                    patterns.append(self.reference(choice, [], env))
+            if patterns:
+                arms.append(f"| {' | '.join(patterns)} => {value}")
+        require(not remaining, e, "incomplete enumeration case")
+        return f"(match {subject} with {' '.join(arms)})"
+
     def expr(self, e, env, prop=False):
         # LAL reports universal_integer for literals and their surrounding
         # parentheses. Only accept a literal in a supported numeric context.
@@ -724,6 +759,8 @@ class Translation:
             left = self.expr(e.f_left, env, logical)
             right = self.expr(e.f_right, env, logical)
             return f"({left} {symbol} {right})"
+        if isinstance(e, lal.CaseExpr):
+            return self.case_expr(e, env, prop)
         if isinstance(e, lal.IfExpr):
             tail = (
                 self.expr(e.f_else_expr, env, prop)
