@@ -58,9 +58,9 @@ footer{padding:24px 0 48px}
 </head>
 <body id="top">
 <header><div class="wrap">
-<small><span>spark_to_lean &nbsp; / &nbsp; Steps 01–04</span><span>Values · Expressions · Lemmas</span></small>
+<small><span>spark_to_lean &nbsp; / &nbsp; Steps 01–05</span><span>Values · Expressions · Lemmas</span></small>
 <h1>From SPARK <span>to Lean</span></h1>
-<p>When a switch is ready and unblocked, its output must match its input. Prove that claim in Lean, then use a record and an enumeration to model a three-color signal. Then explore mathematical integers and sequences.</p>
+<p>When a switch is ready and unblocked, its output must match its input. Prove that claim in Lean, then use a record and an enumeration to model a three-color signal. Finally, try the proofs for mathematical integers, sequences and a wrapping byte counter.</p>
 <a class="jump" href="#switch">Try the switch ↓</a> <a class="jump" href="#signals">Explore the signal ↓</a> <a class="jump" href="#integers">Prove a distance lemma ↓</a>
 </div></header>
 <div class="wrap layout">
@@ -72,9 +72,10 @@ footer{padding:24px 0 48px}
 <a href="#signals">05 &nbsp; Records and enums</a>
 <a href="#integers">06 &nbsp; Big integers</a>
 <a href="#sequences">07 &nbsp; Infinite sequences</a>
-<a href="#limits">08 &nbsp; Rejected inputs</a>
-<a href="#trust">09 &nbsp; Assumptions</a>
-<a href="#run">10 &nbsp; Run it locally</a>
+<a href="#modular">08 &nbsp; Modular integers</a>
+<a href="#limits">09 &nbsp; Rejected inputs</a>
+<a href="#trust">10 &nbsp; Assumptions</a>
+<a href="#run">11 &nbsp; Run it locally</a>
 </nav>
 <main>
 <section id="switch">
@@ -322,12 +323,52 @@ theorem lemma_append : Ada.Histories.Lemma_Append := by
 <p>Unfolding <code>Record_Bit</code> exposes the singleton at the end. Lean simplifies both the length and the comparison with the empty list.</p>
 <aside><strong>Check the instance and the overload.</strong> The translator accepts an element type and an optional literal <code>Use_Logical_Equality</code> flag. Even the default element equality can resolve to a local overload, so the translator checks its declaration. It rejects custom comparators and operations with preconditions, including <code>Get</code>, <code>Set</code>, <code>Remove</code> and three-argument <code>Add</code>, even under guards.</aside>
 </section>
+<section id="modular">
+<div class="step">08 &nbsp; / &nbsp; Modular integers</div>
+<h2>When does a byte wrap to zero?</h2>
+<p>Incrementing 254 gives 255. Incrementing 255 gives 0. For this type Ada defines arithmetic modulo 256, so both increments are total. The lemma characterizes every input for which the result is zero.</p>
+<figure><figcaption>example/counters.ads · SPARK</figcaption><pre>package Counters
+  with SPARK_Mode
+is
+   type Byte is mod 2**8;
+
+   function Next (X : Byte) return Byte
+   is (X + 1);
+
+   procedure Lemma_Wrap (X : Byte)
+   with Ghost, Global =&gt; null, Post =&gt; (Next (X) = 0) = (X = 255);
+end Counters;</pre></figure>
+<figure class="lean"><figcaption>Counters.lean · exact output</figcaption><pre>abbrev Ada.Counters.Byte := BitVec 8
+
+def Ada.Counters.Next (X' : Ada.Counters.Byte) : Ada.Counters.Byte :=
+  (X' + (1 : Ada.Counters.Byte))
+
+def Ada.Counters.Lemma_Wrap : Prop :=
+  ∀ (X' : Ada.Counters.Byte), (((Ada.Counters.Next X') == (0 : Ada.Counters.Byte)) = (X' == (255 : Ada.Counters.Byte)))</pre></figure>
+<p>The translator uses <code>BitVec N</code> for a modulus of 2<sup>N</sup>. It reads a literal modulus such as <code>256</code> or a power such as <code>2 ** 8</code> with a positive literal exponent. The Lean abbreviation retains the Ada name. Different types of the same width share a Lean representation, so we rely on Ada to check type distinctions before translation.</p>
+<table><thead><tr><th>Ada</th><th>Lean interpretation</th></tr></thead><tbody>
+<tr><td><code>+</code>, <code>-</code>, <code>*</code></td><td>Arithmetic wraps at the declared modulus, including unary negation. For example, negating byte 1 gives 255.</td></tr>
+<tr><td><code>and</code>, <code>or</code>, <code>xor</code>, <code>not</code></td><td>Bitwise operations at the declared width. Complementing byte 0 sets all eight bits.</td></tr>
+<tr><td>Equality and ordering</td><td>Unsigned values from 0 through 2<sup>N</sup> − 1. Byte 255 is greater than byte 0.</td></tr>
+</tbody></table>
+<figure class="lean"><figcaption>example/CountersProof.lean · handwritten</figcaption><pre>import Counters
+import Std.Tactic.BVDecide
+
+theorem lemma_wrap : Ada.Counters.Lemma_Wrap := by
+  intro x
+  unfold Ada.Counters.Next
+  bv_decide
+
+#print axioms lemma_wrap</pre></figure>
+<p>After unfolding the increment, <code>bv_decide</code> proves the equivalence for all eight-bit inputs. Both inner comparisons are Boolean values. The outer equality states the proposition Lean checks.</p>
+<aside><strong>Only arithmetic wraps.</strong> Each literal must fit its Ada type. The translator rejects <code>Byte'(256)</code> before Lean can reduce 256 to zero. Narrower subtypes, conversions, other moduli, division and remainder operations are outside this fragment.</aside>
+</section>
 <section id="limits">
-<div class="step">08 &nbsp; / &nbsp; The accepted fragment</div>
+<div class="step">09 &nbsp; / &nbsp; The accepted fragment</div>
 <h2>Every expression must be total</h2>
 <p>The entry point is one unambiguous function or procedure directly in a library package’s visible part or body. The translator accepts ASCII identifiers and explicit or inherited <code>SPARK_Mode</code> On.</p>
 <ul>
-<li>Parameters must be plain <code>in</code> parameters without defaults. Parameters, results and initialized constants can use <code>Standard.Boolean</code>, enumerations with identifier literals, plain records with supported fields, the two big integer types and the supported sequence instances above.</li>
+<li>Parameters must be plain <code>in</code> parameters without defaults. Parameters, results and initialized constants can use <code>Standard.Boolean</code>, enumerations with identifier literals, plain records with supported fields, the two big integer types, the supported sequence instances and power-of-two modular types.</li>
 <li>Records can nest and may be empty. Field selection and complete positional, named, grouped and <code>others</code> aggregates are supported. A qualification must name the type itself. Discriminants, tagged or limited records, component defaults, <code>&lt;&gt;</code>, type aspects, predicates and private types in user code are outside this fragment.</li>
 <li>Expression functions may call other expression functions positionally. Separate expression completions are allowed. Recursion, mutable state, function contracts and imperative function bodies are rejected.</li>
 <li>Expressions can use literals, references, parentheses, <code>if</code> with optional <code>elsif</code>, predefined <code>not</code>, <code>and</code>, <code>and then</code>, <code>or</code>, <code>or else</code>, <code>xor</code>, <code>=</code> and <code>/=</code>.</li>
@@ -345,10 +386,10 @@ end Model;</pre></figure>
 <figure><figcaption>Standard error · model.ads:F</figcaption><pre>translation failed: F -&gt; Middle -&gt; Risky
 model.ads:3:20: unsupported aspect Pre</pre></figure>
 </div>
-<p>Both branches are traversed, even with a constant guard. The translator generates no runtime safety obligations. It rejects expressions outside the fragment, including arrays, constrained subtypes, bounded integer arithmetic, division, <code>mod</code>, <code>rem</code>, exponentiation, conversions and quantifiers. SPARKlib support is limited to the big integer and sequence operations listed above.</p>
+<p>Both branches are traversed, even with a constant guard. The translator generates no runtime safety obligations. It rejects expressions outside the fragment, including arrays, constrained subtypes, bounded signed integer arithmetic, division, <code>mod</code>, <code>rem</code>, exponentiation in expressions, conversions and quantifiers. SPARKlib support is limited to the big integer and sequence operations listed above.</p>
 </section>
 <section id="trust">
-<div class="step">09 &nbsp; / &nbsp; Trust boundary</div>
+<div class="step">10 &nbsp; / &nbsp; Trust boundary</div>
 <h2>What the proof establishes</h2>
 <p>Lean checks the handwritten theorem against the generated definitions. The intended correspondence assumes well-formed SPARK, fully initialized, valid inputs and successful elaboration. The model describes values and truth conditions. It omits execution cost, resource exhaustion, assertion policies and program elaboration.</p>
 <p>Libadalang’s project and name resolution, GNATprove’s SPARK legality checks and the Python translation are trusted. Use matching source files, project settings and tools. The translator requires SPARK mode on the declarations it visits and runs <code>gnatprove --mode=check_all</code> on reached units before printing the module.</p>
@@ -356,20 +397,21 @@ model.ads:3:20: unsupported aspect Pre</pre></figure>
 <aside><strong>The proof runs are independent.</strong> GNATprove’s legality check does not establish the postcondition. Lean checks the exported statement. The bridge neither verifies the procedure implementation nor sends results back to GNATprove.</aside>
 </section>
 <section id="run">
-<div class="step">10 &nbsp; / &nbsp; Reproduction</div>
+<div class="step">11 &nbsp; / &nbsp; Reproduction</div>
 <h2>Run the examples</h2>
 <p>From <code>experiments/spark_to_lean</code>, use Python 3.10+ with Libadalang, matching GNAT, GNATprove and SPARKlib installations, and Lean 4. Make sure GPR can find <code>sparklib_internal.gpr</code> and <code>sparklib_light_internal.gpr</code>. The proofs use Lean’s standard environment.</p>
 <figure><figcaption>Shell · build and verify</figcaption><pre>make prove
 make test
 make flow</pre></figure>
-<p><code>make prove</code> builds <code>Generated.lean</code>, <code>Signals.lean</code>, <code>Offsets.lean</code> and <code>Histories.lean</code> in <code>example/obj</code> and checks the handwritten proofs. <code>make test</code> exercises translation, Boolean output stability, nested record equality, overloaded enumeration literals, both SPARKlib profiles, sequence instances, the changed contract and rejection cases in temporary projects. <code>make flow</code> runs Ada flow analysis on the examples.</p>
+<p><code>make prove</code> builds <code>Generated.lean</code>, <code>Signals.lean</code>, <code>Offsets.lean</code>, <code>Histories.lean</code> and <code>Counters.lean</code> in <code>example/obj</code> and checks the handwritten proofs. <code>make test</code> exercises translation, Boolean output stability, nested record equality, overloaded enumeration literals, both SPARKlib profiles, sequence instances, modular arithmetic, the changed contract and rejection cases in temporary projects. <code>make flow</code> runs Ada flow analysis on the examples.</p>
 <figure><figcaption>Shell · inspect the exports</figcaption><pre>python3 -B translate.py -P example/demo.gpr example/switches.ads:Lemma_Open
 python3 -B translate.py -P example/demo.gpr example/signals.ads:Lemma_Disabled
 python3 -B translate.py -P example/demo.gpr example/offsets.ads:Lemma_Distance
-python3 -B translate.py -P example/demo.gpr example/histories.ads:Lemma_Append</pre></figure>
+python3 -B translate.py -P example/demo.gpr example/histories.ads:Lemma_Append
+python3 -B translate.py -P example/demo.gpr example/counters.ads:Lemma_Wrap</pre></figure>
 <p>Replace <code>Lemma_Open</code> with <code>Output</code> to see just the two function definitions. On failure, the tool exits with an error and leaves standard output empty.</p>
 </section>
-<footer><a href="#top">Back to top ↑</a> &nbsp; · &nbsp; <a href="translate.py">Translator</a> &nbsp; · &nbsp; <a href="test.py">Tests</a> &nbsp; · &nbsp; <a href="example/Proof.lean">Switch proof</a> &nbsp; · &nbsp; <a href="example/SignalsProof.lean">Signal proof</a> &nbsp; · &nbsp; <a href="example/OffsetsProof.lean">Distance proof</a> &nbsp; · &nbsp; <a href="example/HistoriesProof.lean">Append proof</a></footer>
+<footer><a href="#top">Back to top ↑</a> &nbsp; · &nbsp; <a href="translate.py">Translator</a> &nbsp; · &nbsp; <a href="test.py">Tests</a> &nbsp; · &nbsp; <a href="example/Proof.lean">Switch proof</a> &nbsp; · &nbsp; <a href="example/SignalsProof.lean">Signal proof</a> &nbsp; · &nbsp; <a href="example/OffsetsProof.lean">Distance proof</a> &nbsp; · &nbsp; <a href="example/HistoriesProof.lean">Append proof</a> &nbsp; · &nbsp; <a href="example/CountersProof.lean">Wrap proof</a></footer>
 </main></div>
 <script>
 const demo = document.querySelector('.demo')

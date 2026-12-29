@@ -544,6 +544,106 @@ def Ada.Model.Lemma : Prop :=
                 )
                 self.export("model.ads:F", error)
 
+    def test_counters(self):
+        self.export("counters.ads:Lemma_Wrap", module="Counters")
+        self.check_example(("counters.ads", "Counters.lean"), "CountersProof", "lemma_wrap")
+
+    def test_modular_arithmetic(self):
+        self.model(
+            """
+          type Word is mod 16#10#;
+          type Results is record
+             Sum, Difference, Product, Negated, Both, Either, Exclusive, Inverted : Word;
+          end record;
+          function F (X, Y : Word) return Results is
+            ((X + Y, X - Y, X * Y, -X, X and Y, X or Y, X xor (+Y), not X));
+        """
+        )
+        self.export("model.ads:F")
+        self.proof(
+            """
+          open Ada.Model
+          example : F 3 14 = ⟨1, 5, 10, 13, 2, 15, 13, 12⟩ := by decide
+          example : F 8 4 = ⟨12, 4, 0, 8, 0, 12, 12, 7⟩ := by decide
+        """
+        )
+
+    def test_unsigned_order(self):
+        self.model(
+            """
+          type Word is mod (2 ** 8);
+          function High (X : Word) return Boolean is
+            (127 < X and X >= 128 and X > 0 and X <= 16#FF#);
+          procedure Lemma (X : Word) with Ghost, Global => null,
+            Pre => X >= 128, Post => (High (X) and then X < 1 + X) or else X = 255;
+        """
+        )
+        self.export("model.ads:Lemma")
+        self.proof(
+            """import Std.Tactic.BVDecide
+          open Ada.Model
+          example : High 127 = false := by decide
+          example : High 128 = true := by decide
+          example : High 255 = true := by decide
+          example : Lemma := by
+            intro x h
+            unfold High
+            bv_decide
+        """
+        )
+
+    def test_modular_elements(self):
+        self.sequence_model(
+            """
+          type Word is mod 2 ** 64;
+          package Words is new SPARK.Containers.Functional.Infinite_Sequences (Word);
+          function Save (S : Words.Sequence; X : Word) return Words.Sequence is
+            (Words.Add (S, X + Word'(1)));
+        """
+        )
+        self.export("model.ads:Save")
+        self.proof(
+            """
+          example : Ada.Model.Save [7] 0xffffffffffffffff = [7, 0] := by decide
+        """
+        )
+
+    def test_reject_modular_operations(self):
+        for expr, error in [
+            ("X / Y", "unsupported modular operation"),
+            ("X mod Y", "unsupported modular operation"),
+            ("if True then X else X rem 1", "unsupported modular operation"),
+            ("X ** 2", "unsupported modular operation"),
+            ("X + 256", "modular literal out of range"),
+            ("Word (Y)", "unsupported reference"),
+            ("Small'(Y)", "expected Standard.Boolean"),
+        ]:
+            with self.subTest(expr=expr):
+                self.model(
+                    f"""
+                  type Word is mod 256;
+                  subtype Small is Word range 0 .. 5;
+                  function F (X, Y : Word) return Word is ({expr});
+                """
+                )
+                self.export("model.ads:F", error)
+        self.model(
+            """
+          type Word is mod 256;
+          function "+" (X, Y : Word) return Word is (X);
+          function F (X, Y : Word) return Word is (X + Y);
+        """
+        )
+        self.export("model.ads:F", "overloaded operator")
+
+    def test_reject_moduli(self):
+        for modulus in ("10", "3 ** 2", "2 ** 0", "512 / 2"):
+            with self.subTest(modulus=modulus):
+                self.model(
+                    f"type Word is mod {modulus}; function F (X : Word) return Word is (X);"
+                )
+                self.export("model.ads:F", "expected a power-of-two modulus")
+
     def test_dependency_path_even_in_dead_branch(self):
         self.model(
             """

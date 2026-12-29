@@ -129,11 +129,45 @@ OPS = {
 
 
 BIG_TYPES = {"big_integer", "valid_big_integer"}
-BIG_RELATIONS = {"=": "=", "/=": "≠", "<": "<", "<=": "≤", ">": ">", ">=": "≥"}
+RELATIONS = {"=": "=", "/=": "≠", "<": "<", "<=": "≤", ">": ">", ">=": "≥"}
 
 
-def big_operation(member, args, prop, site):
-    """Only total operations on valid big integers have a mathematical model."""
+def is_modular(decl):
+    return isinstance(decl, lal.ConcreteTypeDecl) and isinstance(
+        decl.f_type_def, lal.ModIntTypeDef
+    )
+
+
+def modular_width(expr):
+    """Keep static evaluation confined to literal powers of two."""
+
+    def unwrap(e):
+        while isinstance(e, lal.ParenExpr):
+            e = e.f_expr
+        return e
+
+    e = unwrap(expr)
+    if isinstance(e, lal.IntLiteral):
+        m = e.p_denoted_value
+        if m > 1 and m & (m - 1) == 0:
+            return m.bit_length() - 1
+    elif isinstance(e, lal.BinOp) and isinstance(e.f_op, lal.OpPow):
+        base, exponent = unwrap(e.f_left), unwrap(e.f_right)
+        op = e.f_op.p_referenced_decl()
+        if (
+            op is not None
+            and op.p_is_predefined_operator
+            and isinstance(base, lal.IntLiteral)
+            and base.p_denoted_value == 2
+            and isinstance(exponent, lal.IntLiteral)
+            and exponent.p_denoted_value > 0
+        ):
+            return exponent.p_denoted_value
+    require(False, expr, "expected a power-of-two modulus given as a literal or 2 ** N")
+
+
+def numeric_operation(member, args, prop, site, modular=False):
+    """Lean's Int and BitVec share arithmetic notation and differ on overflow."""
     op = member.strip('"')
     if len(args) == 1:
         x = args[0]
@@ -141,18 +175,24 @@ def big_operation(member, args, prop, site):
             return x
         if op == "-":
             return f"(-{x})"
-        if op == "abs":
+        if modular and op == "not":
+            return f"(~~~{x})"
+        if not modular and op == "abs":
             return f"(Int.natAbs {x} : Int)"
     if len(args) == 2:
         x, y = args
         if op in ("+", "-", "*"):
             return f"({x} {op} {y})"
-        if op in ("min", "max"):
+        if modular and op in ("and", "or", "xor"):
+            symbol = {"and": "&&&", "or": "|||", "xor": "^^^"}[op]
+            return f"({x} {symbol} {y})"
+        if not modular and op in ("min", "max"):
             return f"({op} {x} {y})"
-        if op in BIG_RELATIONS:
-            relation = f"({x} {BIG_RELATIONS[op]} {y})"
+        if op in RELATIONS:
+            relation = f"({x} {RELATIONS[op]} {y})"
             return relation if prop else f"(decide {relation})"
-    require(False, site, f"unsupported big integer operation {member}")
+    kind = "modular" if modular else "big integer"
+    require(False, site, f"unsupported {kind} operation {member}")
 
 
 SEQUENCES = "spark.containers.functional.infinite_sequences"
@@ -183,6 +223,7 @@ class Translation:
         self.definitions = {}
         self.sources = set()
         self.fields = {}
+        self.widths = {}
 
     def visit(self, decl):
         if decl in self.names:
@@ -351,10 +392,12 @@ class Translation:
         require(
             isinstance(decl, lal.ConcreteTypeDecl)
             and decl.unit != site.p_standard_unit
-            and isinstance(decl.f_type_def, (lal.EnumTypeDef, lal.RecordTypeDef))
+            and isinstance(
+                decl.f_type_def, (lal.EnumTypeDef, lal.RecordTypeDef, lal.ModIntTypeDef)
+            )
             and decl == decl.p_canonical_part(),
             site,
-            "expected Standard.Boolean, Big_Integer, enumeration or plain record",
+            "expected Standard.Boolean, Big_Integer, sequence, enumeration, modular type or plain record",
         )
         return self.visit(decl)
 
@@ -389,6 +432,10 @@ class Translation:
             require(op.p_defining_name.text != '"="', op, "user-defined equality")
 
         t = decl.f_type_def
+        if isinstance(t, lal.ModIntTypeDef):
+            width = modular_width(t.f_expr)
+            self.widths[decl] = width
+            return f"abbrev {name} := BitVec {width}"
         if isinstance(t, lal.EnumTypeDef):
             lines = [f"inductive {name} where"]
             for literal in t.f_enum_literals:
@@ -529,15 +576,25 @@ class Translation:
         return f"({{ {', '.join(items)} }} : {typ})"
 
     def expr(self, e, env, prop=False):
-        # Even in a Big_Integer context LAL reports universal_integer for
-        # literals and their surrounding parentheses. Never map it globally.
+        # LAL reports universal_integer for literals and their surrounding
+        # parentheses. Only accept a literal in a supported numeric context.
         if isinstance(e, lal.ParenExpr):
             return self.expr(e.f_expr, env, prop)
         if isinstance(e, lal.IntLiteral):
+            expected = e.p_expected_expression_type
+            if is_modular(expected):
+                typ = self.type_name(expected, e)
+                value = e.p_denoted_value
+                require(
+                    value.bit_length() <= self.widths[expected],
+                    e,
+                    "modular literal out of range",
+                )
+                return f"({value} : {typ})"
             require(
-                self.big_member(e.p_expected_expression_type) in BIG_TYPES,
+                self.big_member(expected) in BIG_TYPES,
                 e,
-                "expected a Big_Integer literal",
+                "expected a Big_Integer literal or a modular literal",
             )
             return f"({e.p_denoted_value} : Int)"
         # Only these specific operations may return Big_Natural or Big_Positive.
@@ -561,7 +618,7 @@ class Translation:
             if isinstance(e, lal.CallExpr):
                 member = self.big_member(decl)
                 if member:
-                    return big_operation(member, args, prop, ref)
+                    return numeric_operation(member, args, prop, ref)
 
         typ = self.type_name(e.p_expression_type, e)
         require(not prop or typ == "Bool", e, "expected Boolean expression")
@@ -579,16 +636,36 @@ class Translation:
         if isinstance(e, (lal.UnOp, lal.BinOp)):
             op = e.f_op
             decl = op.p_referenced_decl()
+            operands = [e.f_expr] if isinstance(e, lal.UnOp) else [e.f_left, e.f_right]
             seq = self.sequence_member(decl)
             if seq:
-                args = [self.expr(e.f_left, env), self.expr(e.f_right, env)]
-                return sequence_operation(*seq, args, prop, op)
+                return sequence_operation(*seq, [self.expr(x, env) for x in operands], prop, op)
             member = self.big_member(decl)
-            if member:
-                operands = [e.f_expr] if isinstance(e, lal.UnOp) else [e.f_left, e.f_right]
-                return big_operation(member, [self.expr(x, env) for x in operands], prop, op)
-            # Built-in Boolean operators have no explicit declaration in LAL.
-            require(decl is None, op, "overloaded operator")
+            # Built-in Boolean and modular operators have no declaration in LAL.
+            require(member or decl is None, op, "overloaded operator")
+            # Ordering has a Boolean result. A literal on the left gets its
+            # modular type from the context of the comparison.
+            if (
+                member
+                or is_modular(e.p_expression_type)
+                or (
+                    op.text in ("<", "<=", ">", ">=")
+                    and is_modular(
+                        e.f_left.p_expected_expression_type or e.f_left.p_expression_type
+                    )
+                )
+            ):
+                if not member:
+                    require(
+                        not isinstance(op, lal.OpPow), op, "unsupported modular operation **"
+                    )
+                return numeric_operation(
+                    member or op.text.lower(),
+                    [self.expr(x, env) for x in operands],
+                    prop,
+                    op,
+                    modular=not member,
+                )
             if isinstance(op, lal.OpNot):
                 return f"({'¬ ' if prop else '!'}{self.expr(e.f_expr, env, prop)})"
             require(type(op) in OPS, op, f"unsupported operator {op.text}")
