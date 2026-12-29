@@ -596,11 +596,8 @@ with Subprogram_Variant =&gt; (Increases =&gt; X);</pre></figure>
 </ol>
 <p>The ghost encoders and induction procedures stay outside the dependency chain of <code>Regexp_Sequences.Language</code>. The translator still reads the same expression functions. GNATprove checks the correspondence using the SPARKlib contracts, independently of Lean.</p>
 <h3>What Lean proves independently</h3>
-<ul>
-<li><a href="../../libs/spark_patterns/lean/positions/SequencesProof.lean">SequencesProof.lean</a> proves the sequence computation against an independent language interpretation. The proof allows every list of tokens and every word of bytes.</li>
-<li><a href="../../libs/spark_patterns/lean/positions/Correspondence.lean">Ada.reached_sequences</a> compares every frontier position after every valid prefix with the packed SPARK export. <code>Ada.language_sequences</code> equates the final answers. Text can have any legal Ada string origin.</li>
-</ul>
-<aside><strong>Boundary.</strong> The proof starts with parsed tokens and covers the full sequence computation through acceptance, including the rule that an empty pattern accepts every word. Parsing remains outside this proof. The ghost model recomputes a projection per output bit. The executable matcher keeps its packed representation and the original exporter still supplies the packed side of the comparison. See the <a href="../../libs/spark_patterns/lean/positions/README.md">position proof guide</a> for reproduction commands and assumptions.</aside>
+<p>The only translation root is <code>Regexp_Sequences.Language</code>. In <a href="../../libs/spark_patterns/lean/positions/SequencesProof.lean">SequencesProof.lean</a>, <code>reached_eq</code> compares every position after every valid prefix with the <a href="../../libs/spark_patterns/lean/positions/Packed.lean">handwritten Lean model</a>. The theorem <code>Ada.Regexp_Sequences.language_correct</code> relates the exported computation to the mathematical language of the tokens for every token list and every word of bytes.</p>
+<aside><strong>Boundary.</strong> GNATprove connects the packed SPARK matcher to the sequence equations. Lean connects their translation to the mathematical semantics. This relies on the translator preserving the equations. The language proof starts at parsed tokens. GNATprove separately checks the <a href="../../libs/spark_patterns/src/regexp_syntax.ads">parser</a> against a SPARK specification that shares its scanner. See the <a href="../../libs/spark_patterns/lean/positions/README.md">position proof guide</a> for commands and assumptions.</aside>
 </section>
 <section id="trust">
 <div class="label">Scope and assumptions</div>

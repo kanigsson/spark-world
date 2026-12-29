@@ -1,12 +1,13 @@
 import EffectsProof
 import Packed
-import Ada
 
 /-! Compare the SPARK traversal and prefix recurrence to the independent
 Lean interpretation, starting from the same tokens and input bytes. -/
 
 namespace Ada.Regexp_Sequences
 open Glushkov
+
+abbrev Byte := Fin 256
 
 def bits (a : List Bool) : Bits := fun i => Active a i
 

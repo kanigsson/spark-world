@@ -6,9 +6,11 @@ word at a time. The right side interprets the parsed tokens directly as
 languages using union, concatenation and finite Kleene closure. Empty code
 has GNAT's special meaning of accepting every input.
 
-[`Ada.language_correct`](Correspondence.lean) proves this result for the
-equations exported from SPARK. [`Ada.language_eq`](Correspondence.lean)
-is the intermediate equality with the native Lean computation.
+[`Ada.Regexp_Sequences.language_correct`](SequencesProof.lean) proves this
+result for the sequence equations exported from SPARK. Its intermediate
+theorem `language_eq` equates the export with the native Lean computation.
+GNATprove separately checks that the packed SPARK implementation agrees
+with those sequence equations.
 
 ## Checking the export and replay
 
@@ -18,7 +20,7 @@ with Lean 4.37.1. Use Python 3.10 or newer with Libadalang installed.
 Set `LEAN_PYTHON` on the make command line or in `local.mk` to select
 the interpreter. The driver exports the current Ada sources and rebuilds
 all modules in a temporary directory. It treats warnings as errors and
-checks the reported axiom dependencies of 33 position theorems.
+checks the reported axiom dependencies of 25 position theorems.
 [Audit.lean](Audit.lean) also exercises the position at the start
 of the second chunk and proves why reusing one leaf position in both
 factors of a concatenation is unsound.
@@ -74,9 +76,6 @@ be arbitrary. Reusing the native token traversal, label tests and input fold,
 `Ada.Regexp_Effects.language_correct` proves the resulting acceptance test
 against the independent language interpretation, including the empty-code rule.
 
-[Correspondence.lean](Correspondence.lean) connects both exports.
-`Ada.project_pointwise` compares all four fields at every bit of a packed
-projection. `Ada.language_pointwise` proves identical answers for all words.
 On the Ada side, `make prove` checks [Regexp_Effects.Packed](../../src/regexp_effects-packed.ads)
 against the public packed operations. The ghost child
 [Lemma_Project](../../src/regexp_positions-lemma_project.adb) uses the
@@ -134,13 +133,7 @@ function to the independent language semantics for every token list and
 word of bytes. This ghost model recomputes a projection per position.
 The runtime matcher continues to operate on packed words.
 
-[Correspondence.lean](Correspondence.lean) constructs a token list from
-the packed export. It evaluates the exported `Pattern_Bytes.Contains`
-predicate at all 256 byte values and proves decoding preserves each
-symbol. `Ada.reached_sequences` and `Ada.language_sequences` then compare
-the two SPARK exports on one-based code and arbitrary string origins.
-
-### What GNATprove checks directly
+## What GNATprove checks directly
 
 [Regexp_Sequences.Packed](../../src/regexp_sequences-packed.ads) proves
 the following result for every `Code` with `Code'First = 1` and every Ada
@@ -193,43 +186,17 @@ padding positions. The rest of the proof uses only logical positions.
 
 Run `make prove` in `libs/spark_patterns` to check these contracts and
 termination. The SPARK proof uses the SPARKlib contracts and no result
-from Lean. The independent Lean language proof starts at parsed tokens
-as well. Neither proof covers the parser.
+from Lean. [check.py](../check.py) translates only the sequence model.
+The [translator](../../../../experiments/spark_to_lean/guide.html#trust)
+and Libadalang are trusted to preserve the meaning of its equations.
 
-## Packed export boundary
+`make test-export` mutates private copies of the sources. Allowing a
+read one slot past the end or recursing on a larger row length must
+prevent translation. Other edits preserve safety and termination, such
+as leaving the start bit active after a move. These must translate and
+then fail the proof against the independent model.
 
-The [exporter guide](../README.md) describes how to select declarations
-and check the generated Lean module. The packed exporter takes two roots in [check.py](../check.py),
-`Regexp_Positions.Language` and `Regexp_Positions.Lemma_Step`.
-The exporter derives their dependencies, including the array types, the
-byte-set representation and `Pattern_Bytes.Contains`, from the SPARK source.
-
-* The expression functions define the recurrence. Four functions use
-  contracts. `Leaf` specifies all four fields, `Group` equates its result
-  to `Denotation`, and `Letters` and `Move` specify every output index.
-  `Fits` fixes the frontier bounds. GNATprove is responsible for proving
-  these contracts about the bodies. Run `make prove` separately.
-* [Ada.lean](Ada.lean) supplies generic checked arithmetic and arrays.
-  The exported `Fits` predicate and preconditions supply the origins of
-  token streams and frontiers. Strings keep their actual bounds.
-* Lean proves decrease of `N` for `Reached` and `Integer'Last - Offset` for
-  `Denotation` from the corresponding `Subprogram_Variant` aspects.
-  The latter returns a fragment with a proof that `Through` lies between
-  `Offset` and the code length, justifying resumption after a nested group.
-* [Correspondence.lean](Correspondence.lean) proves agreement of effects
-  at all 64 bits, the recursive traversal including its returned position,
-  every frontier update, every input prefix and the final answer. It also
-  proves the exported step lemma directly. The native algebra and language
-  interpretation remain independent.
-
-The exporter is trusted and assumes valid SPARK input. The proof starts
-at the live token stream. It interprets each token's byte set by its
-exported membership function. No assumption passes from Lean to GNATprove.
-
-`make test-export` mutates private copies of the sources. For example,
-`(Text'First + N) - 1` can overflow before subtraction even when the
-index fits. Lean rejects that export. Changing the nullable operand in
-`Join` passes the range checks and fails the correspondence proof instead.
+## Implementation and syntax
 
 The SPARK proof also covers two direct evaluators when there is no
 group or alternative. `Flat_Effect` projects one bit at a time and shows
@@ -240,7 +207,10 @@ that the recurrence reduces to a single carry across optional letters.
 the remaining prefix and repeat test. All paths have the same
 `Language` contract. No additional Lean correspondence is needed.
 
-Both dialects enter at the same token interface. For example, the
+The Lean proof starts at parsed tokens. GNATprove separately proves
+that [Parse](../../src/regexp_syntax.ads) agrees with the SPARK syntax
+specification. Both use the same scanner, so the interpretation of
+source syntax still depends on its rules. For example, the
 [scanner](../../src/regexp_syntax.adb) emits a full byte set with `Once`
 for glob `?` and with `Star` for glob `*`. Regular `?` attaches `Maybe` to
 the preceding item. Source syntax, byte-set construction, physical layout,

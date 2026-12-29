@@ -1,4 +1,4 @@
-import Correspondence
+import SequencesProof
 
 open Glushkov
 
@@ -82,16 +82,8 @@ end
 #print axioms Ada.Regexp_Sequences.project_eq
 #print axioms Ada.Regexp_Sequences.step_eq
 #print axioms Ada.Regexp_Sequences.build_row_eq
+#print axioms Ada.Regexp_Sequences.move_eq
 #print axioms Ada.Regexp_Sequences.reached_outside
 #print axioms Ada.Regexp_Sequences.reached_eq
+#print axioms Ada.Regexp_Sequences.language_eq
 #print axioms Ada.Regexp_Sequences.language_correct
-#print axioms Ada.reached_sequences
-#print axioms Ada.language_sequences
-#print axioms Ada.project_pointwise
-#print axioms Ada.language_pointwise
-#print axioms Ada.denotation_eq
-#print axioms Ada.move_eq
-#print axioms Ada.reached_eq
-#print axioms Ada.language_eq
-#print axioms Ada.language_correct
-#print axioms Ada.lemma_step

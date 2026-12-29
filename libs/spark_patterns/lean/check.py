@@ -9,35 +9,20 @@ import subprocess
 import sys
 import tempfile
 
-from export import generate
-
 
 HERE = Path(__file__).resolve().parent
-SRC = HERE.parent / "src"
 
 
-def regexp_model(src=SRC):
-    return generate(
-        [f"{src}/regexp_positions.ads:Language", f"{src}/regexp_positions.adb:Lemma_Step"]
-    )
-
-
-def effects_model(project=HERE.parent):
+def export_command(project):
     translator = HERE.parent / "../../experiments/spark_to_lean/translate.py"
-    return subprocess.check_output(
-        [
-            sys.executable,
-            "-B",
-            translator,
-            "-P",
-            project / "spark_patterns.gpr",
-            f"{project}/src/regexp_sequences.ads:Language",
-        ],
-        text=True,
-    )
-
-
-GENERATED = {"Generated", "Effects"}
+    return [
+        sys.executable,
+        "-B",
+        translator,
+        "-P",
+        project / "spark_patterns.gpr",
+        f"{project}/src/regexp_sequences.ads:Language",
+    ]
 
 
 ORDERED = (
@@ -68,10 +53,7 @@ POSITIONS = (
     "Packed",
     "Effects",
     "EffectsProof",
-    "Ada",
     "SequencesProof",
-    "Generated",
-    "Correspondence",
 )
 REQUIRED = {
     "Regpat.answer_first",
@@ -120,8 +102,8 @@ def main():
         raise SystemExit("Select Lean on PATH or set LEAN to the executable")
     subprocess.run([lean, "--version"], check=True)
     with tempfile.TemporaryDirectory() as build:
-        (Path(build) / "Generated.lean").write_text(regexp_model())
-        (Path(build) / "Effects.lean").write_text(effects_model())
+        model = subprocess.check_output(export_command(HERE.parent), text=True)
+        (Path(build) / "Effects.lean").write_text(model)
         env = dict(os.environ, LEAN_PATH=build)
         flags = [lean, "-j2", "-DwarningAsError=true"]
         for folder, modules, required in [
@@ -139,16 +121,11 @@ def main():
                     "Ada.Regexp_Sequences.project_eq",
                     "Ada.Regexp_Sequences.step_eq",
                     "Ada.Regexp_Sequences.build_row_eq",
+                    "Ada.Regexp_Sequences.move_eq",
                     "Ada.Regexp_Sequences.reached_outside",
                     "Ada.Regexp_Sequences.reached_eq",
+                    "Ada.Regexp_Sequences.language_eq",
                     "Ada.Regexp_Sequences.language_correct",
-                    "Ada.reached_sequences",
-                    "Ada.language_sequences",
-                    "Ada.project_pointwise",
-                    "Ada.language_pointwise",
-                    "Ada.language_correct",
-                    "Ada.language_eq",
-                    "Ada.lemma_step",
                 },
             ),
             ("ordered", ORDERED, REQUIRED),
@@ -157,7 +134,7 @@ def main():
             for name in modules:
                 subprocess.run(
                     [*flags, "-o", f"{build}/{name}.olean", f"{name}.lean"],
-                    cwd=build if name in GENERATED else directory,
+                    cwd=build if name == "Effects" else directory,
                     env=env,
                     check=True,
                 )

@@ -172,19 +172,16 @@ exceptions. The ordinary Ada interface allows the initializers above.
 The [position proof](lean/positions/README.md) connects the recurrence
 to concatenation, choice and Kleene closure. The [ordered proof](lean/ordered/README.md)
 connects the decision machine to the first success in an ordered grammar
-with captures. `make prove-lean` runs the [SPARK exporter](lean/README.md)
-on the Regexp language and step lemma. It also exports the ghost
-[one-position equations](src/regexp_effects.ads) and
-[sequence operations](src/regexp_sequences.ads) with
-[spark_to_lean](../../experiments/spark_to_lean/README.md). The sequence
-model reads tokens, input bytes and frontier bits with checked one-based
-indices. Its SPARK expression functions traverse the grammar, build each
-frontier and process the input one byte at a time. GNATprove checks
+with captures. `make prove-lean` uses
+[spark_to_lean](../../experiments/spark_to_lean/README.md) to translate
+[Regexp_Sequences.Language](src/regexp_sequences.ads) and its dependencies,
+including the [effect algebra](src/regexp_effects.ads). GNATprove checks
 [agreement between the SPARK models](lean/positions/README.md#what-gnatprove-checks-directly)
 at every logical position after every valid prefix and on whole-string
-acceptance. Lean independently proves agreement between the two exports
-and relates the result to the language semantics. The executable matcher
-is unchanged. The driver audits axiom dependencies for both engines.
+acceptance. Lean proves that the translated sequence model implements
+the mathematical language of the parsed tokens. The executable matcher
+keeps its packed representation. The [proof driver](lean/README.md)
+audits axiom dependencies for both engines.
 The Regpat correspondence remains manual.
 `make test-bridge` adds executable replay for both engines.
 `make test-export` checks that unsafe and semantically incorrect edits
