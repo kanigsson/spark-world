@@ -607,6 +607,71 @@ def Ada.Model.Lemma : Prop :=
         """
         )
 
+    def test_cycles(self):
+        self.export("cycles.ads:Lemma_Advance", module="Cycles")
+        self.run_tool(LEAN, "-DwarningAsError=true", "CyclesProof.lean")
+
+    def test_prefix_relations(self):
+        self.sequence_model(
+            """
+          package Bits is new SPARK.Containers.Functional.Infinite_Sequences (Boolean);
+          use Bits;
+          function Prefix (L, R : Sequence) return Boolean is (L <= R);
+          function Strict (L, R : Sequence) return Boolean is (L < R);
+          procedure Lemma (X : Sequence; B : Boolean) with Ghost, Global => null,
+            Post => X <= Add (X, B) and then Prefix (X, X) and then Strict (X, Add (X, B));
+        """
+        )
+        self.export("model.ads:Lemma")
+        self.proof(
+            """
+          open Ada.Model
+          example : Prefix [] [] = true := by decide
+          example : Prefix [true] [true] = true := by decide
+          example : Strict [true] [true] = false := by decide
+          example : Strict [] [true] = true := by decide
+          example : Prefix [false] [true, false] = false := by decide
+          example : Strict [false] [true, false] = false := by decide
+          example : Lemma := by
+            intro x b
+            simp [Prefix, Strict, List.prefix_append]
+        """
+        )
+
+    def test_sequence_aggregates(self):
+        self.sequence_model(
+            """
+          package Numbers is new SPARK.Containers.Functional.Infinite_Sequences (Big_Integer);
+          use Numbers;
+          function Empty return Sequence is ([]);
+          function Make (X : Big_Integer) return Sequence is
+            (if X = 0 then Empty else [X, X + 1, X]);
+        """
+        )
+        self.export("model.ads:Make")
+        self.proof(
+            """
+          example : Ada.Model.Make 0 = [] := by decide
+          example : Ada.Model.Make (-1) = [-1, 0, -1] := by decide
+        """
+        )
+
+    def test_reject_sequence_aggregates(self):
+        for aggregate, error in [
+            ("[True, Bad]", "unsupported aspect Pre"),
+            ("[for X in 1 .. 5 => True]", "positional sequence element"),
+            ("[1 => True]", "positional sequence element"),
+        ]:
+            with self.subTest(aggregate=aggregate):
+                self.sequence_model(
+                    f"""
+                  package Bits is new SPARK.Containers.Functional.Infinite_Sequences (Boolean);
+                  function Bad return Boolean is (True) with Pre => False;
+                  function F return Bits.Sequence is ({aggregate});
+                """
+                )
+                self.export("model.ads:F", error)
+
     def test_library_sequence_instance(self):
         (self.work / "bits.ads").write_text(
             """
@@ -648,7 +713,7 @@ def Ada.Model.Lemma : Prop :=
             "Set (S, 1, True) = S",
             "Remove (S, 1) = S",
             "Add (S, 1, True) = S",
-            "S <= S",
+            "Equivalent_Sequences (S, S)",
             "Find (S, True) = 0",
         ]:
             with self.subTest(expr=expr):

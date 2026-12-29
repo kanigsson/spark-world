@@ -27,9 +27,12 @@ bounded signed integers, conversions, `Big_Natural`, `Big_Positive`, division,
 remainders and exponentiation.
 
 The translator maps instances of `SPARK.Containers.Functional.Infinite_Sequences`
-to Lean lists. Use default element equality and comparators. Only
-`Empty_Sequence`, append-only `Add`, `Length`, `First`, `Last`, `=` and `/=`
-are supported. Indexing and positional updates require preconditions.
+to Lean lists. Use default element equality and comparators. The translator
+supports positional aggregates (`[]`, `[X, Y]`), `Empty_Sequence`, append-only
+`Add`, `Length`, `First`, `Last`, `=` and `/=`. The operators `<=` and `<` test
+prefix and strict prefix respectively. Use `Sequence'([X, Y])` when an
+equality needs an explicit type for Libadalang to resolve the aggregate.
+Indexing and positional updates require preconditions.
 
 A modular type with modulus `2 ** N` maps to `BitVec N`. Write the modulus
 as a power of two with a positive literal exponent or directly as a literal.
@@ -51,8 +54,9 @@ make flow
 
 `make prove` builds the generated modules and checks the [Boolean switch
 proof](example/Proof.lean), [signal proof](example/SignalsProof.lean),
-[distance proof](example/OffsetsProof.lean), [append proof](example/HistoriesProof.lean)
-and [wraparound proof](example/CountersProof.lean).
+[distance proof](example/OffsetsProof.lean), [append proof](example/HistoriesProof.lean),
+[wraparound proof](example/CountersProof.lean) and
+[traffic-light history proof](example/CyclesProof.lean).
 `make flow` runs GNATprove flow analysis on the examples.
 Set `PYTHON`, `LEAN` and `GNATPROVE` in an untracked
 `local.mk` to select tools.
@@ -68,6 +72,7 @@ python3 -B translate.py -P example/demo.gpr example/signals.ads:Lemma_Disabled
 python3 -B translate.py -P example/demo.gpr example/offsets.ads:Lemma_Distance
 python3 -B translate.py -P example/demo.gpr example/histories.ads:Lemma_Append
 python3 -B translate.py -P example/demo.gpr example/counters.ads:Lemma_Wrap
+python3 -B translate.py -P example/demo.gpr example/cycles.ads:Lemma_Advance
 ```
 
 Success writes Lean definitions to standard output. A procedure produces a

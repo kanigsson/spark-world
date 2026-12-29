@@ -210,6 +210,12 @@ def sequence_operation(member, typ, args, prop, site):
     if member in ('"="', '"/="') and len(args) == 2:
         op = lal.OpEq if member == '"="' else lal.OpNeq
         return f"({args[0]} {OPS[op][prop]} {args[1]})"
+    if member in ('"<"', '"<="') and len(args) == 2:
+        left, right = args
+        relation = f"(List.IsPrefix {left} {right})"
+        if member == '"<"':
+            relation = f"({relation} ∧ List.length {left} < List.length {right})"
+        return relation if prop else f"(decide {relation})"
     require(False, site, f"unsupported sequence operation {member} with {len(args)} arguments")
 
 
@@ -713,6 +719,22 @@ class Translation:
                 "subtype qualification",
             )
             return self.expr(e.f_suffix, env, prop)
+        if isinstance(e, lal.BracketAggregate):
+            seq = self.sequence_member(e.p_expression_type)
+            require(
+                seq and seq[0] == "sequence" and not e.f_ancestor_expr,
+                e,
+                "expected a sequence aggregate",
+            )
+            elements = []
+            for a in e.f_assocs:
+                require(
+                    isinstance(a, lal.AggregateAssoc) and len(a.f_designators) == 0,
+                    a,
+                    "expected a positional sequence element",
+                )
+                elements.append(self.expr(a.f_r_expr, env))
+            return f"([{', '.join(elements)}] : {typ})"
         if isinstance(e, (lal.Aggregate, lal.NullRecordAggregate, lal.DeltaAggregate)):
             require(e.p_expression_type in self.fields, e, "expected record aggregate")
             if isinstance(e, lal.DeltaAggregate):
