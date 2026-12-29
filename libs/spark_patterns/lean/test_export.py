@@ -6,7 +6,7 @@ import shutil
 import subprocess
 import tempfile
 
-from check import HERE, POSITIONS, SRC, regexp_model
+from check import GENERATED, HERE, POSITIONS, SRC, effects_model, regexp_model
 from export import generate
 
 
@@ -32,7 +32,7 @@ def main():
                     build / f"{name}.olean",
                     f"{name}.lean",
                 ],
-                cwd=build if name == "Generated" else HERE / "positions",
+                cwd=build if name in GENERATED else HERE / "positions",
                 env=dict(os.environ, LEAN_PATH=directory),
                 text=True,
                 stdout=subprocess.PIPE,
@@ -47,6 +47,10 @@ def main():
         generated = build / "Generated.lean"
         baseline = regexp_model(src)
         generated.write_text(baseline)
+        for project in ("spark_patterns.gpr", "sparklib.gpr"):
+            shutil.copy(HERE.parent / project, build)
+        effects = build / "Effects.lean"
+        effects.write_text(effects_model(build))
         for name in POSITIONS:
             compile_module(name)
 
@@ -169,6 +173,17 @@ theorem counterexample : ¬ Ada.Progress := by
         mutate("Y.Nullable and X.Marked_Last", "X.Nullable and X.Marked_Last")
         compile_module("Generated")
         compile_module("Correspondence", "y.nullable")
+
+        # The wrong nullable operand still gives a total Boolean equation.
+        # The proof against the independent interpretation must detect it.
+        point = src / "regexp_effects.ads"
+        point.write_text(
+            point.read_text().replace("X.Nullable and Y.First", "Y.Nullable and Y.First")
+        )
+        effects.write_text(effects_model(build))
+        compile_module("Effects")
+        compile_module("EffectsProof", "unsolved goals")
+
         print("Checked export, safety, termination and semantic mutations")
 
 

@@ -4,6 +4,16 @@ The [standalone HTML guide](../docs/spark-to-lean.html) includes a worked
 lemma proof and side-by-side Ada and Lean declarations for the Regexp
 example at commit `3b9bfa1`.
 
+The project checks two exports. The original exporter below reads the
+packed token model. The general [spark_to_lean](../../../experiments/spark_to_lean/README.md)
+translator reads the total functions in [Regexp_Effects](../src/regexp_effects.ads)
+as one module, `Effects.lean`. The two sets of roots live in [check.py](check.py).
+Run `make prove-lean` from `libs/spark_patterns` to check both. The total
+translator needs GNATprove for SPARK legality. See the
+[position proofs](positions/README.md) for the exact correspondence.
+
+## Packed model
+
 Give [export.py](export.py) one or more `FILE:NAME` arguments. Each names a
 unique declaration in a package's visible part or body. Libadalang resolves
 references using the Ada files in the selected directories. The exporter

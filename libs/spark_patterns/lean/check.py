@@ -6,6 +6,7 @@ from pathlib import Path
 import re
 import shutil
 import subprocess
+import sys
 import tempfile
 
 from export import generate
@@ -19,6 +20,35 @@ def regexp_model(src=SRC):
     return generate(
         [f"{src}/regexp_positions.ads:Language", f"{src}/regexp_positions.adb:Lemma_Step"]
     )
+
+
+def effects_model(project=HERE.parent):
+    translator = HERE.parent / "../../experiments/spark_to_lean/translate.py"
+    operations = (
+        "None",
+        "Epsilon",
+        "Leaf",
+        "Choose",
+        "Join",
+        "Multiply",
+        "Eligible",
+        "Intersect",
+        "Final",
+    )
+    return subprocess.check_output(
+        [
+            sys.executable,
+            "-B",
+            translator,
+            "-P",
+            project / "spark_patterns.gpr",
+            *(f"{project}/src/regexp_effects.ads:{op}" for op in operations),
+        ],
+        text=True,
+    )
+
+
+GENERATED = {"Generated", "Effects"}
 
 
 ORDERED = (
@@ -47,6 +77,8 @@ POSITIONS = (
     "Frontier",
     "Tokens",
     "Packed",
+    "Effects",
+    "EffectsProof",
     "Ada",
     "Generated",
     "Correspondence",
@@ -99,6 +131,7 @@ def main():
     subprocess.run([lean, "--version"], check=True)
     with tempfile.TemporaryDirectory() as build:
         (Path(build) / "Generated.lean").write_text(regexp_model())
+        (Path(build) / "Effects.lean").write_text(effects_model())
         env = dict(os.environ, LEAN_PATH=build)
         flags = [lean, "-j2", "-DwarningAsError=true"]
         for folder, modules, required in [
@@ -107,6 +140,11 @@ def main():
                 POSITIONS,
                 {
                     "Glushkov.language_correct",
+                    "Ada.Regexp_Effects.respects",
+                    "Ada.Regexp_Effects.advance_eq",
+                    "Ada.Regexp_Effects.language_correct",
+                    "Ada.project_pointwise",
+                    "Ada.language_pointwise",
                     "Ada.language_correct",
                     "Ada.language_eq",
                     "Ada.lemma_step",
@@ -118,7 +156,7 @@ def main():
             for name in modules:
                 subprocess.run(
                     [*flags, "-o", f"{build}/{name}.olean", f"{name}.lean"],
-                    cwd=build if name == "Generated" else directory,
+                    cwd=build if name in GENERATED else directory,
                     env=env,
                     check=True,
                 )

@@ -1,4 +1,5 @@
 import Generated
+import EffectsProof
 import Packed
 
 /-! From bounded, one-based SPARK equations to the independent language
@@ -129,6 +130,15 @@ theorem project_eq (b : Glushkov.Chunk c.native.length) :
   exact (denotation_eq c a fit b.val (by simpa [Nat.lt_succ_iff] using b.isLt)
     0 (by omega) Glushkov.Effect.zero Glushkov.Effect.eps).1
 
+/-- Compare the two exports at every position, even for an unreachable frontier. -/
+theorem project_pointwise (b : Glushkov.Chunk c.native.length) (j : Glushkov.Bit) :
+    let r := Project c a b.val (chunk_bounds c _ (by simpa [Nat.lt_succ_iff] using b.isLt))
+      fit (in_row c a fit _ (by simpa [Nat.lt_succ_iff] using b.isLt))
+    (⟨r.Nullable, r.First j, r.Marked_Last, r.Targets j⟩ : Regexp_Effects.Effect) =
+      interpret (Regexp_Effects.ops (unpack (view c a fit)) (position b.val j.val)) c.native := by
+  simp only [project_eq, project_word, (Regexp_Effects.respects _ _).interpret]
+  rfl
+
 private theorem test_eq (hc : c.first = 1) (x : Byte) (i : Nat) :
     (if h : c.first ≤ ↑i ∧ (↑i : Int) ≤ c.last then
        if (c.get i h).Op = .Letter then Contains (c.get i h).Bytes x else false
@@ -213,6 +223,11 @@ theorem language_eq (t : Text) (hc : c.first = 1) :
 theorem language_correct (t : Text) (hc : c.first = 1) :
     Language c t hc ↔ c.native = [] ∨ interpret (languageOps (testLetter c.native)) c.native t.data := by
   rw [language_eq, Glushkov.language_correct]
+
+theorem language_pointwise (t : Text) (hc : c.first = 1) :
+    Language c t hc = Regexp_Effects.language c.native t.data := by
+  apply Bool.eq_iff_iff.mpr
+  rw [language_correct, Regexp_Effects.language_correct]
 
 private theorem move_congr (x : Byte) (a' : Frontier) (fit' : Fits c a' = true)
     (equal : a = a') : (Move c a x fit).val = (Move c a' x fit').val := by

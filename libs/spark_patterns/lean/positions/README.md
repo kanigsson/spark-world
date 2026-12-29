@@ -18,7 +18,7 @@ with Lean 4.37.1. Use Python 3.10 or newer with Libadalang installed.
 Set `LEAN_PYTHON` on the make command line or in `local.mk` to select
 the interpreter. The driver exports the current Ada sources and rebuilds
 all modules in a temporary directory. It treats warnings as errors and
-checks the reported axiom dependencies of seventeen position theorems.
+checks the reported axiom dependencies of 22 position theorems.
 [Audit.lean](Audit.lean) also exercises the position at the start
 of the second chunk and proves why reusing one leaf position in both
 factors of a concatenation is unsound.
@@ -54,11 +54,35 @@ position 64. This exercises the mapping on finite inputs.
    `reached_bit` for every individual bit. `reached_succ` gives the
    prefix recurrence used by SPARK. The final theorem composes these results.
 
-## Export boundary
+## Total effect algebra
+
+[Regexp_Effects](../../src/regexp_effects.ads) describes one output position
+at a time. Fix the incoming frontier and an output index `j`. The fields
+`First` and `Targets` say whether their respective sets contain `j`.
+`Nullable` and `Marked_Last` summarize the entire fragment. For a leaf at
+position `i`, the two inputs are `j = i` and the incoming bit at `i`.
+For example, joining two fragments adds the right fragment's first
+positions to the targets exactly when the left has a marked last position.
+
+The general [translator](../../../../experiments/spark_to_lean/README.md)
+exports nine total functions and the existing multiplier enumeration.
+[EffectsProof.lean](EffectsProof.lean) proves that observing the native
+effect at any index commutes with every grammar operation. The frontier can
+be arbitrary. Reusing the native token traversal, label tests and input fold,
+`Ada.Regexp_Effects.language_correct` proves the resulting acceptance test
+against the independent language interpretation, including the empty-code rule.
+
+[Correspondence.lean](Correspondence.lean) connects both exports.
+`Ada.project_pointwise` compares all four fields at every bit of a packed
+projection. `Ada.language_pointwise` proves identical answers for all words.
+On the Ada side, `make prove` checks [Regexp_Effects.Packed](../../src/regexp_effects-packed.ads)
+against the public packed operations. The local packed `Leaf` stays behind
+its original contract. Neither ghost unit is a dependency of the matcher.
+
+## Packed export boundary
 
 The [exporter guide](../README.md) describes how to select declarations
-and check the generated Lean module. The only inputs specific to this
-example are the two roots in [check.py](../check.py),
+and check the generated Lean module. The packed exporter takes two roots in [check.py](../check.py),
 `Regexp_Positions.Language` and `Regexp_Positions.Lemma_Step`.
 The exporter derives their dependencies, including the array types, the
 byte-set representation and `Pattern_Bytes.Contains`, from the SPARK source.

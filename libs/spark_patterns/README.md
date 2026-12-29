@@ -173,8 +173,12 @@ The [position proof](lean/positions/README.md) connects the recurrence
 to concatenation, choice and Kleene closure. The [ordered proof](lean/ordered/README.md)
 connects the decision machine to the first success in an ordered grammar
 with captures. `make prove-lean` runs the [SPARK exporter](lean/README.md)
-on the Regexp language and step lemma. Lean proves the lemma and the
-equivalence of the exported and native models. The driver audits axiom
+on the Regexp language and step lemma. It also exports the ghost
+[one-position equations](src/regexp_effects.ads) with
+[spark_to_lean](../../experiments/spark_to_lean/README.md). Lean checks
+that both computations agree on every output bit and on whole-string
+acceptance. The total export covers the effect algebra. Its token traversal
+and input fold still come from Lean. The driver audits axiom
 dependencies for both engines. The Regpat correspondence remains manual.
 `make test-bridge` adds executable replay for both engines.
 `make test-export` checks that unsafe and semantically incorrect edits

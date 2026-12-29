@@ -54,6 +54,8 @@ prove:
 # Separate the clients from both the library and non-SPARK test harnesses.
 prove-client:
 	$(GNATPROVE) -P tests.gpr --subdirs=client -u verify_regexp.adb verify_regpat.adb verify_quote.adb $(PROVE)
+# The total exporter uses the project's prover for SPARK legality.
+export GNATPROVE
 # Libadalang is needed to read the SPARK equations.
 LEAN_PYTHON ?= python3
 prove-lean:

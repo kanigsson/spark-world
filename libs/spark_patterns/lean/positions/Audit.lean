@@ -43,6 +43,11 @@ private def boundary : Code Char :=
 #print axioms Glushkov.reached_succ
 #print axioms Glushkov.reached_bit
 #print axioms Glushkov.language_correct
+#print axioms Ada.Regexp_Effects.respects
+#print axioms Ada.Regexp_Effects.advance_eq
+#print axioms Ada.Regexp_Effects.language_correct
+#print axioms Ada.project_pointwise
+#print axioms Ada.language_pointwise
 #print axioms Ada.denotation_eq
 #print axioms Ada.move_eq
 #print axioms Ada.reached_eq
