@@ -142,9 +142,23 @@ the two SPARK exports on one-based code and arbitrary string origins.
 
 ### What GNATprove checks directly
 
-[Regexp_Sequences.Packed](../../src/regexp_sequences-packed.ads) relates
-two inputs. `Same_Code` requires one-based code, equal lengths and tokens
+[Regexp_Sequences.Packed](../../src/regexp_sequences-packed.ads) proves
+the following result for every `Code` with `Code'First = 1` and every Ada
+string `Text`.
+
+```ada
+Regexp_Positions.Language (Code, Text)
+  = Regexp_Sequences.Language (Encode_Code (Code), Encode_Text (Text))
+```
+
+The [ghost proof](../../src/regexp_sequences-packed.adb) constructs both
+sequences. `Same_Code` requires one-based code, equal lengths and tokens
 that agree on the operation, multiplier and membership of every byte.
+`Encode_Code` copies the operation and multiplier and tabulates all 256
+byte membership tests for each token. `Same_Text` equates input lengths
+and maps slot `N` to `Text (Text'First + (N - 1))`. `Encode_Text` proves
+this even for a slice ending at `Positive'Last`.
+
 `Same_Row` requires a packed frontier of the right shape and agreement at
 positions zero through the code length. This includes the start bit.
 Padding bits are unconstrained. Missing sequence bits read as false.
@@ -162,8 +176,25 @@ traversal does. A second induction call handles the rest of the group.
 
 `Lemma_Step` uses this result to equate each bit of `Delta_Word` with
 `Next_Bit` computed entirely from the sequence inputs. This includes output
-padding positions. Establishing agreement of successive rows for every
-prefix and of the final answers remains a separate Lean proof.
+padding positions. The rest of the proof uses only logical positions.
+
+* `Lemma_Move` proves that `Move` and `Build_Row` preserve `Same_Row`.
+  Induction on position `I` establishes a sequence of length `I + 1`
+  agreeing with the packed result through position `I`. At zero the
+  start bit is cleared. Each append preserves the preceding bits by the
+  SPARKlib contract of `Add`.
+* `Lemma_Reached` proves `Same_Row` for every prefix length from zero to
+  `Text'Length`. The initial sequence `[True]` agrees with the packed
+  start masks because missing bits read as false. The induction step
+  applies `Lemma_Move` to the next character.
+* `Lemma_Accepting` uses the projection at chunk zero, bit zero for
+  corresponding rows. Both models accept empty code on every input.
+  `Lemma_Language` applies this result at the full input length.
+
+Run `make prove` in `libs/spark_patterns` to check these contracts and
+termination. The SPARK proof uses the SPARKlib contracts and no result
+from Lean. The independent Lean language proof starts at parsed tokens
+as well. Neither proof covers the parser.
 
 ## Packed export boundary
 

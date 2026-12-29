@@ -15,6 +15,7 @@ procedure Regexp_Positions.Lemma_Project
    J     : Bit)
 with
   SPARK_Mode,
+  Always_Terminates,
   Ghost  => Static,
   Global => null,
   Pre    =>

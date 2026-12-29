@@ -179,12 +179,12 @@ on the Regexp language and step lemma. It also exports the ghost
 [spark_to_lean](../../experiments/spark_to_lean/README.md). The sequence
 model reads tokens, input bytes and frontier bits with checked one-based
 indices. Its SPARK expression functions traverse the grammar, build each
-frontier and process the input one byte at a time. GNATprove proves
-[projection and one-step agreement](lean/positions/README.md#what-gnatprove-checks-directly)
-for corresponding tokens and incoming frontiers. Lean proves agreement
-with the packed export at every position after every valid prefix and on
-whole-string acceptance. These ghost packages leave the executable
-matcher unchanged. The driver audits axiom dependencies for both engines.
+frontier and process the input one byte at a time. GNATprove checks
+[agreement between the SPARK models](lean/positions/README.md#what-gnatprove-checks-directly)
+at every logical position after every valid prefix and on whole-string
+acceptance. Lean independently proves agreement between the two exports
+and relates the result to the language semantics. The executable matcher
+is unchanged. The driver audits axiom dependencies for both engines.
 The Regpat correspondence remains manual.
 `make test-bridge` adds executable replay for both engines.
 `make test-export` checks that unsafe and semantically incorrect edits

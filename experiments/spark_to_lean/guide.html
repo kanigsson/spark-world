@@ -579,11 +579,26 @@ with Subprogram_Variant =&gt; (Increases =&gt; X);</pre></figure>
 <h3>How does the traversal resume after a group?</h3>
 <p><code>Project</code> calls <code>Denotation</code> to compute the effect at a single output position. The traversal tracks the number of tokens consumed in <code>Offset</code>. It decreases the remaining count <code>Max (Tokens.Length (Code) - Offset, 0)</code>. In the example the opening token is at <code>I = Offset + 1 = 1</code>. The child consumes the group through token 3, so the parent must resume at offset 3 to visit the last letter.</p>
 <p>The SPARK parent uses <code>Max (I, Child.Through)</code>. Even before the child result is known, this offset is at least <code>I</code>, which proves strict progress. Could the maximum change the answer? The Lean proof of <code>denotation_eq</code> shows that the child returns the same offset as the independent traversal, whose result carries a proof that it consumed at least <code>I</code> tokens. Thus the maximum always equals <code>Child.Through</code>. This works without adding function postconditions to the translator.</p>
-<h3>How far the proof goes</h3>
+<h3>Do the two SPARK models agree?</h3>
+<p>GNATprove checks the following <a href="../../libs/spark_patterns/src/regexp_sequences-packed.ads">ghost lemma</a> directly in SPARK. Here <code>P</code> denotes the packed package <code>Regexp_Positions</code>. The only precondition is the one-based origin of the parsed code. The text may start at any legal string index.</p>
+<figure><figcaption>SPARK · whole-string agreement</figcaption><pre>   procedure Lemma_Language (Code : Symbols; Text : String)
+   with
+     Global =&gt; null,
+     Pre    =&gt; Code'First = 1,
+     Post   =&gt;
+       P.Language (Code, Text)
+       = Language (Encode_Code (Code), Encode_Text (Text));</pre></figure>
+<p>The <a href="../../libs/spark_patterns/src/regexp_sequences-packed.adb">proof</a> builds its own inputs. For each token, <code>Encode_Code</code> copies the operation and multiplier and records membership of all 256 characters. <code>Encode_Text</code> copies characters in order. For example, a slice <code>Text (7 .. 9)</code> becomes three sequence entries. Prefix length two includes the characters at indices 7 and 8. The packed matcher reads the second at <code>7 + (2 - 1)</code> and the sequence model reads slot 2.</p>
+<ol>
+<li><strong>One bit.</strong> <code>Same_Row</code> compares positions zero through the code length. Padding may differ. <a href="../../libs/spark_patterns/src/regexp_positions-lemma_project.adb">Lemma_Project</a> proves that both traversals compute the same effect at a selected bit and resume at the same offset after each group. <code>Lemma_Step</code> combines that effect with the character test.</li>
+<li><strong>One row.</strong> <code>Lemma_Move</code> proves by induction that after building through position <code>I</code>, the sequence has <code>I + 1</code> entries and agrees with the packed result at every position so far. It starts with <code>[False]</code>. In the example above, appending slot 65 sets position 64 while preserving slots 1 through 64.</li>
+<li><strong>Every prefix.</strong> <code>Lemma_Reached</code> starts with <code>[True]</code> at prefix zero. It applies the row proof once per character. At the full text length, <code>Lemma_Accepting</code> compares the final projection at position zero and covers the empty-pattern rule.</li>
+</ol>
+<p>The ghost encoders and induction procedures stay outside the dependency chain of <code>Regexp_Sequences.Language</code>. The translator still reads the same expression functions. GNATprove checks the correspondence using the SPARKlib contracts, independently of Lean.</p>
+<h3>What Lean proves independently</h3>
 <ul>
 <li><a href="../../libs/spark_patterns/lean/positions/SequencesProof.lean">SequencesProof.lean</a> proves the sequence computation against an independent language interpretation. The proof allows every list of tokens and every word of bytes.</li>
 <li><a href="../../libs/spark_patterns/lean/positions/Correspondence.lean">Ada.reached_sequences</a> compares every frontier position after every valid prefix with the packed SPARK export. <code>Ada.language_sequences</code> equates the final answers. Text can have any legal Ada string origin.</li>
-<li>GNATprove checks the two SPARK models directly for one transition. <a href="../../libs/spark_patterns/src/regexp_sequences-packed.ads">Same_Code and Same_Row</a> require matching tokens and matching frontier bits from zero through the code length. Input padding is unconstrained. <a href="../../libs/spark_patterns/src/regexp_positions-lemma_project.adb">Lemma_Project</a> proves that the packed and sequence traversals compute the same effect at any selected bit. The induction also equates their returned offsets, which justifies the <code>Max</code> above. <code>Lemma_Step</code> then compares each packed output bit with <code>Next_Bit</code> using the sequence model’s own projection.</li>
 </ul>
 <aside><strong>Boundary.</strong> The proof starts with parsed tokens and covers the full sequence computation through acceptance, including the rule that an empty pattern accepts every word. Parsing remains outside this proof. The ghost model recomputes a projection per output bit. The executable matcher keeps its packed representation and the original exporter still supplies the packed side of the comparison. See the <a href="../../libs/spark_patterns/lean/positions/README.md">position proof guide</a> for reproduction commands and assumptions.</aside>
 </section>
