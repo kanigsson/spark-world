@@ -1,0 +1,232 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>From SPARK to Lean · A Boolean switch</title>
+<style>
+:root{--ink:#122f3b;--muted:#405c64;--mint:#94ebcf;--green:#006651;--rule:#c8d9d5;--paper:#fafbf7;--mono:ui-monospace,Consolas,"Liberation Mono",monospace}
+*{box-sizing:border-box}
+body{margin:0;background:var(--paper);color:var(--ink);font:16px/1.65 system-ui,sans-serif}
+header{background:linear-gradient(116deg,#102c3b 35%,#104f49);color:white;border-top:5px solid var(--mint)}
+.wrap{max-width:1280px;width:92%;margin:auto}
+header .wrap{padding:32px 0 40px}
+small,figcaption,nav b,.step{font:600 12px/1.5 var(--mono);letter-spacing:.065em;text-transform:uppercase}
+small{display:flex;justify-content:space-between;flex-wrap:wrap;color:var(--mint)}
+h1,h2{font:400 clamp(38px,5.8vw,76px)/1.12 Georgia,serif;letter-spacing:-.04em;margin:26px 0 12px}
+h1 span{color:var(--mint)}
+header p{max-width:70ch;font-size:clamp(17px,1.6vw,21px);line-height:1.55;color:#e3efef}
+a{color:var(--green);text-underline-offset:3px;overflow-wrap:anywhere}
+:focus-visible{outline:3px solid #df8538;outline-offset:4px}
+.jump{display:inline-block;background:var(--mint);color:var(--ink);font-weight:650;padding:8px 16px;border-radius:5px;text-decoration:none}
+.layout{display:grid;grid-template-columns:192px minmax(0,1fr);gap:5%}
+nav{position:sticky;top:12px;padding:32px 0;align-self:start}
+nav a{display:block;color:var(--muted);font-size:14px;text-decoration:none;border-bottom:1px solid var(--rule);padding:10px 0}
+nav a:hover{color:var(--green);text-decoration:underline}
+nav b,.step{color:var(--green)}
+section{padding:40px 0;border-bottom:1px solid var(--rule)}
+h2{font-size:clamp(30px,3.5vw,48px);margin:6px 0 20px}
+h3{margin:28px 0 8px;font-size:20px;letter-spacing:-.02em}
+p,li{max-width:82ch}
+li{margin:.6em 0}li::marker{color:var(--green)}
+code,pre,output{font: .91em/1.55 var(--mono);overflow-wrap:anywhere}
+code{background:#e3efea;color:#095349;padding:2px 4px;border-radius:3px}
+.pair{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px;margin:20px 0}
+figure{margin:18px 0;border-radius:7px;overflow:hidden;background:#142f3d;color:#eff9fc}
+.pair figure{margin:0}
+figcaption{background:#234959;color:#d3eff3;padding:10px 16px}
+.lean figcaption{background:#105048;color:#b0f9dc}
+pre{white-space:pre-wrap;margin:0;padding:16px;font-size:13.5px;line-height:1.65}
+aside{padding:14px 19px;background:#fff1df;border-left:4px solid #a45926;margin:20px 0}
+aside strong{color:#884219}
+table{width:100%;border-collapse:collapse;font-size:15px;background:white}
+td,th{vertical-align:top;text-align:left;padding:10px 12px;border-bottom:1px solid var(--rule)}
+th{background:#e1ece9}td:first-child{width:30%}
+.demo{padding:20px;background:#e4f1ea;border-top:3px solid var(--green);margin:20px 0}
+.inputs,.values{display:flex;gap:10px;flex-wrap:wrap}
+label{padding:7px 12px;background:white;border-radius:4px;cursor:pointer}
+input{accent-color:var(--green);height:17px;width:17px;vertical-align:middle;margin:0 7px 2px 0}
+.values{margin-top:18px}
+.values div{flex:1 1 115px;border-top:1px solid #a3c6bb;padding:9px 0 0;font-size:14px}
+output{display:block;font-size:19px;font-weight:bold;color:#0c5c4b}
+.demo p{margin:12px 0 0}
+footer{padding:24px 0 48px}
+@media(max-width:1000px){.layout{display:block}nav{position:static;display:flex;flex-wrap:wrap;gap:0 16px;padding:16px 0 0}nav b{display:none}}
+@media(max-width:730px){.pair{grid-template-columns:minmax(0,1fr)}section{padding:28px 0}pre{font-size:13px;padding:12px}th,td{padding:8px;font-size:14px}small{gap:8px}.demo{padding:14px}}
+@media print{header,figure,figcaption,.lean figcaption,header p,small,h1 span{background:white;color:black}.layout{display:block}.jump,nav,footer{display:none}section{padding:12px 0}pre{font-size:9pt}figure,.demo,tr{break-inside:avoid}h2,h3{break-after:avoid}}
+</style>
+</head>
+<body id="top">
+<header><div class="wrap">
+<small><span>spark_to_lean &nbsp; / &nbsp; Step 01</span><span>Boolean expressions</span></small>
+<h1>From SPARK <span>to Lean</span></h1>
+<p>When a switch is ready and unblocked, its output must match its input. Follow this claim from a ghost procedure in Ada to a theorem checked by Lean.</p>
+<a class="jump" href="#switch">Try the switch ↓</a>
+</div></header>
+<div class="wrap layout">
+<nav aria-label="Contents"><b>In this guide</b>
+<a href="#switch">01 &nbsp; The switch</a>
+<a href="#source">02 &nbsp; The Ada model</a>
+<a href="#translation">03 &nbsp; The translation</a>
+<a href="#proof">04 &nbsp; A checked proof</a>
+<a href="#limits">05 &nbsp; Rejected inputs</a>
+<a href="#trust">06 &nbsp; Assumptions</a>
+<a href="#run">07 &nbsp; Run it locally</a>
+</nav>
+<main>
+<section id="switch">
+<div class="step">01 &nbsp; / &nbsp; A conditional guarantee</div>
+<h2>When does the input get through?</h2>
+<p>The switch passes the input through when <code>Ready and not Blocked</code> holds. Otherwise it returns <code>False</code>. The lemma makes a promise only when the switch is open.</p>
+<div class="demo" hidden>
+<div class="inputs">
+<label><input type="checkbox" id="ready" checked>Ready</label>
+<label><input type="checkbox" id="blocked">Blocked</label>
+<label><input type="checkbox" id="input" checked>Input</label>
+</div>
+<div class="values" aria-live="polite">
+<div>Precondition<output id="pre"></output></div>
+<div>Output<output id="result"></output></div>
+<div>Output = Input<output id="post"></output></div>
+<div>Pre → Post<output id="claim"></output></div>
+</div>
+<p id="why"></p>
+</div>
+<p>Take a true input and turn on <strong>Blocked</strong>. The output becomes false, so the equality in the postcondition fails. The implication stays true because the precondition is false. This is why the translation must keep the premise.</p>
+</section>
+<section id="source">
+<div class="step">02 &nbsp; / &nbsp; Two packages</div>
+<h2>Start with the ghost procedure</h2>
+<p>Ask for <code>switches.ads:Lemma_Open</code>. The translator follows the call in its postcondition to <code>Output</code>, then resolves <code>Gates.Choose</code> in the same GPR project.</p>
+<div class="pair">
+<figure><figcaption>switches.ads · entry point</figcaption><pre id="switches-source">with Gates;
+
+package Switches
+  with SPARK_Mode
+is
+   function Output (Ready, Blocked, Input : Boolean) return Boolean
+   is (Gates.Choose (Ready and then not Blocked, Input, False));
+
+   procedure Lemma_Open (Ready, Blocked, Input : Boolean)
+   with
+     Ghost,
+     Global =&gt; null,
+     Pre    =&gt; Ready and not Blocked,
+     Post   =&gt; Output (Ready, Blocked, Input) = Input;
+end Switches;</pre></figure>
+<figure><figcaption>gates.ads · dependency</figcaption><pre id="gates-source">package Gates
+  with SPARK_Mode
+is
+   function Choose (Enable, Input, Fallback : Boolean) return Boolean
+   is (if Enable then Input else Fallback);
+
+   function Unrelated return Integer
+   is (42);
+end Gates;</pre></figure>
+</div>
+<p><code>Unrelated</code> returns an integer. Selecting it directly would fail. Here it lies outside the dependency chain, so the Lean module contains exactly three definitions. GNATprove still checks the legality of the reached Ada units.</p>
+<p>The <a href="example/switches.adb">procedure completion</a> is null. Only the contract contributes to the logical claim. The translator never turns the procedure body into a proof.</p>
+</section>
+<section id="translation">
+<div class="step">03 &nbsp; / &nbsp; Dependency order</div>
+<h2>Values first, then the claim</h2>
+<p>Libadalang resolves the references and types. Python visits each dependency before emitting its caller. The package names distinguish declarations across files. The apostrophes on parameters keep them separate from Lean keywords.</p>
+<figure class="lean"><figcaption>Generated.lean · exact output</figcaption><pre id="generated">def Ada.Gates.Choose (Enable' Input' Fallback' : Bool) : Bool :=
+  (if Enable' then Input' else Fallback')
+
+def Ada.Switches.Output (Ready' Blocked' Input' : Bool) : Bool :=
+  (Ada.Gates.Choose (Ready' &amp;&amp; (!Blocked')) Input' false)
+
+def Ada.Switches.Lemma_Open : Prop :=
+  ∀ (Ready' Blocked' Input' : Bool), ((Ready' = true) ∧ (¬ (Blocked' = true))) → ((Ada.Switches.Output Ready' Blocked' Input') = Input')</pre></figure>
+<p><code>Bool</code> represents data. <code>Prop</code> represents a statement to prove. A Boolean used as a premise becomes an equality with <code>true</code>. Equality between two Boolean values in a contract becomes ordinary Lean equality.</p>
+<table>
+<thead><tr><th>Ada expression</th><th>Lean value</th><th>Lean proposition</th></tr></thead>
+<tbody>
+<tr><td><code>X</code></td><td><code>X'</code></td><td><code>X' = true</code></td></tr>
+<tr><td><code>not X</code></td><td><code>!X'</code></td><td><code>¬ (X' = true)</code></td></tr>
+<tr><td><code>X and then Y</code></td><td><code>X' &amp;&amp; Y'</code></td><td><code>(X' = true) ∧ (Y' = true)</code></td></tr>
+<tr><td><code>X = Y</code></td><td><code>X' == Y'</code></td><td><code>X' = Y'</code></td></tr>
+<tr><td><code>X xor Y</code></td><td><code>X' != Y'</code></td><td><code>X' ≠ Y'</code></td></tr>
+</tbody></table>
+<p>Boolean <code>xor</code> is true exactly when its arguments differ. Both forms of conjunction have the same truth table, as do both forms of disjunction. The translator can ignore their different evaluation orders because each operand must be pure and total.</p>
+</section>
+<section id="proof">
+<div class="step">04 &nbsp; / &nbsp; Handwritten Lean</div>
+<h2>Prove the generated proposition</h2>
+<p>The definition of <code>Lemma_Open</code> gives a name to a proposition. A separate file supplies the theorem, so regenerating the definitions preserves the proof.</p>
+<figure class="lean"><figcaption>example/Proof.lean</figcaption><pre id="proof-source">import Generated
+
+theorem lemma_open : Ada.Switches.Lemma_Open := by
+  intro ready blocked input h
+  simp [Ada.Switches.Output, Ada.Gates.Choose, h.1, h.2]
+
+#print axioms lemma_open</pre></figure>
+<p><code>intro</code> brings the three inputs and the premise <code>h</code> into scope. Its first half <code>h.1</code> says that the switch is ready. Its second half <code>h.2</code> rules out blocking. With those facts, <code>simp</code> unfolds both functions and reduces the conditional to the input itself.</p>
+<aside><strong>What if the claim changes?</strong> One test replaces <code>= Input</code> with <code>/= Input</code> in a copy of the Ada file. The generated module still compiles. Lean rejects the unchanged proof of the reversed claim.</aside>
+</section>
+<section id="limits">
+<div class="step">05 &nbsp; / &nbsp; The accepted fragment</div>
+<h2>Every expression must be total</h2>
+<p>The entry point is one unambiguous function or procedure directly in a library package’s visible part or body. The first version accepts ASCII identifiers and explicit or inherited <code>SPARK_Mode</code> On.</p>
+<ul>
+<li>All parameters must be plain <code>in</code> parameters of type <code>Standard.Boolean</code>, without defaults. Results and single named constants must also be Boolean.</li>
+<li>Expression functions may call other expression functions positionally. Separate expression completions are allowed. Recursion, mutable state, function contracts and imperative function bodies are rejected.</li>
+<li>Expressions can use literals, references, parentheses, <code>if</code> with optional <code>elsif</code>, predefined <code>not</code>, <code>and</code>, <code>and then</code>, <code>or</code>, <code>or else</code>, <code>xor</code>, <code>=</code> and <code>/=</code>.</li>
+<li>A procedure is allowed only as the selected lemma. It needs explicit <code>Ghost</code>, <code>Global =&gt; null</code> and <code>Post</code> aspects. An optional <code>Pre</code> becomes the premise. Contract pragmas are unsupported.</li>
+</ul>
+<h3>A guard cannot rescue a partial function</h3>
+<div class="pair">
+<figure><figcaption>model.ads · rejected</figcaption><pre>package Model with SPARK_Mode is
+  function Risky return Boolean
+    is (True) with Pre =&gt; False;
+  function Middle return Boolean
+    is (if True then False else Risky);
+  function F return Boolean is (Middle);
+end Model;</pre></figure>
+<figure><figcaption>Standard error · model.ads:F</figcaption><pre>translation failed: F -&gt; Middle -&gt; Risky
+model.ads:3:20: unsupported aspect Pre</pre></figure>
+</div>
+<p>Both branches are traversed, even with a constant guard. The translator generates no runtime safety obligations. It rejects expressions outside the fragment, including arrays, constrained subtypes, arithmetic, conversions, quantifiers and SPARKlib calls.</p>
+</section>
+<section id="trust">
+<div class="step">06 &nbsp; / &nbsp; Trust boundary</div>
+<h2>What the proof establishes</h2>
+<p>Lean checks the handwritten theorem against the generated definitions. The intended correspondence assumes well-formed SPARK, initialized valid Boolean inputs and successful elaboration. The model describes values and truth conditions. It omits execution cost, resource exhaustion, assertion policies and program elaboration.</p>
+<p>Libadalang’s project and name resolution, GNATprove’s SPARK legality checks and the Python translation are trusted. Use matching source files, project settings and tools. The translator requires SPARK mode on the declarations it visits and runs <code>gnatprove --mode=check_all</code> on reached units before printing the module.</p>
+<aside><strong>The proof runs are independent.</strong> GNATprove’s legality check does not establish the postcondition. Lean checks the exported statement. The bridge neither verifies the procedure implementation nor sends results back to GNATprove.</aside>
+</section>
+<section id="run">
+<div class="step">07 &nbsp; / &nbsp; Reproduction</div>
+<h2>Run the example</h2>
+<p>From <code>experiments/spark_to_lean</code>, use Python 3.10+ with Libadalang, a matching GNAT and GNATprove installation, and Lean 4. The proof uses Lean’s standard environment.</p>
+<figure><figcaption>Shell · build and verify</figcaption><pre>make prove
+make test
+make flow</pre></figure>
+<p><code>make prove</code> generates <code>example/obj/Generated.lean</code>, compiles it and checks the separate theorem. <code>make test</code> exercises translation, Boolean truth tables, the changed contract and rejection cases in temporary projects. <code>make flow</code> runs Ada flow analysis on the example.</p>
+<figure><figcaption>Shell · inspect a single export</figcaption><pre>python3 -B translate.py -P example/demo.gpr example/switches.ads:Lemma_Open</pre></figure>
+<p>Replace <code>Lemma_Open</code> with <code>Output</code> to see just the two function definitions. On failure, the tool exits with an error and leaves standard output empty.</p>
+</section>
+<footer><a href="#top">Back to top ↑</a> &nbsp; · &nbsp; <a href="translate.py">Translator</a> &nbsp; · &nbsp; <a href="test.py">Tests</a> &nbsp; · &nbsp; <a href="example/Proof.lean">Lean proof</a></footer>
+</main></div>
+<script>
+const demo = document.querySelector('.demo')
+const field = id => document.getElementById(id)
+function update() {
+  const open = field('ready').checked && !field('blocked').checked
+  const input = field('input').checked
+  const result = open ? input : false
+  const same = result === input
+  for (const [id, value] of Object.entries({pre:open, result, post:same, claim:!open || same})) {
+    field(id).textContent = value ? 'True' : 'False'
+  }
+  field('why').textContent = open ? 'The premise holds. The output must equal the input.'
+    : same ? 'The switch is closed. Both values happen to be false.'
+    : 'The switch is closed. The premise is false, so the lemma allows the two values to differ.'
+}
+demo.addEventListener('change', update)
+update()
+demo.hidden = false
+</script>
+</body>
+</html>
