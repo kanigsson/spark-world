@@ -926,6 +926,86 @@ def Ada.Model.Lemma : Prop :=
             "use Bits;\n" + declarations
         )
 
+    def test_indices(self):
+        self.export("indices.ads:Lemma_Clear", module="Indices")
+        self.check_example(("indices.ads", "Indices.lean"), "IndicesProof", "lemma_clear")
+
+    def test_light_indices(self):
+        self.use_light_sparklib()
+        spec = self.work / "indices.ads"
+        spec.write_text(
+            spec.read_text()
+            .replace("with SPARK_Mode", "with SPARK_Mode, Ghost => Static")
+            .replace("Ghost,", "Ghost => Static,")
+        )
+        self.export("indices.ads:Lemma_Clear", module="Indices")
+        self.run_tool(LEAN, "-DwarningAsError=true", "IndicesProof.lean")
+
+    def test_index_quantifiers(self):
+        self.bits_model(
+            """
+          function One (I : Big_Positive) return Boolean is (I = 1);
+          function All_Set (S : Sequence) return Boolean is (for all I in S => Get (S, I));
+          function Nonempty (S : Sequence) return Boolean is (for some I in S => True);
+          function First_Only (S : Sequence) return Boolean is
+            (for all I in S => (case Get (S, I) is
+               when True => One (I), when False => I > 1));
+          function Prefix (A, B : Sequence) return Boolean is
+            (Length (A) <= Length (B) and then
+             (for all I in A => Get (A, I) = Get (B, I)));
+          function Later (A, B : Sequence) return Boolean is
+            (for all I in A =>
+               (for some J in B => J > I and then Get (A, I) = Get (B, J)));
+          function Last_Set (S : Sequence) return Boolean is
+            (for some I in Add (S, True) => I = Length (S) + 1 and then Get (Add (S, True), I));
+        """
+        )
+        names = ("All_Set", "Nonempty", "First_Only", "Prefix", "Later", "Last_Set")
+        self.export([f"model.ads:{name}" for name in names])
+        self.proof(
+            """
+          open Ada.Model
+          #guard All_Set []
+          #guard !All_Set [true, false]
+          #guard !Nonempty []
+          #guard Nonempty [false]
+          #guard First_Only [true, false]
+          #guard !First_Only [true, true]
+          #guard Prefix [false] [false, true]
+          #guard !Prefix [true] []
+          #guard Later [false, true] [true, false, true]
+          #guard !Later [false, true] [false, true]
+          #guard Last_Set [false, false]
+        """
+        )
+
+    def test_reject_quantifier_reads(self):
+        for expr in (
+            "for all I in A => Get (A, I - 1)",
+            "for some I in A => Get (A, I + 1)",
+            "for all I in A => Get (B, I)",
+            "for all I in A => I <= Length (B) and Get (B, I)",
+            "for some I in Add (A, Get (A, 1)) => True",
+        ):
+            with self.subTest(expr=expr):
+                self.bits_model(f"function F (A, B : Sequence) return Boolean is ({expr});")
+                self.export("model.ads:F", "unproved Get bounds")
+
+    def test_reject_quantifier_forms(self):
+        for expr, error in (
+            ("for all I of S => I", "plain sequence index"),
+            ("for all I in reverse S => True", "plain sequence index"),
+            ("for some I in S when I = 1 => True", "plain sequence index"),
+            ("for some I in 1 .. 2 => True", "Infinite_Sequences value"),
+            ("for all I in S => True or else Bad", "unsupported aspect Pre"),
+        ):
+            with self.subTest(expr=expr):
+                self.bits_model(
+                    "function Bad return Boolean is (True) with Pre => False;\n"
+                    f"function F (S : Sequence) return Boolean is ({expr});"
+                )
+                self.export("model.ads:F", error)
+
     def test_lookup_branches(self):
         self.bits_model(
             """

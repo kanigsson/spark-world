@@ -45,6 +45,13 @@ prefix and strict prefix respectively. Use `Sequence'([X, Y])` when an
 equality needs an explicit type for Libadalang to resolve the aggregate.
 Positional updates remain outside the fragment.
 
+Use `(for all I in S => P (I))` or `(for some I in S => P (I))` to quantify
+over the positions of a sequence. The binder ranges over `Fin s.length` in
+Lean. Its SPARK value is the zero-based index plus one, so `Get (S, I)`
+needs no extra guard. An empty sequence makes the universal true and the
+existential false. Only plain forward index iteration is supported.
+See the [index quantifier example](guide.html#indices).
+
 A read with `Get (S, I)` is accepted when Lean can prove
 `1 ≤ I ∧ I ≤ Length (S)` at the call. For example,
 `Length (S) > 0 and then Get (S, 1)` is safe for a sequence of bits.
@@ -75,7 +82,7 @@ with SPARKlib, and Lean 4. GPR must find `sparklib_internal.gpr` for the
 examples and `sparklib_light_internal.gpr` for the light profile test.
 The translator invokes GNATprove in SPARK legality mode with
 `--subdirs=spark_to_lean` to preserve existing proof results. If the export
-contains a read, narrowing proof or recursion, it also runs Lean on the
+contains a read, narrowing proof, quantifier or recursion, it also runs Lean on the
 whole module before printing it.
 Set the `LEAN` environment variable for direct invocations if needed.
 Run these commands from this directory.
@@ -92,6 +99,7 @@ proof](example/Proof.lean), [signal proof](example/SignalsProof.lean),
 [wraparound proof](example/CountersProof.lean),
 [traffic-light history proof](example/CyclesProof.lean),
 [guarded read proofs](example/LookupsProof.lean),
+[index quantifier proofs](example/IndicesProof.lean),
 [character proof](example/CharactersProof.lean) and
 [recursion proofs](example/RecursionProof.lean).
 `make flow` runs GNATprove flow analysis on the examples.

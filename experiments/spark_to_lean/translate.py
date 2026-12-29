@@ -294,6 +294,7 @@ class Translation:
         self.fields = {}
         self.widths = {}
         self.used_locals = set()
+        self.uses_quantifiers = False
         # Lexical ancestors only. A caller never supplies facts to a callee.
         self.with_get = set()
         self.with_narrowing = set()
@@ -645,6 +646,39 @@ class Translation:
             lets.append(f"let {binder} : {typ} := {value}; ")
         return f"({''.join(lets)}{body})"
 
+    def quantified_expr(self, e, env, prop):
+        loop = e.f_loop_spec
+        require(
+            isinstance(loop, lal.ForLoopSpec)
+            and isinstance(loop.f_loop_type, lal.IterTypeIn)
+            and isinstance(loop.f_has_reverse, lal.ReverseAbsent)
+            and not loop.f_var_decl.f_id_type
+            and not loop.f_iter_filter
+            and isinstance(loop.f_iter_expr, lal.Expr),
+            loop,
+            "expected a plain sequence index iterator",
+        )
+        domain = loop.f_iter_expr
+        seq = self.sequence_member(domain.p_expression_type)
+        require(seq and seq[0] == "sequence", domain, "expected an Infinite_Sequences value")
+        sequence = self.expr(domain, env)
+
+        # Fin carries the upper bound. Only the body sees the one-based index.
+        name = loop.f_var_decl.p_defining_name
+        binder = identifier(name)
+        scope = env | {name: f"((↑{binder}.val : Int) + 1)"}
+        # Keep executable predicates Boolean. Lean cannot in general infer
+        # Decidable for a proposition computed by a case expression.
+        body = self.expr(e.f_expr, scope, prop)
+        if not prop:
+            body = f"({body} = true)"
+        if name not in self.used_locals:
+            binder = "_"
+        symbol = "∀" if isinstance(e.f_quantifier, lal.QuantifierAll) else "∃"
+        claim = f"({symbol} {binder} : Fin (List.length {sequence}), {body})"
+        self.uses_quantifiers = True
+        return claim if prop else f"(decide {claim})"
+
     def variant(self, aspect, env):
         assoc = aspect.f_assocs[0]
         require(
@@ -989,6 +1023,8 @@ class Translation:
         require(not prop or typ == "Bool", e, "expected Boolean expression")
         if isinstance(e, lal.DeclExpr):
             return self.declare_expr(e, env, prop, target)
+        if isinstance(e, lal.QuantifiedExpr):
+            return self.quantified_expr(e, env, prop)
         if isinstance(e, lal.QualExpr):
             require(
                 e.f_prefix.p_referenced_decl() == e.p_expression_type,
@@ -1099,7 +1135,7 @@ class Translation:
         if isinstance(d, lal.ComponentDecl) and isinstance(ref, lal.DottedName):
             prefix = self.expr(ref.f_prefix, env)
             return f"{prefix}.{identifier(ref.p_referenced_defining_name())}"
-        if isinstance(d, lal.ObjectDecl) and d.p_defining_name in env:
+        if isinstance(d, (lal.ObjectDecl, lal.ForLoopVarDecl)) and d.p_defining_name in env:
             self.used_locals.add(d.p_defining_name)
             return env[d.p_defining_name]
         if isinstance(d, lal.ParamSpec):
@@ -1161,7 +1197,7 @@ def translate(project_file, selector, *others):
         source = NARROWING[typ][2] + "\n\n" + source
     if module.uses_positive:
         source = POSITIVE_TYPE + "\n\n" + source
-    if module.with_get or module.recursive or module.with_narrowing:
+    if module.with_get or module.recursive or module.with_narrowing or module.uses_quantifiers:
         # Do not export a module with outstanding safety obligations.
         lean = subprocess.run(
             [os.environ.get("LEAN", "lean"), "-DwarningAsError=true", "--stdin"],
@@ -1177,6 +1213,8 @@ def translate(project_file, selector, *others):
                 checks.append("big integer subtype predicates must hold")
             if module.recursive:
                 checks.append("recursion requires a strictly decreasing natural rank")
+            if module.uses_quantifiers:
+                checks.append("sequence quantifiers range over valid positions")
             raise Unsupported(
                 "Lean check failed ("
                 + ", ".join(checks)

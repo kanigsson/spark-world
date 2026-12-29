@@ -145,6 +145,7 @@ summary:hover{text-decoration:underline}
 <a href="#logic">Booleans and lemmas</a>
 <a href="#numbers">Arithmetic</a>
 <a href="#sequences">Sequences</a>
+<a href="#indices">Index quantifiers</a>
 <b>Verification</b>
 <a href="#access">Guarded reads</a>
 <a href="#recursion">Recursive functions</a>
@@ -321,6 +322,27 @@ def nextIndex (offset : Nat) : SparkPositive :=
 <p><strong>Resolution.</strong> If Libadalang cannot infer an aggregate’s type in an equality, write <code>S.Past = Sequence'([])</code>. Use default element comparisons and lemmas. The optional <code>Use_Logical_Equality</code> flag can be a Boolean literal. The translator checks the equality actually selected by the instance, even when omitted.</p>
 <p><strong>Operation contracts.</strong> The bridge assumes the library’s guarantees for the first position and length. Of the operations with preconditions, only <code>Get</code> has a translation. <code>Set</code>, <code>Remove</code> and positional <code>Add</code> remain excluded even under a guard.</p>
 </section>
+<section id="indices">
+<div class="label">Sequence positions</div>
+<h2>Which indices does a quantifier visit?</h2>
+<p>SPARKlib’s <code>Infinite_Sequences</code> iterator starts at one, advances by one and stops after the last position. In <code>for all I in S</code> and <code>for some I in S</code>, <code>I</code> is a big integer. The element at that position is <code>Get (S, I)</code>.</p>
+<div class="pair">
+<figure><figcaption>SPARK · Is any bit set?</figcaption><pre>(for some I in S =&gt; Get (S, I))</pre></figure>
+<figure class="lean"><figcaption>Lean · After simplifying the read</figcaption><pre>decide (∃ i : Fin s.length, s.get i = true)</pre></figure>
+</div>
+<p>Lean’s <code>Fin n</code> contains exactly the natural numbers below <code>n</code>. The translator binds <code>i : Fin s.length</code> and uses <code>(↑i.val : Int) + 1</code> for every reference to the SPARK index. The ordinary <a href="#access">read check</a> proves that this position is in bounds. Subtracting one inside <code>sparkGet</code> then recovers <code>i.val</code>.</p>
+<table><thead><tr><th>Sequence</th><th>SPARK indices</th><th>All bits set?</th><th>Some bit set?</th></tr></thead><tbody>
+<tr><td><code>[]</code></td><td>None</td><td>True</td><td>False</td></tr>
+<tr><td><code>[True]</code></td><td>1</td><td>True</td><td>True</td></tr>
+<tr><td><code>[False, True]</code></td><td>1, 2</td><td>False</td><td>True</td></tr>
+</tbody></table>
+<p>In a proposition the export uses <code>∀</code> or <code>∃</code> directly. A Boolean function uses <code>decide</code> over that finite domain. The <a href="#indices-proof">worked proof</a> shows both forms and proves that the search agrees with list membership.</p>
+<h3>Comparing two sequences</h3>
+<figure><figcaption>SPARK · Does B start with A?</figcaption><pre>Length (A) &lt;= Length (B)
+  and then (for all I in A =&gt; Get (A, I) = Get (B, I))</pre></figure>
+<p>The iterator bounds justify the read of <code>A</code>. The preceding length test supplies the upper bound for <code>B</code>. Replacing <code>and then</code> with <code>and</code> would allow a read past the end of a shorter <code>B</code>. Lean rejects that version.</p>
+<p>Quantifiers can nest. Each binder is local to its predicate. The translator checks the sequence expression before introducing the index, and checks the predicate for every valid index, without relying on an earlier iteration to stop the search. It accepts plain forward <code>in</code> iteration over a supported sequence. Element iteration with <code>of</code>, ranges, filters, explicit iterator subtypes and reverse iteration are excluded.</p>
+</section>
 <section id="access">
 <div class="label">Partial operations · Infinite_Sequences.Get</div>
 <h2>When is a read safe?</h2>
@@ -389,6 +411,7 @@ is
 <tr><td><code>and then</code> / <code>or else</code></td><td>The right operand may assume the left is true for <code>and then</code> or false for <code>or else</code>. For example, <code>Length (S) = 0 or else Get (S, Last (S))</code> is safe.</td></tr>
 <tr><td><code>and</code> / <code>or</code> / arguments</td><td>Each operand needs its own justification. A sibling operand supplies no facts.</td></tr>
 <tr><td>Local constant</td><td>The initializer must be safe where declared, even if unused. A later guard in the body cannot protect it.</td></tr>
+<tr><td><a href="#indices">Sequence quantifier</a></td><td>The predicate may use <code>1 ≤ I ≤ Length (S)</code> for its own index and any enclosing guards.</td></tr>
 <tr><td>Function body</td><td>Only local facts apply. Guarding every call to a separate <code>Head (S)</code> cannot rescue a definition that reads position one unconditionally.</td></tr>
 <tr><td>Lemma contract</td><td>The premise must be safe on its own. Its truth is available throughout the conclusion. A guard inside the premise can justify a later read within that premise.</td></tr>
 </tbody></table>
@@ -609,7 +632,7 @@ with Subprogram_Variant =&gt; (Increases =&gt; X);</pre></figure>
 <li><strong>Libraries.</strong> Trust the mathematical interpretations of the installed big integer and sequence specifications. In the full profile, <code>SPARK.Big_Integers</code> renames <code>Ada.Numerics.Big_Numbers.Big_Integers</code>. The light profile provides a separate ghost specification. The translator checks the resolved library sources and omits private implementations.</li>
 </ul>
 <h3 id="limits">Why translation can fail</h3>
-<p>The supported safety checks cover the two big-integer subtype predicates, sequence bounds, nonnegative big-integer variants and strict progress of recursive calls. Arrays, bounded signed arithmetic, user-defined constrained subtypes, quantifiers, user-defined operators, mutable state, imperative functions and other calls requiring preconditions fall outside this language.</p>
+<p>The supported safety checks cover the two big-integer subtype predicates, sequence bounds, nonnegative big-integer variants and strict progress of recursive calls. Arrays, bounded signed arithmetic, user-defined constrained subtypes, quantifiers over other domains, user-defined operators, mutable state, imperative functions and other calls requiring preconditions fall outside this language.</p>
 <div class="pair">
 <figure><figcaption>model.ads · rejected</figcaption><pre>package Model with SPARK_Mode is
   function Risky return Boolean
@@ -781,6 +804,65 @@ theorem remaining_eq (x : Byte) : Remaining x = 255 - (x.toNat : Int) := by
 #print axioms any_set_outside
 #print axioms remaining_eq</pre></figure>
 <p>The prefix proof splits off the last element of a nonempty prefix. Its induction hypothesis covers all preceding elements. A separate theorem covers invalid lengths. The byte proof uses <code>Remaining.induct</code>, the induction principle Lean derives from the actual recursive calls. The step uses the result at <code>x + 1</code> to establish the result at <code>x</code>.</p>
+</details>
+<details id="indices-proof">
+<summary>When is every bit clear? <span>Indices.lean</span></summary>
+<p>The function searches for a set bit. The lemma says that a failed search guarantees a clear bit at every position. Its proof reduces to the equivalence between negating an existential and universally negating its predicate. A second proof relates the exported search to ordinary list membership. <a href="#indices">See how the indices line up</a>.</p>
+<figure><figcaption><a href="example/indices.ads">indices.ads</a> · SPARK</figcaption><pre>with SPARK.Containers.Functional.Infinite_Sequences;
+
+package Indices
+  with SPARK_Mode
+is
+   package Bits is new
+     SPARK.Containers.Functional.Infinite_Sequences (Boolean);
+   use Bits;
+
+   function Any_Set (S : Sequence) return Boolean
+   is (for some I in S =&gt; Get (S, I));
+
+   procedure Lemma_Clear (S : Sequence)
+   with
+     Ghost,
+     Global =&gt; null,
+     Pre    =&gt; not Any_Set (S),
+     Post   =&gt; (for all I in S =&gt; not Get (S, I));
+end Indices;</pre></figure>
+<figure class="lean"><figcaption>Indices.lean · Generated Lean</figcaption><pre>private abbrev sparkGet (s : List α) (i : Int)
+    (h : 1 ≤ i ∧ i ≤ (s.length : Int)) : α :=
+  s[(i - 1).toNat]'(by omega)
+
+local macro "spark_bounds " site:str : tactic =&gt; do
+  let msg := Lean.quote (site.getString ++ ": unproved Get bounds")
+  `(tactic| first
+    | (try simp +zetaDelta only [Bool.and_eq_true, Bool.or_eq_true,
+        Bool.not_eq_true, Bool.not_eq_false, Bool.or_eq_false_iff,
+        Bool.and_eq_false_iff, decide_eq_true_eq, decide_eq_false_iff_not,
+        bne_iff_ne, List.ne_nil_iff_length_pos, Int.ofNat_eq_natCast,
+        List.length_append, List.length_cons, List.length_nil] at *) &lt;;&gt;
+      (first | omega | (split at * &lt;;&gt; first | contradiction | omega))
+    | fail $msg)
+
+def Ada.Indices.Any_Set (S' : List Bool) : Bool :=
+  (decide (∃ I' : Fin (List.length S'), ((sparkGet S' ((↑I'.val : Int) + 1) (by spark_bounds "indices.ads:11:27")) = true)))
+
+def Ada.Indices.Lemma_Clear : Prop :=
+  ∀ (S' : List Bool), ∀ (_pre : (¬ ((Ada.Indices.Any_Set S') = true))), (∀ I' : Fin (List.length S'), (¬ ((sparkGet S' ((↑I'.val : Int) + 1) (by spark_bounds "indices.ads:18:39")) = true)))</pre></figure>
+<figure class="lean"><figcaption><a href="example/IndicesProof.lean">IndicesProof.lean</a> · Handwritten Lean</figcaption><pre>import Indices
+open Ada.Indices
+
+theorem lemma_clear : Lemma_Clear := by
+  intro s h
+  simpa [Any_Set] using h
+
+theorem any_set_iff (s : List Bool) : Any_Set s = true ↔ true ∈ s := by
+  simp only [Any_Set, decide_eq_true_eq, List.mem_iff_get]
+  apply exists_congr
+  intro i
+  change s[((i.val : Int) + 1 - 1).toNat]'(by omega) = true ↔ s.get i = true
+  simp
+
+#print axioms lemma_clear
+#print axioms any_set_iff</pre></figure>
 </details>
 <details id="lookup-proof">
 <summary>Reading a bit at a valid position <span>Lookups.lean</span></summary>
@@ -1128,7 +1210,7 @@ python3 -B translate.py -P example/demo.gpr example/recursion.ads:Any_Set exampl
 make test
 make flow
 make format-check</pre></figure>
-<p><code>make prove</code> builds the nine examples in <code>example/obj</code> and checks their proofs. <code>make test</code> exercises successful exports, refusals and changes that invalidate a proof. <code>make flow</code> runs GNATprove flow analysis on the Ada examples. The last command checks Ada formatting.</p>
+<p><code>make prove</code> builds the ten examples in <code>example/obj</code> and checks their proofs. <code>make test</code> exercises successful exports, refusals and changes that invalidate a proof. <code>make flow</code> runs GNATprove flow analysis on the Ada examples. The last command checks Ada formatting.</p>
 </section>
 <footer><a href="#top">Back to top ↑</a> &nbsp; · &nbsp; <a href="translate.py">Translator</a> &nbsp; · &nbsp; <a href="test.py">Tests</a> &nbsp; · &nbsp; <a href="README.md">README</a></footer>
 </main></div>
