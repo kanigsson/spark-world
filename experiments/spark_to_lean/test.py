@@ -609,7 +609,7 @@ def Ada.Model.Lemma : Prop :=
 
     def test_cycles(self):
         self.export("cycles.ads:Lemma_Advance", module="Cycles")
-        self.run_tool(LEAN, "-DwarningAsError=true", "CyclesProof.lean")
+        self.check_example(("cycles.ads", "Cycles.lean"), "CyclesProof", "lemma_advance")
 
     def test_prefix_relations(self):
         self.sequence_model(
