@@ -896,6 +896,8 @@ def translate(project_file, selector, *others):
             "-P",
             project_file,
             "--mode=check_all",
+            # A legality pass would replace the project's proof report.
+            "--subdirs=spark_to_lean",
             "-q",
             "-u",
             *sorted(module.sources),

@@ -51,7 +51,8 @@ must fit. Narrowing, conversions, division and remainders are excluded.
 Use Python 3.10+ with Libadalang, a matching GNAT and GNATprove installation
 with SPARKlib, and Lean 4. GPR must find `sparklib_internal.gpr` for the
 examples and `sparklib_light_internal.gpr` for the light profile test.
-The translator invokes GNATprove in SPARK legality mode. If the export
+The translator invokes GNATprove in SPARK legality mode with
+`--subdirs=spark_to_lean` to preserve existing proof results. If the export
 contains a read, it also runs Lean on the whole module before printing it.
 Set the `LEAN` environment variable for direct invocations if needed.
 Run these commands from this directory.

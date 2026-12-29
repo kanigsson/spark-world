@@ -713,7 +713,11 @@ def Ada.Model.Lemma : Prop :=
         )
 
     def test_lookups(self):
+        report = self.work / "obj" / "gnatprove" / "gnatprove.out"
+        report.parent.mkdir(parents=True)
+        report.write_text("earlier proof report")
         self.export("lookups.ads:Lemma_Read", module="Lookups")
+        self.assertEqual(report.read_text(), "earlier proof report")
         self.check_example(("lookups.ads", "Lookups.lean"), "LookupsProof", "lemma_read")
 
     def test_light_lookups(self):
