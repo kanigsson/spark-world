@@ -41,7 +41,7 @@ class Export(unittest.TestCase):
             HERE / "translate.py",
             "-P",
             "demo.gpr",
-            selector,
+            *([selector] if isinstance(selector, str) else selector),
             success=error is None,
         )
         if error:
@@ -78,6 +78,12 @@ class Export(unittest.TestCase):
         self.check_example(
             ("switches.ads", "gates.ads", "Generated.lean"), "Proof", "lemma_open"
         )
+
+    def test_multiple_roots(self):
+        selectors = ["switches.ads:Lemma_Open", "gates.ads:Choose", "counters.ads:Next"]
+        expected = self.export(selectors[0]) + "\n" + self.export(selectors[-1])
+        self.assertEqual(self.export(selectors), expected)
+        self.export(selectors + ["gates.ads:Unrelated"], "Unrelated")
 
     def test_mutated_contract_breaks_proof(self):
         spec = self.work / "switches.ads"

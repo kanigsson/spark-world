@@ -563,7 +563,7 @@ theorem lemma_append : Ada.Histories.Lemma_Append := by
 <p>From <code>experiments/spark_to_lean</code>, use Python 3.10+ with Libadalang, Lean 4 and matching GNAT, GNATprove and SPARKlib installations. GPR must find <code>sparklib_internal.gpr</code> and <code>sparklib_light_internal.gpr</code>. Select local tools in an untracked <code>local.mk</code>.</p>
 <figure><figcaption>Shell · translate a function or contract</figcaption><pre>python3 -B translate.py -P example/demo.gpr example/cycles.ads:Advance
 python3 -B translate.py -P example/demo.gpr example/cycles.ads:Lemma_Advance</pre></figure>
-<p>Use a source path relative to the current directory and one unambiguous, case-insensitive subprogram name. The first command prints the function and its dependencies. The second adds the claim. Generated modules stay separate from handwritten proofs.</p>
+<p>Use a source path relative to the current directory and one unambiguous, case-insensitive subprogram name. Pass several such selectors to share one module. Shared declarations appear once, and if any root fails the entire export fails. The first command prints the function and its dependencies. The second adds the claim. Generated modules stay separate from handwritten proofs.</p>
 <figure><figcaption>Shell · check the project</figcaption><pre>make prove
 make test
 make flow

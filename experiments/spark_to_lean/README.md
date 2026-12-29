@@ -1,6 +1,6 @@
 # SPARK to Lean
 
-Export one expression function or ghost procedure contract and its transitive
+Export expression functions, ghost procedure contracts and their transitive
 dependencies. The [illustrated guide](guide.html) walks through the
 examples, the accepted fragment and the trust assumptions.
 
@@ -74,6 +74,9 @@ python3 -B translate.py -P example/demo.gpr example/histories.ads:Lemma_Append
 python3 -B translate.py -P example/demo.gpr example/counters.ads:Lemma_Wrap
 python3 -B translate.py -P example/demo.gpr example/cycles.ads:Lemma_Advance
 ```
+
+Pass several `FILE:NAME` arguments to export a single Lean module. Shared types
+and functions appear once. Every selected root must pass all checks.
 
 Success writes Lean definitions to standard output. A procedure produces a
 `Prop` to prove separately. Failure returns nonzero and reports the problem

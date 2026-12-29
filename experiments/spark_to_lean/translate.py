@@ -1,4 +1,4 @@
-"""Translate a SPARK expression function or lemma and its dependencies to Lean."""
+"""Translate SPARK expression functions, lemma contracts and their dependencies to Lean."""
 
 import argparse
 import os
@@ -24,14 +24,14 @@ def check_unit(unit):
         raise Unsupported(f"{unit.filename}: {unit.diagnostics[0]}")
 
 
-def entry_point(project, selector):
+def entry_point(project, context, selector):
     source, sep, name = selector.rpartition(":")
     if not sep or not name:
         raise Unsupported("expected FILE:NAME")
     path = Path(source).resolve()
     if path not in map(Path, project.source_files()):
         raise Unsupported(f"{source} is not a source of this project")
-    unit = project.create_context().get_from_file(str(path))
+    unit = context.get_from_file(str(path))
     check_unit(unit)
     if not isinstance(unit.root, lal.CompilationUnit) or not isinstance(
         unit.root.f_body, lal.LibraryItem
@@ -832,15 +832,18 @@ class Translation:
         return value
 
 
-def translate(project_file, selector):
+def translate(project_file, selector, *others):
     project = lal.GPRProject(project_file)
-    root = entry_point(project, selector)
+    # A single context gives shared declarations the same identity across roots.
+    context = project.create_context()
     module = Translation(project)
-    try:
-        module.visit(root)
-    except Unsupported as error:
-        chain = " -> ".join(d.p_defining_name.text for d in module.active)
-        raise Unsupported(f"{chain}\n{error}") from error
+    for item in (selector, *others):
+        root = entry_point(project, context, item)
+        try:
+            module.visit(root)
+        except Unsupported as error:
+            chain = " -> ".join(d.p_defining_name.text for d in module.active)
+            raise Unsupported(f"{chain}\n{error}") from error
 
     # LAL's SPARK_Mode flag alone cannot establish SPARK legality.
     check = subprocess.run(
@@ -863,10 +866,10 @@ def translate(project_file, selector):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("-P", required=True, metavar="PROJECT")
-    parser.add_argument("entry", metavar="FILE:NAME")
+    parser.add_argument("entry", nargs="+", metavar="FILE:NAME")
     args = parser.parse_args()
     try:
-        print(translate(args.P, args.entry))
+        print(translate(args.P, *args.entry))
     except (
         Unsupported,
         OSError,
