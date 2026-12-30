@@ -24,6 +24,7 @@ and press Enter to save and exit.
 | `v`, Escape | Toggle selection extension, return to normal mode |
 | `x % ;` | Select line including newline, select all, collapse at head |
 | `i a`, `I A` | Insert before or after selection, at line start or end |
+| Ctrl-W | In insert mode, delete back to the previous word start using the same boundaries as `b` |
 | `o O` | Open a line below or above |
 | `d c r` | Delete, change, or replace each selected character with the next key |
 | `y p P` | Yank to the editor register, paste after or before |

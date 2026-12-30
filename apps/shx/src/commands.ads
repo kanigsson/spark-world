@@ -11,6 +11,7 @@ is
       Substitute,
       Type_Char,
       Erase_Left,
+      Erase_Word_Left,
       Erase_Right,
       Paste_Before,
       Paste_After,
@@ -56,16 +57,17 @@ is
                  else Hi),
               when Erase_Left                         =>
                 Integer'Max (1, P - 1),
+              when Erase_Word_Left                    => Word_Left (B, P),
               when Open_Above                         => A,
               when Open_Below                         => Finish (B, N, P),
               when others                             => P);
        begin
          (At_Pos,
           (case Op is
-             when Cut | Change | Substitute => Hi,
-             when Erase_Left                => P,
-             when Erase_Right               => Integer'Min (P + 1, N + 1),
-             when others                    => At_Pos),
+             when Cut | Change | Substitute    => Hi,
+             when Erase_Left | Erase_Word_Left => P,
+             when Erase_Right                  => Integer'Min (P + 1, N + 1),
+             when others                       => At_Pos),
           A,
           (if Op in Open_Above | Open_Below | New_Line
            then Indentation (B, A, (if Op = New_Line then P else N + 1))
@@ -79,9 +81,12 @@ is
        and then (if Op in Cut | Change | Substitute
                  then
                    Plan'Result.From = First (S)
-                   and Plan'Result.Stop = Integer'Min (Last (S), N) + 1)
-       and then (if Op
-                    not in Cut | Change | Substitute | Erase_Left | Erase_Right
+                   and Plan'Result.Stop = Integer'Min (Last (S), N) + 1
+                 elsif Op = Erase_Word_Left
+                 then
+                   Plan'Result.From = Word_Left (B, S.Head)
+                   and Plan'Result.Stop = S.Head
+                 elsif Op not in Erase_Left | Erase_Right
                  then Plan'Result.From = Plan'Result.Stop);
 
    --  Selection after a successful edit. A line break added before a

@@ -207,6 +207,12 @@ is
                    else C),
                 others => <>)
              else Simple (Ignore))
+          elsif State.Current = Inserting
+            and E.Kind = K.Char
+            and E.Mods.Ctrl
+            and not E.Mods.Alt
+            and C = 'W'
+          then Change (Commands.Erase_Word_Left)
           elsif E.Kind = K.Escape or E.Mods.Ctrl
           then Simple (Ignore)
           else Interpret (Base (State, E, Pasting), E.Kind, C)));
