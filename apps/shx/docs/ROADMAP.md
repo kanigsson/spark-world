@@ -32,9 +32,9 @@ worth adding. Later extension mechanisms are research ideas.
 
 ## Everyday editing
 
-- Soft wrapping is enabled for all files. `:nowrap` disables it for the
-  current session. Vertical motions follow screen rows. Line commands
-  continue to operate on file lines.
+- **Soft wrapping (implemented).** Enabled by default for all files.
+  `:nowrap` disables it for the current session. Vertical motions follow
+  screen rows. Line commands continue to operate on file lines.
 - Line numbers are on by default. `:nonumber` hides them for the session.
 - `zz`, `zt` and `zb` position the view. [E-ink mode](../README.md#e-ink-mode)
   adds page-oriented scrolling, monochrome styling and a redraw limit.
