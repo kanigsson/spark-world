@@ -30,6 +30,9 @@ worth adding. Later extension mechanisms are research ideas.
 8. **Optional LSP and runtime extensions.** Revisit the VM and DSL only
    if the static and external interfaces leave a real need.
 
+## Everyday editing
+
+- Softwrap, or auto-hardwrap; configuration?
 ## Logical text and transactions
 
 [Editing](../src/editing.ads) owns the flat buffer of 262,144 characters.
