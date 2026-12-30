@@ -29,7 +29,9 @@ is
          when Yanked      => "Yanked " & Decimal (N),
          when Unsaved     => "Unsaved changes: :w to save or :q! to discard",
          when No_Wrap     => "Soft wrapping disabled",
-         when Help        => "Commands: :w  :q  :wq  :q!  :stash  :nowrap",
+         when No_Number   => "Line numbers hidden",
+         when Help        =>
+           "Commands: :w  :q  :wq  :q!  :stash  :nowrap  :nonumber",
          when Written     => "Written",
          when Recovered   => "Recovered. Undo with u, save with :w",
          when Write_Error => "write failed, file unchanged",
@@ -169,7 +171,7 @@ is
       Title, Status    : Wide_Wide_String) return Cell
    is (declare
          Total : constant Position := L.Logical (D.N + 1).Line;
-         G     : constant Natural := Margin (Total, Cols);
+         G     : constant Natural := Margin (Total, Cols, V.C.Settings);
          Line  : constant Positive := View.Top + R - 1;
          M     : constant Mode := V.C.Input.Current;
        begin
@@ -223,7 +225,7 @@ is
        and then Frame.Cols > 0
        and then Name'Length <= 4096
        and then Valid (D)
-       and then Arranged (D, L, Natural (Frame.Cols), V.C.Wrap),
+       and then Arranged (D, L, Natural (Frame.Cols), V.C.Settings),
      Post =>
        (Static =>
           (declare
@@ -237,8 +239,8 @@ is
                   L.Visual (D.S.Head),
                   L.Visual (D.N + 1).Line,
                   Rows,
-                  Cols - Margin (L.Logical (D.N + 1).Line, Cols),
-                  V.C.Wrap)
+                  Cols - Margin (L.Logical (D.N + 1).Line, Cols, V.C.Settings),
+                  V.C.Settings.Wrap)
              and then (for all R in 1 .. Frame.Rows =>
                          (for all J in 1 .. Frame.Cols =>
                             Get (Frame, R, J)

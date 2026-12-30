@@ -29,6 +29,7 @@ and press Enter to save and exit.
 | `u U` | Undo or redo one change, grouping a whole insert session |
 | `/`, `n N` | Search literal text with wraparound, next or previous match |
 | `:nowrap` | Disable soft wrapping for this session |
+| `:nonumber` | Hide line numbers for this session |
 | `:w :q :wq` | Write, quit if saved, write and quit |
 | `:stash :q!` | Quit keeping a recovery draft, or quit discarding it |
 
@@ -42,8 +43,11 @@ only the display and never inserts line breaks. Use `:nowrap` to scroll
 horizontally instead. Each session starts with wrapping enabled.
 
 `j`, `k`, Up, Down and paging move by screen rows and keep the preferred
-display column. Only the first row of a file line carries its number.
-The status bar, `gg`, `gh`, `gl` and `x` still use file lines.
+display column. The status bar, `gg`, `gh`, `gl` and `x` use file lines.
+
+Line numbers appear on the first row of each file line when the terminal
+is at least 20 columns wide. Use `:nonumber` to give that space back to the
+text. The status bar still shows the cursor's line and column.
 
 Enter copies leading indentation. Tab inserts a tab, displayed at four-column
 stops. In terminals supporting bracketed paste, pasted text is one insertion
@@ -87,7 +91,7 @@ Directory entries are not synced, so power-loss durability is outside scope.
   The viewport uses at most 120 rows by 300 columns.
 - [Source_Syntax](../../libs/source_syntax/README.md) supplies lexical
   highlighting, including Ada/SPARK. Token colors are cached by revision.
-  The display index also depends on terminal width and wrapping mode.
+  The display index also depends on terminal width, wrapping and line numbers.
   There is no language server.
 
 ## Verification

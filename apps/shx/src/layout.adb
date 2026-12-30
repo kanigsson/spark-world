@@ -25,10 +25,10 @@ is
    end Build;
 
    procedure Arrange
-     (D : Document; L : in out Maps; Cols : Extent; Wrap : Boolean) is
+     (D : Document; L : in out Maps; Cols : Extent; Settings : Options) is
    begin
       Build (D, L.Logical, 0);
-      Build (D, L.Visual, Span_For (L.Logical (D.N + 1).Line, Cols, Wrap));
+      Build (D, L.Visual, Span_For (L.Logical (D.N + 1).Line, Cols, Settings));
    end Arrange;
 
    function Locate

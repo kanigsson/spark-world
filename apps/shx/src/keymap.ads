@@ -239,6 +239,7 @@ is
       Unsaved,
       Help,
       No_Wrap,
+      No_Number,
       Written,
       Recovered,
       Write_Error,
@@ -261,6 +262,8 @@ is
        then (if Dirty then (Stay, Unsaved) else (Quit, Quiet))
        elsif Cmd = "nowrap"
        then (Stay, No_Wrap)
+       elsif Cmd = "nonumber"
+       then (Stay, No_Number)
        elsif Cmd = "w"
        then (Save, Quiet)
        elsif Cmd = "wq"

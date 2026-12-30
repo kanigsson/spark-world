@@ -150,6 +150,27 @@ class TestEditor(unittest.TestCase):
         self.start(content).finish(b"jxd" + WRITE)
         self.assertEqual(self.path.read_bytes(), b"next")
 
+    def test_nonumber(self):
+        content = b"a" * 72 + b"tail\nnext"
+        s = self.start(content)
+        s.send(b":nonumber\r")
+        s.expect(b"Line numbers hidden")
+        # Force a full repaint and check that text fills the former gutter.
+        s.resize(10, 72)
+        s.process.send_signal(signal.SIGWINCH)
+        frame = re.sub(rb"\x1b\[[0-9;]*m", b"", s.expect(b"\x1b[10;1H"))
+        self.assertIn(b"\x1b[1;1H" + b"a" * 72 + b"\x1b[2;1Htail", frame)
+        self.assertIn(b"\x1b[3;1Hnext", frame)
+        s.finish(b":q\r")
+
+        # A new session restores numbers. A motion in the same input
+        # burst as the command must already see the wider layout.
+        s = self.start()
+        frame = re.sub(rb"\x1b\[[0-9;]*m", b"", s.output)
+        self.assertIn(b"\x1b[1;1H 1 " + b"a" * 69, frame)
+        s.finish(b":nonumber\rjrX" + WRITE)
+        self.assertEqual(self.path.read_bytes(), b"a" * 72 + b"Xail\nnext")
+
     def test_nowrap(self):
         first = b"a" * 80 + b"finish"
         content = first + b"\nnext"

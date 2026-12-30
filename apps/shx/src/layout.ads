@@ -135,23 +135,29 @@ is
        and (if I < 10_000_000 then Decimal'Result'Length <= 7)
        and (if I < 100_000_000 then Decimal'Result'Length <= 8)
        and (if I < 1_000_000_000 then Decimal'Result'Length <= 9);
-   function Margin (Total : Position; Cols : Extent) return Natural
-   is (if Cols >= 20 then Decimal (Total)'Length + 2 else 0)
+   type Options is record
+      Wrap, Numbers : Boolean := True;
+   end record;
+   function Margin
+     (Total : Position; Cols : Extent; Settings : Options) return Natural
+   is (if Settings.Numbers and Cols >= 20
+       then Decimal (Total)'Length + 2
+       else 0)
    with Post => Margin'Result < Cols;
    function Span_For
-     (Total : Position; Cols : Extent; Wrap : Boolean) return Wrap_Width
-   is (if Wrap then Cols - Margin (Total, Cols) else 0);
+     (Total : Position; Cols : Extent; Settings : Options) return Wrap_Width
+   is (if Settings.Wrap then Cols - Margin (Total, Cols, Settings) else 0);
 
    function Arranged
-     (D : Document; L : Maps; Cols : Extent; Wrap : Boolean) return Boolean
+     (D : Document; L : Maps; Cols : Extent; Settings : Options) return Boolean
    is (Indexed (D, L.Logical, 0)
        and then Indexed
                   (D,
                    L.Visual,
-                   Span_For (L.Logical (D.N + 1).Line, Cols, Wrap)));
+                   Span_For (L.Logical (D.N + 1).Line, Cols, Settings)));
    procedure Arrange
-     (D : Document; L : in out Maps; Cols : Extent; Wrap : Boolean)
-   with Post => (Static => Arranged (D, L, Cols, Wrap));
+     (D : Document; L : in out Maps; Cols : Extent; Settings : Options)
+   with Post => (Static => Arranged (D, L, Cols, Settings));
 
    --  Two rows are reserved for the mode line and prompt. Keep movement
    --  possible even when the terminal is too short to show any text.

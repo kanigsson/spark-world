@@ -20,8 +20,8 @@ whole-state comparisons and quantified array properties.
 
 `Codec` and `Drafts` define the byte formats. `Layout` and `Screen` produce
 the in-memory frame given a color per scalar. `Host` caches both logical
-and visual coordinates by revision, width and wrapping mode. Refresh them
-before vertical motion even within a burst of input between repaints.
+and visual coordinates by revision, width and layout options. Refresh
+them before vertical motion even within a burst of input between repaints.
 
 The deliberate SPARK exclusions are `Host` for I/O dispatch, caching and
 syntax highlighting, `Storage` for paths, fingerprints and file calls, and

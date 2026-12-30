@@ -19,8 +19,8 @@ is
            L.Visual (D.S.Head),
            L.Visual (D.N + 1).Line,
            Rows,
-           Cols - Margin (L.Logical (D.N + 1).Line, Cols),
-           V.C.Wrap);
+           Cols - Margin (L.Logical (D.N + 1).Line, Cols, V.C.Settings),
+           V.C.Settings.Wrap);
       declare
          Title  : constant Wide_Wide_String :=
            Header (V, L.Logical (D.S.Head), Name);

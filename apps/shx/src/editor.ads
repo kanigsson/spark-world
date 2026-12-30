@@ -26,7 +26,7 @@ is
       Prompt, Pattern : Query;
       --  Position establishing the preferred column for vertical motion.
       Goal            : Position := 1;
-      Wrap            : Boolean := True;
+      Settings        : Layout.Options;
       Grouped         : Boolean := False;
       Original        : Selection;
       Info            : Notice := Quiet;
@@ -282,6 +282,7 @@ is
           Valid (D)
           and then C.Goal <= D.N + 1
           and then D.N = D.N'Old
+          and then D.Id = D.Id'Old
           and then C.Input = C.Input'Old
           and then C.Grouped = C.Grouped'Old
           and then C.Original = C.Original'Old,
@@ -333,8 +334,9 @@ is
            then C.Prompt
            else C.Pattern),
           --  Switching back to file lines establishes a new column.
-          (if Info = No_Wrap and C.Wrap then Head else C.Goal),
-          C.Wrap and Info /= No_Wrap,
+          (if Info = No_Wrap and C.Settings.Wrap then Head else C.Goal),
+          (Wrap    => C.Settings.Wrap and Info /= No_Wrap,
+           Numbers => C.Settings.Numbers and Info /= No_Number),
           C.Grouped and Next.Current = Inserting,
           C.Original,
           (if I.What = End_Paste and P.Overflow

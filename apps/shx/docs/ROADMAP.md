@@ -35,6 +35,7 @@ worth adding. Later extension mechanisms are research ideas.
 - Soft wrapping is enabled for all files. `:nowrap` disables it for the
   current session. Vertical motions follow screen rows. Line commands
   continue to operate on file lines.
+- Line numbers are on by default. `:nonumber` hides them for the session.
 
 ## Logical text and transactions
 
@@ -319,7 +320,7 @@ These are candidates for the phases above. Reuse existing libraries where they f
    and `:rl` reload on external modification.
 4. **System and display ergonomics.** System clipboard
    ([tui_term](../../../libs/tui_term/README.md)), multiple registers, shell
-   piping `|` (`host_io`), line numbers and git-diff gutter
+   piping `|` (`host_io`), git-diff gutter
    ([git_changes](../../../libs/git_changes/README.md)), grapheme
    width handling, configurable indentation/themes
    ([ini_settings](../../../libs/ini_settings/README.md)), half-page scroll,

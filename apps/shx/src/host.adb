@@ -13,7 +13,7 @@ with Tui.Text;
 with Tui.UTF8;
 
 package body Host is
-   use type Storage.Recovery, Keymap.Request, Editor.IO_Result;
+   use type Layout.Options, Storage.Recovery, Keymap.Request, Editor.IO_Result;
    W            : Transactions.Book;
    C            : Editor.Controls;
    Paste        : Editor.Paste_State;
@@ -22,7 +22,7 @@ package body Host is
    L            : Layout.Maps;
    Indexed_Id   : Long_Long_Integer := -1;
    Indexed_Cols : Layout.Extent := 1;
-   Indexed_Wrap : Boolean := True;
+   Indexed_Opts : Layout.Options;
    View         : Layout.Window;
    Colors       : Screen.Palette_Map;
 
@@ -66,14 +66,14 @@ package body Host is
    function Current_Layout (Cols : Layout.Extent) return Boolean
    is (Indexed_Id = W.Doc.Id
        and Indexed_Cols = Cols
-       and Indexed_Wrap = C.Wrap);
+       and Indexed_Opts = C.Settings);
 
    procedure Reindex (Cols : Layout.Extent) is
    begin
-      Layout.Arrange (W.Doc, L, Cols, C.Wrap);
+      Layout.Arrange (W.Doc, L, Cols, C.Settings);
       Indexed_Id := W.Doc.Id;
       Indexed_Cols := Cols;
-      Indexed_Wrap := C.Wrap;
+      Indexed_Opts := C.Settings;
    end Reindex;
 
    procedure Paint
@@ -141,7 +141,7 @@ package body Host is
          if not Current_Layout (Indexed_Cols) then
             Reindex (Indexed_Cols);
          end if;
-         pragma Assert (Layout.Arranged (W.Doc, L, Indexed_Cols, C.Wrap));
+         pragma Assert (Layout.Arranged (W.Doc, L, Indexed_Cols, C.Settings));
       end if;
       Editor.Handle
         (W,
