@@ -125,10 +125,10 @@ is
        and then (for all I in P .. Finish'Result - 1 => Element (B, I) /= LF);
 
    type Motion is
-     (Left,
-      Right,
-      Up,
+     (Up,
       Down,
+      Left,
+      Right,
       Home,
       Line_End,
       Top,
@@ -138,6 +138,8 @@ is
       Previous_Word,
       Whole_Line,
       All_Text);
+   --  Up and Down use screen coordinates and are handled by Layout.
+   subtype Text_Motion is Motion range Left .. All_Text;
    type Category is (Space, Word, Punctuation);
    function Kind (C : Wide_Wide_Character) return Category
    is (if C in LF | HT | ' '
@@ -228,20 +230,20 @@ is
    function Advance
      (B              : Text;
       N              : Length;
-      P, Goal        : Position;
-      How            : Motion;
+      P              : Position;
+      How            : Text_Motion;
       Initial, Final : Boolean) return Position
    is (case How is
-         when Left                    =>
+         when Left                 =>
            (if P > 1 and then Element (B, P - 1) /= LF then P - 1 else P),
-         when Right                   =>
+         when Right                =>
            (if P <= N and then Element (B, P) /= LF then P + 1 else P),
-         when Home                    => Start (B, P),
-         when Line_End                => Finish (B, N, P),
-         when Bottom                  => Start (B, N + 1),
-         when All_Text                => Integer'Max (1, N),
-         when Previous_Word           => Word_Left (B, P),
-         when Next_Word | Word_End    =>
+         when Home                 => Start (B, P),
+         when Line_End             => Finish (B, N, P),
+         when Bottom               => Start (B, N + 1),
+         when All_Text             => Integer'Max (1, N),
+         when Previous_Word        => Word_Left (B, P),
+         when Next_Word | Word_End =>
            (if P >= N
             then P
             else
@@ -255,14 +257,7 @@ is
                   then P + 1
                   else P),
                  How = Word_End)),
-         when Up                      =>
-           (declare
-              A : constant Position := Start (B, P);
-            begin
-              (if A = 1
-               then P
-               else Integer'Min (A - 1, Start (B, A - 1) + Goal - 1))),
-         when Top | Down | Whole_Line =>
+         when Top | Whole_Line     =>
            (declare
               Q : constant Position := Finish (B, N, P);
             begin
@@ -270,17 +265,15 @@ is
                then (if Final or Q > N then Q else Q + 1)
                elsif Q > N or (How = Top and Final)
                then P
-               elsif How = Top
-               then Q + 1
-               else Integer'Min (Finish (B, N, Q + 1), Q + Goal))))
+               else Q + 1)))
    with Pre => P <= N + 1, Post => Advance'Result <= N + 1;
 
    --  Mathematical iteration. Only the executable loop below runs on a count.
    function Walk
      (B            : Text;
       N            : Length;
-      P, Goal      : Position;
-      How          : Motion;
+      P            : Position;
+      How          : Text_Motion;
       Count, Steps : Length) return Position
    is (if Steps = 0
        then P
@@ -288,8 +281,7 @@ is
          Advance
            (B,
             N,
-            Walk (B, N, P, Goal, How, Count, Steps - 1),
-            Goal,
+            Walk (B, N, P, How, Count, Steps - 1),
             How,
             Steps = 1,
             Steps = Count))
@@ -312,8 +304,7 @@ is
      (B      : Text;
       N      : Length;
       S      : in out Selection;
-      Goal   : in out Position;
-      How    : Motion;
+      How    : Text_Motion;
       Extend : Boolean;
       Count  : Positive)
    with
@@ -323,11 +314,7 @@ is
           Last (S) <= N + 1
           and then (if Extend and How not in Whole_Line | All_Text
                     then S.Anchor = S.Anchor'Old)
-          and then (if How = All_Text then S = (1, Positive'Max (1, N)))
-          and then Goal
-                   = (if How in Up | Down
-                      then Goal'Old
-                      else S.Head - Start (B, S.Head) + 1),
+          and then (if How = All_Text then S = (1, Positive'Max (1, N))),
         Static  =>
           (declare
              O : constant Selection := Origin (B, N, S'Old, How, Extend);
@@ -336,7 +323,7 @@ is
              = Endpoints
                  (N,
                   O.Anchor,
-                  Walk (B, N, O.Head, Goal'Old, How, Count, Count),
+                  Walk (B, N, O.Head, How, Count, Count),
                   How,
                   Extend)));
 private

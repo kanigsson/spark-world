@@ -9,6 +9,7 @@ package Editor
   with SPARK_Mode, Always_Terminates
 is
    use type Commands.Action;
+   use type Layout.Point;
    subtype Prompt_Size is Natural range 0 .. 256;
    type Query is record
       B : Wide_Wide_String (1 .. 256) := [others => ' '];
@@ -23,18 +24,19 @@ is
    type Controls is record
       Input           : Keys;
       Prompt, Pattern : Query;
+      --  Position establishing the preferred column for vertical motion.
       Goal            : Position := 1;
+      Wrap            : Boolean := True;
       Grouped         : Boolean := False;
       Original        : Selection;
       Info            : Notice := Quiet;
    end record;
    function Valid (W : Book; C : Controls) return Boolean
    is (Valid (W)
+       and C.Goal <= W.Doc.N + 1
        and (if C.Input.Current = Inserting and not C.Grouped
             then Last (C.Original) <= W.Doc.N + 1)
        and (if C.Grouped then C.Input.Current = Inserting));
-   function Column (D : Document) return Position
-   is (D.S.Head - Start (D.B, D.S.Head) + 1);
 
    --  State changes following successful or failed file operations. A
    --  failed cleanup after a successful write must leave a retry pending.
@@ -115,7 +117,7 @@ is
                  with delta
                    Input   => (others => <>),
                    Grouped => False,
-                   Goal    => Column (Draft),
+                   Goal    => Draft.S.Head,
                    Info    => Recovered));
 
    function Entering (Op : Commands.Action) return Boolean
@@ -148,7 +150,7 @@ is
               (if Result = Edited
                then Entering (Op) or C.Input.Current = Inserting
                else C.Grouped),
-            Goal     => Column (D)));
+            Goal     => D.S.Head));
 
    function Edit_Step
      (Old, W    : Book;
@@ -224,7 +226,7 @@ is
                  with delta
                    Input   => (others => <>),
                    Grouped => False,
-                   Goal    => Column (W.Doc))
+                   Goal    => W.Doc.S.Head)
           and (if Forward
                then
                  Reversed
@@ -268,16 +270,17 @@ is
                          else No_Match))
            else
              D = (Prior with delta S => (P, P + Before.Pattern.N - 1))
-             and C = (Before with delta Goal => Column (D)))))
+             and C = (Before with delta Goal => D.S.Head))))
    with Ghost => Static, Pre => Valid (Prior);
 
    procedure Search
      (D : in out Document; C : in out Controls; Backward : Boolean)
    with
-     Pre  => Valid (D),
+     Pre  => Valid (D) and C.Goal <= D.N + 1,
      Post =>
        (Runtime =>
           Valid (D)
+          and then C.Goal <= D.N + 1
           and then D.N = D.N'Old
           and then C.Input = C.Input'Old
           and then C.Grouped = C.Grouped'Old
@@ -316,6 +319,7 @@ is
 
    function Prepared
      (C     : Controls;
+      Head  : Position;
       P     : Paste_State;
       State : Keys;
       I     : Instruction;
@@ -328,7 +332,9 @@ is
           (if I.What = Submit and State.Current = Searching and C.Prompt.N /= 0
            then C.Prompt
            else C.Pattern),
-          C.Goal,
+          --  Switching back to file lines establishes a new column.
+          (if Info = No_Wrap and C.Wrap then Head else C.Goal),
+          C.Wrap and Info /= No_Wrap,
           C.Grouped and Next.Current = Inserting,
           C.Original,
           (if I.What = End_Paste and P.Overflow
@@ -360,14 +366,21 @@ is
    is (Positive'Max (1, State.Count))
    with Post => Repeat'Result <= Max;
    function Moved
-     (Old, W : Book; Before, C : Controls; How : Motion; Count : Positive)
-      return Boolean
+     (Old, W    : Book;
+      Before, C : Controls;
+      How       : Motion;
+      Count     : Positive;
+      Visual    : Layout.Locations) return Boolean
    is (declare
          Extend : constant Boolean := Before.Input.Current = Selecting;
          O      : constant Selection :=
            Editing.Origin (Old.Doc.B, Old.Doc.N, Old.Doc.S, How, Extend);
          P      : constant Position :=
-           Walk (Old.Doc.B, Old.Doc.N, O.Head, Before.Goal, How, Count, Count);
+           (if How in Up | Down
+            then
+              Layout.Vertical
+                (Visual, Old.Doc.N, O.Head, Before.Goal, How, Count)
+            else Walk (Old.Doc.B, Old.Doc.N, O.Head, How, Count, Count));
        begin
          W
          = (Old
@@ -380,10 +393,10 @@ is
              = (Before
                 with delta
                   Goal =>
-                    (if How in Up | Down
-                     then Before.Goal
-                     else Column (W.Doc))))
-   with Ghost => Static, Pre => Valid (Old.Doc) and Count <= Max;
+                    (if How in Up | Down then Before.Goal else W.Doc.S.Head)))
+   with
+     Ghost => Static,
+     Pre   => Valid (Old, Before) and Count <= Max and Visual (1) = (1, 0);
 
    --  I and A first move to the line boundary, then start an insert.
    --  Undo restores the selection at that boundary.
@@ -412,6 +425,7 @@ is
      (Old, W    : Book;
       Before, C : Controls;
       P         : Paste_State;
+      Visual    : Layout.Locations;
       State     : Keys;
       I         : Instruction;
       Result    : Outcome) return Boolean
@@ -424,14 +438,14 @@ is
         then Result = Unchanged)
        and (case I.What is
               when Keymap.Move                  =>
-                Moved (Old, W, Before, C, I.How, Repeat (State)),
+                Moved (Old, W, Before, C, I.How, Repeat (State), Visual),
               when Collapse                     =>
                 W
                 = (Old
                    with delta
                      Doc =>
                        (Old.Doc with delta S => (others => Old.Doc.S.Head)))
-                and C = (Before with delta Goal => Column (Old.Doc)),
+                and C = (Before with delta Goal => Old.Doc.S.Head),
               when Keymap.Copy                  =>
                 W = (Old with delta Register => W.Register)
                 and W.Register.B (1 .. W.Register.N) = Selected (Old.Doc)
@@ -462,7 +476,7 @@ is
                        = (Before
                           with delta
                             Original => Target,
-                            Goal     => Column (W.Doc),
+                            Goal     => W.Doc.S.Head,
                             Input    => (Inserting, None, 0),
                             Grouped  => False)),
               when Edit | End_Paste             =>
@@ -482,7 +496,7 @@ is
                       Argument (P, I),
                       Result)),
               when others                       => W = Old and C = Before))
-   with Ghost => Static, Pre => Valid (Old);
+   with Ghost => Static, Pre => Valid (Old, Before) and Visual (1) = (1, 0);
 
    --  Translate a page into ordinary vertical steps. Only a decoded
    --  motion can scroll, so prompt and paste input leave the view alone.
@@ -509,6 +523,7 @@ is
      (Old, W       : Book;
       Before, C    : Controls;
       Prev, P      : Paste_State;
+      Visual       : Layout.Locations;
       Rows         : Layout.Extent;
       Old_Top, Top : Position;
       E            : K.Key_Event;
@@ -528,25 +543,28 @@ is
          and Executed
                (Old,
                 W,
-                Prepared (Before, Prev, State, I, Decision_Made.Info),
+                Prepared
+                  (Before, Old.Doc.S.Head, Prev, State, I, Decision_Made.Info),
                 C,
                 Prev,
+                Visual,
                 Scaled (State, Shift),
                 I,
                 Result))
-   with Ghost => Static, Pre => Valid (Old);
+   with Ghost => Static, Pre => Valid (Old, Before) and Visual (1) = (1, 0);
 
    procedure Handle
      (W      : in out Book;
       C      : in out Controls;
       Paste  : in out Paste_State;
+      Visual : Layout.Locations;
       Rows   : Layout.Extent;
       Top    : in out Position;
       E      : K.Key_Event;
       Req    : out Request;
       Result : out Outcome)
    with
-     Pre  => Valid (W, C),
+     Pre  => Valid (W, C) and Visual (1) = (1, 0),
      Post =>
        (Runtime =>
           Valid (W, C)
@@ -560,6 +578,7 @@ is
              C,
              Paste'Old,
              Paste,
+             Visual,
              Rows,
              Top'Old,
              Top,

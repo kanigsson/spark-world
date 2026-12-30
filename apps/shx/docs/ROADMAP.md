@@ -32,7 +32,10 @@ worth adding. Later extension mechanisms are research ideas.
 
 ## Everyday editing
 
-- Softwrap, or auto-hardwrap; configuration?
+- Soft wrapping is enabled for all files. `:nowrap` disables it for the
+  current session. Vertical motions follow screen rows. Line commands
+  continue to operate on file lines.
+
 ## Logical text and transactions
 
 [Editing](../src/editing.ads) owns the flat buffer of 262,144 characters.
@@ -317,7 +320,7 @@ These are candidates for the phases above. Reuse existing libraries where they f
 4. **System and display ergonomics.** System clipboard
    ([tui_term](../../../libs/tui_term/README.md)), multiple registers, shell
    piping `|` (`host_io`), line numbers and git-diff gutter
-   ([git_changes](../../../libs/git_changes/README.md)), soft wrap, grapheme
+   ([git_changes](../../../libs/git_changes/README.md)), grapheme
    width handling, configurable indentation/themes
    ([ini_settings](../../../libs/ini_settings/README.md)), half-page scroll,
    and view centering (`zz`/`zt`/`zb`).

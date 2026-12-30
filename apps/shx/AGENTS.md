@@ -19,9 +19,13 @@ revision and the syntax cache both depend on it. Keep large buffers in
 whole-state comparisons and quantified array properties.
 
 `Codec` and `Drafts` define the byte formats. `Layout` and `Screen` produce
-the in-memory frame given a color per scalar. The deliberate SPARK exclusions
-are `Host` for I/O dispatch and syntax highlighting, `Storage` for paths,
-fingerprints and file calls, and `Shx` for the terminal loop and timers.
+the in-memory frame given a color per scalar. `Host` caches both logical
+and visual coordinates by revision, width and wrapping mode. Refresh them
+before vertical motion even within a burst of input between repaints.
+
+The deliberate SPARK exclusions are `Host` for I/O dispatch, caching and
+syntax highlighting, `Storage` for paths, fingerprints and file calls, and
+`Shx` for the terminal loop and timers.
 `files.c` owns Linux locking, file checks and same-directory publication.
 
 Run `make test-contracts` to exercise the adapter calls with runtime contracts.

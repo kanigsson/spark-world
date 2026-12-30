@@ -16,7 +16,7 @@ and press Enter to save and exit.
 
 | Keys | Action |
 | --- | --- |
-| `h j k l`, arrows | Move left, down, up, right |
+| `h j k l`, arrows | Move left, down, up, right by character or screen row |
 | Page Up, Page Down | Move and scroll by one screen of text, keeping the preferred column |
 | `w e b` | Select a word with trailing space, through a word end, or back to a word start |
 | `gg ge gh gl` | First line, last line, line start, line end |
@@ -28,12 +28,22 @@ and press Enter to save and exit.
 | `y p P` | Yank to the editor register, paste after or before |
 | `u U` | Undo or redo one change, grouping a whole insert session |
 | `/`, `n N` | Search literal text with wraparound, next or previous match |
+| `:nowrap` | Disable soft wrapping for this session |
 | `:w :q :wq` | Write, quit if saved, write and quit |
 | `:stash :q!` | Quit keeping a recovery draft, or quit discarding it |
 
 Motions accept counts, e.g. `3j`, `2x`, `42gg`. The gold cell marks the
 selection head and turns green in insert mode. The bottom rows show mode,
 `[+]` for changes, line and display column, filename, prompts and errors.
+
+Long lines wrap at spaces and tabs in all files. A word wider than the
+available space on a fresh row continues on the next row. Wrapping changes
+only the display and never inserts line breaks. Use `:nowrap` to scroll
+horizontally instead. Each session starts with wrapping enabled.
+
+`j`, `k`, Up, Down and paging move by screen rows and keep the preferred
+display column. Only the first row of a file line carries its number.
+The status bar, `gg`, `gh`, `gl` and `x` still use file lines.
 
 Enter copies leading indentation. Tab inserts a tab, displayed at four-column
 stops. In terminals supporting bracketed paste, pasted text is one insertion
@@ -73,11 +83,12 @@ Directory entries are not synced, so power-loss durability is outside scope.
   with or without a final newline. Only regular files with one link or new
   paths are supported. Final symlinks are refused.
 - Motions use scalar positions. Combining characters and controls are shown
-  as placeholders. Non-ASCII word characters share one class. Long lines
-  scroll horizontally. The viewport uses at most 120 rows by 300 columns.
+  as placeholders. Non-ASCII word characters share one class.
+  The viewport uses at most 120 rows by 300 columns.
 - [Source_Syntax](../../libs/source_syntax/README.md) supplies lexical
-  highlighting, including Ada/SPARK. Repainting rebuilds the display index.
-  Token colors are cached by revision. There is no language server.
+  highlighting, including Ada/SPARK. Token colors are cached by revision.
+  The display index also depends on terminal width and wrapping mode.
+  There is no language server.
 
 ## Verification
 
@@ -100,12 +111,14 @@ without side effects and restoration by one undo. The editor still exposes
 one selection and the keys above.
 
 The proof also covers state changes given file operation results, UTF-8 and
-line-ending conversion, draft contents and validation, cursor visibility and
-the value of every cell in the in-memory frame given syntax colors. Encoding
-and decoding each have a contract for their direction. The PTY suite checks
-round trips through real files.
+line-ending conversion, draft contents and validation, cursor visibility,
+the logical and wrapped indexes, and the value of every cell in the
+in-memory frame given syntax colors. Encoding and decoding each have a
+contract for their direction. The PTY suite checks round trips through real
+files.
 
-The app proof uses the shared TUI contracts. Syntax classification, I/O
-dispatch, paths and fingerprints, filesystem and terminal operations, and
-timer and signal handling remain outside it. See [AGENTS.md](AGENTS.md) and
+The app proof uses the shared TUI contracts. Syntax classification, cache
+validation, I/O dispatch, paths and fingerprints, filesystem and terminal
+operations, and timer and signal handling remain outside it.
+See [AGENTS.md](AGENTS.md) and
 [docs/ROADMAP.md](docs/ROADMAP.md) for the core interfaces and future work.

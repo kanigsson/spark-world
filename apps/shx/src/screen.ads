@@ -28,7 +28,8 @@ is
          when No_Match    => "No match",
          when Yanked      => "Yanked " & Decimal (N),
          when Unsaved     => "Unsaved changes: :w to save or :q! to discard",
-         when Help        => "Commands: :w  :q  :wq  :q!  :stash",
+         when No_Wrap     => "Soft wrapping disabled",
+         when Help        => "Commands: :w  :q  :wq  :q!  :stash  :nowrap",
          when Written     => "Written",
          when Recovered   => "Recovered. Undo with u, save with :w",
          when Write_Error => "write failed, file unchanged",
@@ -53,7 +54,8 @@ is
                    when Go        => "g",
                    when Replacing => "r",
                    when None      => Message (V.C.Info, V.Register_Length))))
-   with Post => Footer'Result'Length <= 300;
+   with
+     Post => Footer'Result'Length <= 300 and Footer'Result'Last < Integer'Last;
 
    function Header
      (V : Display; Cursor : Point; Name : Wide_Wide_String)
@@ -64,7 +66,10 @@ is
        & Decimal (Cursor.X + 1)
        & "  "
        & Name)
-   with Pre => Name'Length <= 4096, Post => Header'Result'Length <= 4200;
+   with
+     Pre  => Name'Length <= 4096,
+     Post =>
+       Header'Result'Length <= 4200 and Header'Result'Last < Integer'Last;
 
    --  Skip one scalar at a time, returning a blank for continuations.
    function Label
@@ -139,16 +144,31 @@ is
           else Blank_Cell))
    with Pre => Col <= Gutter and Gutter <= 20;
 
+   function Row_Label
+     (L           : Maps;
+      N           : Length;
+      Line        : Positive;
+      Cursor      : Point;
+      Col, Gutter : Positive) return Cell
+   is (declare
+         First : constant Position := Locate (L.Visual, N, Line, 0);
+         Start : constant Point := L.Logical (First);
+       begin
+         (if Start.X = 0
+          then Gutter_Cell (Start.Line, Cursor, Col, Gutter)
+          else Blank_Cell))
+   with Pre => L.Visual (1) = (1, 0) and Col <= Gutter and Gutter <= 20;
+
    function Pixel
      (D                : Document;
-      L                : Locations;
+      L                : Maps;
       Colors           : Palette_Map;
       V                : Display;
       View             : Window;
       Rows, Cols, R, J : Extent;
       Title, Status    : Wide_Wide_String) return Cell
    is (declare
-         Total : constant Position := L (D.N + 1).Line;
+         Total : constant Position := L.Logical (D.N + 1).Line;
          G     : constant Natural := Margin (Total, Cols);
          Line  : constant Positive := View.Top + R - 1;
          M     : constant Mode := V.C.Input.Current;
@@ -170,14 +190,14 @@ is
                 Ink (if M = Inserting then 150 else 222),
                 Plain)
              else (Label (Title, J - 9), Ink (231), Ink (237), Plain))
-          elsif Line > Total
+          elsif Line > L.Visual (D.N + 1).Line
           then Blank_Cell
           elsif J <= G
-          then Gutter_Cell (Line, L (D.S.Head), J, G)
+          then Row_Label (L, D.N, Line, L.Logical (D.S.Head), J, G)
           else
             Body_Cell
               (D,
-               L,
+               L.Visual,
                Colors,
                M,
                Line,
@@ -185,49 +205,53 @@ is
                View.Skip + Cols - G)))
    with
      Pre =>
-       L (1) = (1, 0)
+       L.Visual (1) = (1, 0)
        and Title'Last < Integer'Last
        and Status'Last < Integer'Last;
 
    procedure Paint
      (Frame  : in out Surface;
       D      : Document;
-      L      : in out Locations;
+      L      : Maps;
       Colors : Palette_Map;
       V      : Display;
       View   : in out Window;
       Name   : Wide_Wide_String)
    with
      Pre  =>
-       Frame.Rows > 0 and Frame.Cols > 0 and Name'Length <= 4096 and Valid (D),
+       Frame.Rows > 0
+       and then Frame.Cols > 0
+       and then Name'Length <= 4096
+       and then Valid (D)
+       and then Arranged (D, L, Natural (Frame.Cols), V.C.Wrap),
      Post =>
        (Static =>
-          Indexed (D, L)
-          and then (declare
-                      Cursor : constant Point := L (D.S.Head);
-                      Rows   : constant Extent := Natural (Frame.Rows);
-                      Cols   : constant Extent := Natural (Frame.Cols);
-                    begin
-                      View
-                      = Follow
-                          (View'Old,
-                           Cursor,
-                           L (D.N + 1).Line,
-                           Rows,
-                           Cols - Margin (L (D.N + 1).Line, Cols))
-                      and then (for all R in 1 .. Frame.Rows =>
-                                  (for all J in 1 .. Frame.Cols =>
-                                     Get (Frame, R, J)
-                                     = Pixel
-                                         (D,
-                                          L,
-                                          Colors,
-                                          V,
-                                          View,
-                                          Rows,
-                                          Cols,
-                                          Natural (R),
-                                          Natural (J),
-                                          Header (V, Cursor, Name),
-                                          Footer (V))))));
+          (declare
+             Cursor : constant Point := L.Logical (D.S.Head);
+             Rows   : constant Extent := Natural (Frame.Rows);
+             Cols   : constant Extent := Natural (Frame.Cols);
+           begin
+             View
+             = Follow
+                 (View'Old,
+                  L.Visual (D.S.Head),
+                  L.Visual (D.N + 1).Line,
+                  Rows,
+                  Cols - Margin (L.Logical (D.N + 1).Line, Cols),
+                  V.C.Wrap)
+             and then (for all R in 1 .. Frame.Rows =>
+                         (for all J in 1 .. Frame.Cols =>
+                            Get (Frame, R, J)
+                            = Pixel
+                                (D,
+                                 L,
+                                 Colors,
+                                 V,
+                                 View,
+                                 Rows,
+                                 Cols,
+                                 Natural (R),
+                                 Natural (J),
+                                 Header (V, Cursor, Name),
+                                 Footer (V))))));
 end Screen;

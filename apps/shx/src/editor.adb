@@ -28,7 +28,7 @@ is
       pragma Assert (Static => Valid (W) and Modified (W));
       C.Input := (others => <>);
       C.Grouped := False;
-      C.Goal := Column (W.Doc);
+      C.Goal := W.Doc.S.Head;
       C.Info := Recovered;
    end Accept_Draft;
 
@@ -57,7 +57,7 @@ is
       if Result = Edited then
          C.Grouped := C.Input.Current = Inserting;
       end if;
-      C.Goal := Column (W.Doc);
+      C.Goal := W.Doc.S.Head;
    end Edit_Text;
 
    procedure Recall (W : in out Book; C : in out Controls; Forward : Boolean)
@@ -75,7 +75,7 @@ is
       W.Pending := True;
       C.Input := (others => <>);
       C.Grouped := False;
-      C.Goal := Column (W.Doc);
+      C.Goal := W.Doc.S.Head;
    end Recall;
 
    procedure Search
@@ -91,7 +91,7 @@ is
          C.Info := No_Match;
       else
          D.S := (P, P + C.Pattern.N - 1);
-         C.Goal := Column (D);
+         C.Goal := D.S.Head;
       end if;
    end Search;
 
@@ -122,12 +122,14 @@ is
      (W      : in out Book;
       C      : in out Controls;
       Paste  : Paste_State;
+      Visual : Layout.Locations;
       State  : Keys;
       I      : Instruction;
       Result : out Outcome)
    with
      Pre  =>
        Valid (W, C)
+       and Visual (1) = (1, 0)
        and (if I.What = Edit
               or (I.What = End_Paste
                   and State.Current in Normal | Selecting | Inserting)
@@ -138,25 +140,41 @@ is
      Post =>
        (Runtime => Valid (W, C),
         Static  =>
-          Executed (W'Old, W, C'Old, C, Paste, State, I, Result)
+          Executed (W'Old, W, C'Old, C, Paste, Visual, State, I, Result)
           and (if I.What in Forget | Recover then W = W'Old and C = C'Old))
    is
    begin
       Result := Unchanged;
       case I.What is
          when Keymap.Move                  =>
-            Editing.Move
-              (W.Doc.B,
-               W.Doc.N,
-               W.Doc.S,
-               C.Goal,
-               I.How,
-               C.Input.Current = Selecting,
-               Repeat (State));
+            if I.How in Up | Down then
+               W.Doc.S :=
+                 Endpoints
+                   (W.Doc.N,
+                    W.Doc.S.Anchor,
+                    Layout.Vertical
+                      (Visual,
+                       W.Doc.N,
+                       W.Doc.S.Head,
+                       C.Goal,
+                       I.How,
+                       Repeat (State)),
+                    I.How,
+                    C.Input.Current = Selecting);
+            else
+               Editing.Move
+                 (W.Doc.B,
+                  W.Doc.N,
+                  W.Doc.S,
+                  I.How,
+                  C.Input.Current = Selecting,
+                  Repeat (State));
+               C.Goal := W.Doc.S.Head;
+            end if;
 
          when Collapse                     =>
             W.Doc.S.Anchor := W.Doc.S.Head;
-            C.Goal := Column (W.Doc);
+            C.Goal := W.Doc.S.Head;
 
          when Keymap.Copy                  =>
             Yank (W.Register, W.Doc);
@@ -174,7 +192,7 @@ is
               Line_Selection
                 (W.Doc, I.What = Line_Append, State.Current = Selecting);
             W.Doc.S := (others => First (C.Original));
-            C.Goal := Column (W.Doc);
+            C.Goal := W.Doc.S.Head;
             C.Input := (Inserting, None, 0);
             C.Grouped := False;
 
@@ -199,6 +217,7 @@ is
      (W      : in out Book;
       C      : in out Controls;
       Paste  : in out Paste_State;
+      Visual : Layout.Locations;
       Rows   : Layout.Extent;
       Top    : in out Position;
       E      : K.Key_Event;
@@ -211,7 +230,7 @@ is
       Choice : constant Decision :=
         IO_Decision (W, (C with delta Input => State), I);
    begin
-      C := Prepared (C, Paste, State, I, Choice.Info);
+      C := Prepared (C, W.Doc.S.Head, Paste, State, I, Choice.Info);
       Req := Choice.IO;
       pragma Assert (Valid (W, C));
       pragma
@@ -223,7 +242,7 @@ is
           (if Req = Drop_Draft
              then I.What = Forget and C.Input.Current = Recovering);
       Top := Scrolled (Top, Shift);
-      Execute (W, C, Paste, Scaled (State, Shift), I, Result);
+      Execute (W, C, Paste, Visual, Scaled (State, Shift), I, Result);
       Accumulate (Paste, I);
    end Handle;
 end Editor;

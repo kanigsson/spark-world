@@ -238,6 +238,7 @@ is
       Yanked,
       Unsaved,
       Help,
+      No_Wrap,
       Written,
       Recovered,
       Write_Error,
@@ -258,6 +259,8 @@ is
        then (Checkpoint (Dirty), Quiet)
        elsif Cmd = "q"
        then (if Dirty then (Stay, Unsaved) else (Quit, Quiet))
+       elsif Cmd = "nowrap"
+       then (Stay, No_Wrap)
        elsif Cmd = "w"
        then (Save, Quiet)
        elsif Cmd = "wq"

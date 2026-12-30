@@ -14,14 +14,17 @@ with Tui.UTF8;
 
 package body Host is
    use type Storage.Recovery, Keymap.Request, Editor.IO_Result;
-   W      : Transactions.Book;
-   C      : Editor.Controls;
-   Paste  : Editor.Paste_State;
-   Found  : Storage.Recovery;
-   Draft  : History.Document;
-   L      : Layout.Locations;
-   View   : Layout.Window;
-   Colors : Screen.Palette_Map;
+   W            : Transactions.Book;
+   C            : Editor.Controls;
+   Paste        : Editor.Paste_State;
+   Found        : Storage.Recovery;
+   Draft        : History.Document;
+   L            : Layout.Maps;
+   Indexed_Id   : Long_Long_Integer := -1;
+   Indexed_Cols : Layout.Extent := 1;
+   Indexed_Wrap : Boolean := True;
+   View         : Layout.Window;
+   Colors       : Screen.Palette_Map;
 
    package Lex renames Source_Syntax.Lexing;
    Bytes   : Tui.Text.Buffer (1 .. 4 * Max);
@@ -60,11 +63,27 @@ package body Host is
       Cached := W.Doc.Id;
    end Highlight;
 
+   function Current_Layout (Cols : Layout.Extent) return Boolean
+   is (Indexed_Id = W.Doc.Id
+       and Indexed_Cols = Cols
+       and Indexed_Wrap = C.Wrap);
+
+   procedure Reindex (Cols : Layout.Extent) is
+   begin
+      Layout.Arrange (W.Doc, L, Cols, C.Wrap);
+      Indexed_Id := W.Doc.Id;
+      Indexed_Cols := Cols;
+      Indexed_Wrap := C.Wrap;
+   end Reindex;
+
    procedure Paint
      (Frame : in out Tui.Surface.Surface; Name : String; Failed : Boolean) is
    begin
       if W.Doc.Id /= Cached then
          Highlight (Name);
+      end if;
+      if not Current_Layout (Positive (Frame.Cols)) then
+         Reindex (Positive (Frame.Cols));
       end if;
       Screen.Paint
         (Frame,
@@ -116,8 +135,24 @@ package body Host is
       Outcome : Transactions.Outcome;
       Result  : Editor.IO_Result := Editor.Success;
    begin
+      --  A burst can contain edits followed by a vertical motion before
+      --  the next repaint. Only that motion needs the new layout early.
+      if Keymap.Decode (C.Input, Event, Paste.Active).How in Up | Down then
+         if not Current_Layout (Indexed_Cols) then
+            Reindex (Indexed_Cols);
+         end if;
+         pragma Assert (Layout.Arranged (W.Doc, L, Indexed_Cols, C.Wrap));
+      end if;
       Editor.Handle
-        (W, C, Paste, Positive (Rows), View.Top, Event, Req, Outcome);
+        (W,
+         C,
+         Paste,
+         L.Visual,
+         Positive (Rows),
+         View.Top,
+         Event,
+         Req,
+         Outcome);
       Quit := False;
       if Req = Keymap.Stay then
          return;

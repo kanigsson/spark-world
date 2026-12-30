@@ -18,25 +18,65 @@ is
        then Wide_Wide_Character'Val (16#FFFD#)
        else Wide_Wide_Character'Val (Tui.UTF8.Normalized (C)));
 
-   --  One display location per scalar plus a virtual EOF cell. The next
-   --  location is defined by the preceding scalar, including tabs and LF.
+   --  Logical and screen coordinates each cover every scalar and EOF.
+   --  Span zero keeps logical lines intact, including horizontal scrolling.
+   subtype Extent is Positive range 1 .. 4096;
+   subtype Wrap_Width is Natural range 0 .. Extent'Last;
    subtype Column is Natural range 0 .. 4 * Max;
    type Point is record
       Line : Position := 1;
       X    : Column := 0;
    end record;
    type Locations is array (Position) of Point;
-   function Next (P : Point; C : Wide_Wide_Character) return Point
-   is (if C = LF then (P.Line + 1, 0) else (P.Line, P.X + Width (C, P.X)))
-   with Pre => P.Line <= Max and P.X <= 4 * (Max - 1);
-   function Indexed (D : Document; L : Locations) return Boolean
+   type Maps is record
+      Logical, Visual : Locations;
+   end record;
+
+   --  Look ahead only at a word boundary. Each recursive step consumes
+   --  at least one available cell, even for a single enormous word.
+   function Fits (D : Document; I : Position; Room : Wrap_Width) return Boolean
+   is (I > D.N
+       or else Element (D.B, I) in ' ' | HT | LF
+       or else (declare
+                  W : constant Width_Count := Width (Element (D.B, I), 0);
+                begin
+                  W <= Room and then Fits (D, I + 1, Room - W)))
+   with Subprogram_Variant => (Decreases => Room);
+
+   function Next
+     (D : Document; I : Position; P : Point; Span : Wrap_Width) return Point
+   is (declare
+         C         : constant Wide_Wide_Character := Element (D.B, I);
+         X         : constant Column := P.X + Width (C, P.X);
+         Following : constant Wide_Wide_Character :=
+           (if I < D.N then Element (D.B, I + 1) else LF);
+       begin
+         (if C = LF
+            or else (Span > 0
+                     and then (X + Width (Following, X) > Span
+                               or else (C in ' ' | HT
+                                        and then not Fits
+                                                       (D, I + 1, Span - X))))
+          then (P.Line + 1, 0)
+          else (P.Line, X)))
+   with
+     Pre  => I <= D.N and P.Line <= I and P.X <= 4 * (I - 1),
+     Post =>
+       Next'Result.Line <= I + 1
+       and Next'Result.X <= 4 * I
+       and (if Span > 0 then Next'Result.X < Span);
+
+   function Indexed
+     (D : Document; L : Locations; Span : Wrap_Width) return Boolean
    is (L (1) = (1, 0)
        and then (for all I in 1 .. D.N =>
                    L (I).Line <= I
                    and then L (I).X <= 4 * (I - 1)
-                   and then L (I + 1) = Next (L (I), Element (D.B, I))));
-   procedure Build (D : Document; L : in out Locations)
-   with Post => Indexed (D, L);
+                   and then L (I + 1) = Next (D, I, L (I), Span))
+       and then (if Span > 0
+                 then (for all I in 1 .. D.N + 1 => L (I).X < Span)));
+   procedure Build (D : Document; L : in out Locations; Span : Wrap_Width)
+   with Post => (Static => Indexed (D, L, Span));
 
    function Before (P : Point; Line, X : Natural) return Boolean
    is (P.Line < Line or (P.Line = Line and P.X <= X));
@@ -52,7 +92,27 @@ is
        and then (Locate'Result > N
                  or else not Before (L (Locate'Result + 1), Line, X));
 
-   subtype Extent is Positive range 1 .. 4096;
+   --  Goal is the position that established the preferred display column.
+   --  Looking it up again also handles a terminal resize between motions.
+   function Vertical
+     (L          : Locations;
+      N          : Length;
+      Head, Goal : Position;
+      How        : Motion;
+      Count      : Length) return Position
+   is (declare
+         Row    : constant Position := L (Head).Line;
+         Target : constant Position :=
+           (if How = Up
+            then Integer'Max (1, Row - Count)
+            else Integer'Min (L (N + 1).Line, Row + Count));
+       begin
+         (if Row = Target then Head else Locate (L, N, Target, L (Goal).X)))
+   with
+     Pre  =>
+       L (1) = (1, 0) and Head <= N + 1 and Goal <= N + 1 and How in Up | Down,
+     Post => Vertical'Result <= N + 1;
+
    type Window is record
       Top  : Position := 1;
       Skip : Column := 0;
@@ -78,14 +138,32 @@ is
    function Margin (Total : Position; Cols : Extent) return Natural
    is (if Cols >= 20 then Decimal (Total)'Length + 2 else 0)
    with Post => Margin'Result < Cols;
+   function Span_For
+     (Total : Position; Cols : Extent; Wrap : Boolean) return Wrap_Width
+   is (if Wrap then Cols - Margin (Total, Cols) else 0);
+
+   function Arranged
+     (D : Document; L : Maps; Cols : Extent; Wrap : Boolean) return Boolean
+   is (Indexed (D, L.Logical, 0)
+       and then Indexed
+                  (D,
+                   L.Visual,
+                   Span_For (L.Logical (D.N + 1).Line, Cols, Wrap)));
+   procedure Arrange
+     (D : Document; L : in out Maps; Cols : Extent; Wrap : Boolean)
+   with Post => (Static => Arranged (D, L, Cols, Wrap));
+
    --  Two rows are reserved for the mode line and prompt. Keep movement
    --  possible even when the terminal is too short to show any text.
    function Page_Height (Rows : Extent) return Extent
    is (Integer'Max (1, Rows - 2));
 
    function Follow
-     (Old : Window; Cursor : Point; Total : Position; Rows, Span : Extent)
-      return Window
+     (Old        : Window;
+      Cursor     : Point;
+      Total      : Position;
+      Rows, Span : Extent;
+      Wrap       : Boolean) return Window
    is (declare
          Height   : constant Extent := Page_Height (Rows);
          Last_Top : constant Position := Integer'Max (1, Total - Height + 1);
@@ -95,12 +173,15 @@ is
               (Cursor.Line - Height + 1,
                Integer'Min (Cursor.Line, Integer'Min (Last_Top, Old.Top))),
           Skip =>
-            (if Cursor.X < Old.Skip
+            (if Wrap
+             then 0
+             elsif Cursor.X < Old.Skip
              then Cursor.X
              elsif Cursor.X + 2 > Old.Skip + Span
              then Integer'Min (Cursor.X, Cursor.X + 2 - Span)
              else Old.Skip)))
    with
+     Pre  => (if Wrap then Cursor.X < Span),
      Post =>
        (if Rows > 2
         then Cursor.Line in Follow'Result.Top .. Follow'Result.Top + Rows - 3)
@@ -109,5 +190,7 @@ is
               Follow'Result.Top
               <= Integer'Max (1, Total - Page_Height (Rows) + 1))
        and Cursor.X in Follow'Result.Skip .. Follow'Result.Skip + Span - 1
-       and (if Span >= 2 then Cursor.X + 1 < Follow'Result.Skip + Span);
+       and (if Wrap then Follow'Result.Skip = 0)
+       and (if not Wrap and Span >= 2
+            then Cursor.X + 1 < Follow'Result.Skip + Span);
 end Layout;

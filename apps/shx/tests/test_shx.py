@@ -4,6 +4,7 @@ import fcntl
 import os
 from pathlib import Path
 import pty
+import re
 import select
 import signal
 import struct
@@ -131,6 +132,67 @@ class TestEditor(unittest.TestCase):
                 s = self.start(before.encode())
                 s.finish(keys + WRITE)
                 self.assertEqual(self.path.read_bytes(), after.encode())
+
+    def test_soft_wrap(self):
+        # 72 columns minus the gutter leaves 69. The last word would
+        # straddle the margin. Only the first row gets a line number.
+        content = b"a" * 64 + b" hello world\r\nnext"
+        s = self.start(content)
+        frame = re.sub(rb"\x1b\[[0-9;]*m", b"", s.output)
+        self.assertIn(b"\x1b[2;1H   hello world", frame)
+        self.assertIn(b"\x1b[3;1H 2 next", frame)
+        s.send(b"j")
+        s.expect(b"66")
+        s.finish()
+        self.assertEqual(self.path.read_bytes(), content)
+
+        # Whole-line commands still use the original file lines.
+        self.start(content).finish(b"jxd" + WRITE)
+        self.assertEqual(self.path.read_bytes(), b"next")
+
+    def test_nowrap(self):
+        first = b"a" * 80 + b"finish"
+        content = first + b"\nnext"
+        s = self.start(content)
+        s.send(b":nowrap\r")
+        s.expect(b"Soft wrapping disabled")
+        s.send(b"gl")
+        s.expect(b"finish")
+        s.finish(b"ghjrX" + WRITE)
+        self.assertEqual(self.path.read_bytes(), first + b"\nXext")
+
+        # The option lasts for this session only.
+        self.start(content).finish(b"jrX" + WRITE)
+        self.assertEqual(self.path.read_bytes(), b"a" * 69 + b"X" + content[70:])
+
+    def test_wrapped_motions(self):
+        for content, keys, expected in [
+            # A wide glyph cannot start in the last available cell.
+            ("a" * 68 + "界b", b"jrX", "a" * 68 + "Xb"),
+            # Keep the display column across a wrap, a tab and a short row.
+            ("a" * 69 + "\tx\nab\n012345", b"4ljjjrX", "a" * 69 + "\tx\nab\n0123X5"),
+            # Edits, motion and command submission in the same input burst.
+            ("end", b"i" + b"a" * 69 + ESC + b"ghjrX", "a" * 69 + "Xnd"),
+            ("a" * 75 + "\nend", b":nowrap\rjrX", "a" * 75 + "\nXnd"),
+            # After disabling wrapping, use the current file column.
+            ("a" * 75 + "\n" + "b" * 70, b"j:nowrap\rjrX",
+             "a" * 75 + "\n" + "b" * 69 + "X"),
+            ("a" * 69 + "abcd", b"glkrX", "aaaaX" + "a" * 64 + "abcd"),
+            ("a" * 69 + "\tx", b"4ljrX", "a" * 69 + "\tX"),
+            ("a" * 76, b"vjd", "a" * 6),
+            ("a" * 710, PAGE_DOWN + b"rX", "a" * 690 + "X" + "a" * 19),
+        ]:
+            with self.subTest(keys=keys):
+                self.start(content.encode()).finish(keys + WRITE)
+                self.assertEqual(self.path.read_bytes(), expected.encode())
+
+    def test_wrap_resize(self):
+        s = self.start(b"a" * 55)
+        s.resize(6, 28)
+        s.process.send_signal(signal.SIGWINCH)
+        s.expect(b"\x1b[6;1H")
+        s.finish(b"2jrX" + WRITE)
+        self.assertEqual(self.path.read_bytes(), b"a" * 50 + b"Xaaaa")
 
     def test_page_motion(self):
         # The 12-row terminal displays ten lines. Paging from the first

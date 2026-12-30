@@ -129,8 +129,7 @@ is
      (B      : Text;
       N      : Length;
       S      : in out Selection;
-      Goal   : in out Position;
-      How    : Motion;
+      How    : Text_Motion;
       Extend : Boolean;
       Count  : Positive)
    is
@@ -146,7 +145,7 @@ is
          --  a long last line for each remaining count.
          if not Fixed or I = Count then
             Prior := P;
-            P := Advance (B, N, P, Goal, How, I = 1, I = Count);
+            P := Advance (B, N, P, How, I = 1, I = Count);
             Fixed := I > 1 and I < Count and P = Prior;
          end if;
          pragma
@@ -155,15 +154,11 @@ is
                 (if Fixed
                  then
                    P <= N + 1
-                   and then P = Advance (B, N, P, Goal, How, False, False)));
+                   and then P = Advance (B, N, P, How, False, False)));
          pragma Loop_Invariant (P <= N + 1);
          pragma
-           Loop_Invariant
-             (Static => P = Walk (B, N, O.Head, Goal, How, Count, I));
+           Loop_Invariant (Static => P = Walk (B, N, O.Head, How, Count, I));
       end loop;
       S := Endpoints (N, O.Anchor, P, How, Extend);
-      if How not in Up | Down then
-         Goal := S.Head - Start (B, S.Head) + 1;
-      end if;
    end Move;
 end Editing;
