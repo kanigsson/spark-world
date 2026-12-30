@@ -481,8 +481,40 @@ is
       Flush (B);
    end Blit;
 
-   procedure Apply (Changes : Tui.Surface.Diff.Change_Array; Count : Natural)
+   --  Project a changed continuation onto the head which owns both cells.
+   --  An empty After is the change-list-only interface.
+   function Project
+     (Ch : Tui.Surface.Diff.Cell_Change; After : Tui.Surface.Surface)
+      return Tui.Surface.Diff.Cell_Change
    is
+      use Tui.Surface;
+      R : constant Row_Index := Ch.Row;
+      C : constant Col_Index := Ch.Column;
+   begin
+      if In_Bounds (After, R, C) then
+         if Ch.Value.Glyph = ' '
+           and then C > 1
+           and then Is_Wide_Glyph (Get (After, R, C - 1).Glyph)
+         then
+            return (R, C - 1, Get (After, R, C - 1));
+         elsif C = After.Cols and then Is_Wide_Glyph (Ch.Value.Glyph) then
+            return
+              (R,
+               C,
+               (Ch.Value
+                with delta
+                  Glyph => Wide_Wide_Character'Val (Tui.UTF8.Replacement)));
+         end if;
+      end if;
+      return Ch;
+   end Project;
+
+   procedure Apply
+     (Changes : Tui.Surface.Diff.Change_Array;
+      Count   : Natural;
+      After   : Tui.Surface.Surface)
+   is
+      use Tui.Surface;
       B        : Stage;
       Here     : SGR_Params;
       Last_SGR : SGR_Params;
@@ -507,11 +539,28 @@ is
       if Count = 0 then
          return;
       end if;
+      --  A wide head overlapping a nonblank neighbour needs the same
+      --  left-to-right repair as Blit. Ordinary pairs stay on the diff path.
+      for I in 1 .. Count loop
+         declare
+            Ch : constant Diff.Cell_Change :=
+              Changes (Changes'First + (I - 1));
+         begin
+            if Is_Wide_Glyph (Ch.Value.Glyph)
+              and then Ch.Row <= After.Rows
+              and then Ch.Column < After.Cols
+              and then Get (After, Ch.Row, Ch.Column + 1).Glyph /= ' '
+            then
+               Blit (After);
+               return;
+            end if;
+         end;
+      end loop;
       Begin_Sync (B);
       for I in 1 .. Count loop
          declare
-            Ch      : constant Tui.Surface.Diff.Cell_Change :=
-              Changes (Changes'First + (I - 1));
+            Ch      : constant Diff.Cell_Change :=
+              Project (Changes (Changes'First + (I - 1)), After);
             --  Columns the glyph will advance the cursor by. A run may only
             --  be continued across a glyph that advances exactly one: a wide
             --  or combining glyph leaves the cursor somewhere this package
@@ -522,23 +571,31 @@ is
                  then Wide_Wide_Character'Pos (Ch.Value.Glyph)
                  else 16#FFFD#);
          begin
-            if Natural (Ch.Row) /= Row_At or else Natural (Ch.Column) /= Col_At
+            --  Both halves can change in the same ordered diff.
+            if I = 1
+              or else not Is_Wide_Glyph (Ch.Value.Glyph)
+              or else Changes (Changes'First + (I - 2)).Row /= Ch.Row
+              or else Changes (Changes'First + (I - 2)).Column /= Ch.Column
             then
-               Emit (B, Move_Str (Positive (Ch.Row), Positive (Ch.Column)));
-            end if;
-            Cell_SGR (Ch.Value, Here);
-            if First or else not Same (Here, Last_SGR) then
-               Emit_SGR (B, Here);
-               Last_SGR := Here;
-               First := False;
-            end if;
-            Emit (B, Utf8 (Ch.Value.Glyph));
-            if Advance = 1 then
-               Row_At := Natural (Ch.Row);
-               Col_At := Natural (Ch.Column) + 1;
-            else
-               Row_At := 0;
-               Col_At := 0;
+               if Natural (Ch.Row) /= Row_At
+                 or else Natural (Ch.Column) /= Col_At
+               then
+                  Emit (B, Move_Str (Positive (Ch.Row), Positive (Ch.Column)));
+               end if;
+               Cell_SGR (Ch.Value, Here);
+               if First or else not Same (Here, Last_SGR) then
+                  Emit_SGR (B, Here);
+                  Last_SGR := Here;
+                  First := False;
+               end if;
+               Emit (B, Utf8 (Ch.Value.Glyph));
+               if Advance = 1 then
+                  Row_At := Natural (Ch.Row);
+                  Col_At := Natural (Ch.Column) + 1;
+               else
+                  Row_At := 0;
+                  Col_At := 0;
+               end if;
             end if;
          end;
       end loop;
@@ -547,19 +604,10 @@ is
       Flush (B);
    end Apply;
 
-   procedure Apply
-     (Changes : Tui.Surface.Diff.Change_Array;
-      Count   : Natural;
-      After   : Tui.Surface.Surface) is
+   procedure Apply (Changes : Tui.Surface.Diff.Change_Array; Count : Natural)
+   is
    begin
-      if Count = 0 then
-         return;
-      end if;
-      if Tui.Surface.Has_Wide (After) then
-         Blit (After);
-      else
-         Apply (Changes, Count);
-      end if;
+      Apply (Changes, Count, Tui.Surface.Blank (0, 0));
    end Apply;
 
 end Tui.Term.Output;

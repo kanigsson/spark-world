@@ -21,23 +21,25 @@ is
 
    function Message (Info : Notice; N : Length) return Wide_Wide_String
    is (case Info is
-         when Quiet       => "",
-         when Full        => "Buffer full",
-         when Too_Long    => "Paste too large",
-         when No_History  => "No more history",
-         when No_Match    => "No match",
-         when Yanked      => "Yanked " & Decimal (N),
-         when Unsaved     => "Unsaved changes: :w to save or :q! to discard",
-         when No_Wrap     => "Soft wrapping disabled",
-         when No_Number   => "Line numbers hidden",
-         when Help        =>
-           "Commands: :w  :q  :wq  :q!  :stash  :nowrap  :nonumber",
-         when Written     => "Written",
-         when Recovered   => "Recovered. Undo with u, save with :w",
-         when Write_Error => "write failed, file unchanged",
-         when Conflict    => "file changed on disk, save refused",
-         when Draft_Error => "Recovery operation failed",
-         when Exhausted   => "Revision limit reached")
+         when Quiet        => "",
+         when Full         => "Buffer full",
+         when Too_Long     => "Paste too large",
+         when No_History   => "No more history",
+         when No_Match     => "No match",
+         when Yanked       => "Yanked " & Decimal (N),
+         when Unsaved      => "Unsaved changes: :w to save or :q! to discard",
+         when No_Wrap      => "Soft wrapping disabled",
+         when No_Number    => "Line numbers hidden",
+         when Enable_Eink  => "E-ink mode enabled",
+         when Disable_Eink => "E-ink mode disabled",
+         when Help         =>
+           "Commands: :w  :q  :wq  :q!  :stash  :nowrap  :nonumber  :eink  :noeink",
+         when Written      => "Written",
+         when Recovered    => "Recovered. Undo with u, save with :w",
+         when Write_Error  => "write failed, file unchanged",
+         when Conflict     => "file changed on disk, save refused",
+         when Draft_Error  => "Recovery operation failed",
+         when Exhausted    => "Revision limit reached")
    with Post => Message'Result'Length <= 80;
 
    function Footer (V : Display) return Wide_Wide_String
@@ -54,24 +56,39 @@ is
                else " " & Decimal (V.C.Input.Count))
               & (case V.C.Input.Waiting is
                    when Go        => "g",
+                   when View      => "z",
                    when Replacing => "r",
                    when None      => Message (V.C.Info, V.Register_Length))))
    with
      Post => Footer'Result'Length <= 300 and Footer'Result'Last < Integer'Last;
 
+   --  Reserve six digits for a line and seven for a display column,
+   --  the maxima for this buffer. Neither carries the filename with it
+   --  when crossing a power of ten.
+   function Coordinates (Cursor : Point) return Wide_Wide_String
+   is (declare
+         Row : constant Wide_Wide_String := Decimal (Cursor.Line);
+         Col : constant Wide_Wide_String := Decimal (Cursor.X + 1);
+       begin
+         (Wide_Wide_String'(1 .. 6 - Row'Length => ' ')
+          & Row
+          & ":"
+          & Col
+          & Wide_Wide_String'(1 .. 7 - Col'Length => ' ')))
+   with Post => Coordinates'Result'Length = 14;
+
    function Header
      (V : Display; Cursor : Point; Name : Wide_Wide_String)
       return Wide_Wide_String
-   is ((if V.Dirty then " [+] " else " ")
-       & Decimal (Cursor.Line)
-       & ":"
-       & Decimal (Cursor.X + 1)
-       & "  "
+   is (" "
+       & Coordinates (Cursor)
+       & (if V.Dirty then " [+] " else "     ")
        & Name)
    with
      Pre  => Name'Length <= 4096,
      Post =>
-       Header'Result'Length <= 4200 and Header'Result'Last < Integer'Last;
+       Header'Result'Length = 20 + Name'Length
+       and Header'Result'Last < Integer'Last;
 
    --  Skip one scalar at a time, returning a blank for continuations.
    function Label
@@ -95,11 +112,23 @@ is
    Modes : constant array (Mode) of Wide_Wide_String (1 .. 8) :=
      [" NORMAL ", " SELECT ", " INSERT ", " COMMAND", " SEARCH ", " RECOVER"];
 
+   --  Express emphasis in attributes on e-ink. Both colors then come
+   --  from the terminal, including on a light background.
+   function Styled
+     (Glyph                  : Wide_Wide_Character;
+      E_Ink                  : Boolean;
+      Foreground, Background : Color;
+      Emphasis               : Style) return Cell
+   is (if E_Ink
+       then (Glyph, Default_Color, Default_Color, Emphasis)
+       else (Glyph, Foreground, Background, Plain));
+
    function Body_Cell
      (D              : Document;
       L              : Locations;
       Colors         : Palette_Map;
       M              : Mode;
+      E_Ink          : Boolean;
       Line, X, Limit : Positive) return Cell
    is (declare
          Col      : constant Natural := X - 1;
@@ -112,37 +141,51 @@ is
          (if L (P).Line /= Line or Col >= Stop
           then Blank_Cell
           else
-            (Glyph      =>
-               (if Col = L (P).X and Stop <= Limit then Visible (C) else ' '),
-             Foreground =>
-               (if P = D.S.Head
-                then Ink (234)
-                elsif Selected
-                then Ink (231)
-                elsif P <= D.N
-                then Colors (P)
-                else Default_Color),
-             Background =>
-               (if P = D.S.Head
-                then Ink (if M = Inserting then 150 else 222)
-                elsif Selected
-                then Ink (60)
-                else Default_Color),
-             Attributes => Plain)))
+            Styled
+              (Glyph      =>
+                 (if Col = L (P).X and Stop <= Limit
+                  then Visible (C)
+                  else ' '),
+               E_Ink      => E_Ink,
+               Foreground =>
+                 (if P = D.S.Head
+                  then Ink (234)
+                  elsif Selected
+                  then Ink (231)
+                  elsif P <= D.N
+                  then Colors (P)
+                  else Default_Color),
+               Background =>
+                 (if P = D.S.Head
+                  then Ink (if M = Inserting then 150 else 222)
+                  elsif Selected
+                  then Ink (60)
+                  else Default_Color),
+               Emphasis   =>
+                 (Inverse   => P = D.S.Head,
+                  Underline => Selected and P /= D.S.Head,
+                  Bold      =>
+                    (if P = D.S.Head
+                     then M = Inserting
+                     else P <= D.N and then Colors (P) /= Default_Color),
+                  Italic    => False))))
    with Pre => L (1) = (1, 0);
 
    function Gutter_Cell
-     (Line : Positive; Cursor : Point; Col, Gutter : Positive) return Cell
+     (Line : Positive; Cursor : Point; Col, Gutter : Positive; E_Ink : Boolean)
+      return Cell
    is (declare
          Dig : constant Wide_Wide_String := Decimal (Line);
          J   : constant Integer := Col - Gutter + Dig'Length + 1;
        begin
          (if J in Dig'Range
           then
-            (Dig (J),
-             Ink (if Line = Cursor.Line then 222 else 244),
-             Default_Color,
-             Plain)
+            Styled
+              (Dig (J),
+               E_Ink,
+               Ink (if Line = Cursor.Line then 222 else 244),
+               Default_Color,
+               (Bold => Line = Cursor.Line, others => False))
           else Blank_Cell))
    with Pre => Col <= Gutter and Gutter <= 20;
 
@@ -151,13 +194,14 @@ is
       N           : Length;
       Line        : Positive;
       Cursor      : Point;
-      Col, Gutter : Positive) return Cell
+      Col, Gutter : Positive;
+      E_Ink       : Boolean) return Cell
    is (declare
          First : constant Position := Locate (L.Visual, N, Line, 0);
          Start : constant Point := L.Logical (First);
        begin
          (if Start.X = 0
-          then Gutter_Cell (Start.Line, Cursor, Col, Gutter)
+          then Gutter_Cell (Start.Line, Cursor, Col, Gutter, E_Ink)
           else Blank_Cell))
    with Pre => L.Visual (1) = (1, 0) and Col <= Gutter and Gutter <= 20;
 
@@ -170,38 +214,47 @@ is
       Rows, Cols, R, J : Extent;
       Title, Status    : Wide_Wide_String) return Cell
    is (declare
-         Total : constant Position := L.Logical (D.N + 1).Line;
-         G     : constant Natural := Margin (Total, Cols, V.C.Settings);
-         Line  : constant Positive := View.Top + R - 1;
-         M     : constant Mode := V.C.Input.Current;
+         Total  : constant Position := L.Logical (D.N + 1).Line;
+         G      : constant Natural := Margin (Total, Cols, V.C.Settings);
+         Line   : constant Positive := View.Top + R - 1;
+         M      : constant Mode := V.C.Input.Current;
+         E_Ink  : constant Boolean := V.C.E_Ink;
+         Failed : constant Boolean := V.Failed or V.C.Info = Draft_Error;
        begin
          (if R = Rows and Status'Length = 0
           then Blank_Cell
           elsif R = Rows
           then
-            (Label (Status, J - 1),
-             Ink (if V.Failed or V.C.Info = Draft_Error then 203 else 252),
-             Default_Color,
-             Plain)
+            Styled
+              (Label (Status, J - 1),
+               E_Ink,
+               Ink (if Failed then 203 else 252),
+               Default_Color,
+               (Bold => Failed, others => False))
           elsif R = Rows - 1
           then
             (if J <= 8
              then
-               (Modes (M) (J),
-                Ink (234),
-                Ink (if M = Inserting then 150 else 222),
-                Plain)
-             else (Label (Title, J - 9), Ink (231), Ink (237), Plain))
+               Styled
+                 (Modes (M) (J),
+                  E_Ink,
+                  Ink (234),
+                  Ink (if M = Inserting then 150 else 222),
+                  (Bold => True, others => False))
+             else
+               Styled
+                 (Label (Title, J - 9), E_Ink, Ink (231), Ink (237), Plain))
           elsif Line > L.Visual (D.N + 1).Line
           then Blank_Cell
           elsif J <= G
-          then Row_Label (L, D.N, Line, L.Logical (D.S.Head), J, G)
+          then Row_Label (L, D.N, Line, L.Logical (D.S.Head), J, G, E_Ink)
           else
             Body_Cell
               (D,
                L.Visual,
                Colors,
                M,
+               E_Ink,
                Line,
                View.Skip + J - G,
                View.Skip + Cols - G)))
@@ -237,10 +290,10 @@ is
              = Follow
                  (View'Old,
                   L.Visual (D.S.Head),
-                  L.Visual (D.N + 1).Line,
                   Rows,
                   Cols - Margin (L.Logical (D.N + 1).Line, Cols, V.C.Settings),
-                  V.C.Settings.Wrap)
+                  V.C.Settings.Wrap,
+                  V.C.E_Ink)
              and then (for all R in 1 .. Frame.Rows =>
                          (for all J in 1 .. Frame.Cols =>
                             Get (Frame, R, J)

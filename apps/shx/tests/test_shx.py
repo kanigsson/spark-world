@@ -17,6 +17,7 @@ import unittest
 
 SHX = Path(__file__).resolve().parents[1] / "bin/shx"
 ESC = b"\x1b"
+FRAME_END = ESC + b"[?2026l"
 PAGE_UP = ESC + b"[5~"
 PAGE_DOWN = ESC + b"[6~"
 WRITE = b":wq\r"
@@ -52,6 +53,15 @@ class Session:
 
     def send(self, keys):
         os.write(self.master, keys)
+
+    def frame(self, keys):
+        self.send(keys)
+        return self.expect(FRAME_END)
+
+    def repaint(self):
+        # SIGWINCH requests a complete frame even with unchanged geometry.
+        self.process.send_signal(signal.SIGWINCH)
+        return self.expect(FRAME_END)
 
     def finish(self, keys=WRITE):
         self.send(keys)
@@ -214,6 +224,79 @@ class TestEditor(unittest.TestCase):
         s.expect(b"\x1b[6;1H")
         s.finish(b"2jrX" + WRITE)
         self.assertEqual(self.path.read_bytes(), b"a" * 50 + b"Xaaaa")
+
+    def test_position_view(self):
+        lines = [b"line%02d" % i for i in range(1, 41)]
+        s = self.start(b"\n".join(lines), ready=FRAME_END)
+        for keys, row, line in [
+            (b"20zz", 6, 20), (b"zt", 1, 20), (b"zb", 10, 20),
+            (b"zz", 6, 20), (b"25zt", 1, 25), (b"30zb", 10, 30),
+            (b"10gg", 6, 10), (b"/line35\r", 6, 35), (b"40zt", 1, 40),
+        ]:
+            with self.subTest(keys=keys):
+                s.frame(keys)
+                frame = re.sub(rb"\x1b\[[0-9;]*m", b"", s.repaint())
+                self.assertIn(b"\x1b[%d;1H %d line%02d" % (row, line, line), frame)
+        # Paging down at EOF must not scroll back to the last full page.
+        s.frame(PAGE_DOWN + b"l")
+        self.assertIn(b"\x1b[1;1H 40 line40", re.sub(rb"\x1b\[[0-9;]*m", b"", s.repaint()))
+        # An uncounted view command preserves the selection and its direction.
+        s.finish(b"lvhhzzd" + WRITE)
+        lines[-1] = b"e40"
+        self.assertEqual(self.path.read_bytes(), b"\n".join(lines))
+
+    def test_wrapped_view(self):
+        # A file-line count ignores the ten screen rows above the target.
+        content = b"a" * 680 + b"\n" + b"b" * 69 + b"tail"
+        s = self.start(content, ready=FRAME_END)
+        s.frame(b"2zz")
+        frame = re.sub(rb"\x1b\[[0-9;]*m", b"", s.repaint())
+        self.assertIn(b"\x1b[6;1H 2 bbb", frame)
+        s.frame(b"jzt")
+        frame = re.sub(rb"\x1b\[[0-9;]*m", b"", s.repaint())
+        self.assertIn(b"\x1b[1;1H   tail", frame)
+        s.finish(b":q\r")
+
+    def test_eink(self):
+        lines = [b"procedure Line%02d is" % i for i in range(1, 21)]
+        s = self.start(b"\n".join(lines), ready=FRAME_END)
+        s.frame(b":eink\r")
+        s.frame(b"vl")
+        raw = s.repaint()
+        self.assertNotRegex(raw, rb"(38|48);")
+        self.assertIn(b"\x1b[0;1;4mp", raw)  # bold keyword, selected
+        self.assertIn(b"\x1b[0;7mr", raw)    # inverse cursor
+        s.frame(ESC + b"10zb")
+        s.frame(b"j")
+        frame = re.sub(rb"\x1b\[[0-9;]*m", b"", s.repaint())
+        self.assertIn(b"\x1b[1;1H  8 procedure", frame)
+        self.assertIn(b"\x1b[4;1H 11 procedure", frame)
+        # Cross the upper edge to recover the previous page.
+        s.frame(b"4k")
+        frame = re.sub(rb"\x1b\[[0-9;]*m", b"", s.repaint())
+        self.assertIn(b"\x1b[1;1H  1 procedure", frame)
+        s.frame(b":noeink\r")
+        self.assertIn(b"38;5;141m", s.repaint())
+        s.finish(b":q\r")
+
+    def test_eink_typing_at_end(self):
+        content = b"row\n" * 9 + b"end"
+        s = self.start(content, ready=FRAME_END)
+        s.frame(b":eink\r10zbA")
+        s.frame(b"\rnew")
+        frame = re.sub(rb"\x1b\[[0-9;]*m", b"", s.repaint())
+        self.assertIn(b"\x1b[4;1H 11 new", frame)
+        s.finish(ESC + WRITE)
+        self.assertEqual(self.path.read_bytes(), content + b"\nnew")
+
+    def test_small_redraw(self):
+        s = self.start("abcdefghijk 界".encode(), ready=FRAME_END)
+        s.frame(b"8l")
+        # Crossing column 9 to 10 leaves both the filename and the wide
+        # glyph untouched. Only the cursor pair and two digits are sent.
+        diff = re.sub(rb"\x1b\[[?0-9;]*[A-Za-z]", b"", s.frame(b"l"))
+        self.assertEqual(diff, b"ij10")
+        s.finish(b":q\r")
 
     def test_page_motion(self):
         # The 12-row terminal displays ten lines. Paging from the first

@@ -164,37 +164,38 @@ is
    function Page_Height (Rows : Extent) return Extent
    is (Integer'Max (1, Rows - 2));
 
+   --  At an edge leave about a third of a page of context on e-ink.
+   --  Keep an explicitly positioned row in place, even near EOF.
+   function Follow_Top
+     (First, Cursor : Position; H : Extent; E_Ink : Boolean) return Position
+   is (if Cursor < First
+       then Integer'Max (1, Cursor - (if E_Ink then H - 1 - H / 3 else 0))
+       elsif Cursor >= First + H
+       then Cursor - (if E_Ink then H / 3 else H - 1)
+       else First)
+   with
+     Post =>
+       Cursor in Follow_Top'Result .. Follow_Top'Result + H - 1
+       and (if Cursor in First .. First + H - 1
+            then Follow_Top'Result = First);
+
    function Follow
-     (Old        : Window;
-      Cursor     : Point;
-      Total      : Position;
-      Rows, Span : Extent;
-      Wrap       : Boolean) return Window
-   is (declare
-         Height   : constant Extent := Page_Height (Rows);
-         Last_Top : constant Position := Integer'Max (1, Total - Height + 1);
-       begin
-         (Top  =>
-            Integer'Max
-              (Cursor.Line - Height + 1,
-               Integer'Min (Cursor.Line, Integer'Min (Last_Top, Old.Top))),
-          Skip =>
-            (if Wrap
-             then 0
-             elsif Cursor.X < Old.Skip
-             then Cursor.X
-             elsif Cursor.X + 2 > Old.Skip + Span
-             then Integer'Min (Cursor.X, Cursor.X + 2 - Span)
-             else Old.Skip)))
+     (Old : Window; Cursor : Point; Rows, Span : Extent; Wrap, E_Ink : Boolean)
+      return Window
+   is ((Top  => Follow_Top (Old.Top, Cursor.Line, Page_Height (Rows), E_Ink),
+        Skip =>
+          (if Wrap
+           then 0
+           elsif Cursor.X < Old.Skip
+           then Cursor.X
+           elsif Cursor.X + 2 > Old.Skip + Span
+           then Integer'Min (Cursor.X, Cursor.X + 2 - Span)
+           else Old.Skip)))
    with
      Pre  => (if Wrap then Cursor.X < Span),
      Post =>
        (if Rows > 2
         then Cursor.Line in Follow'Result.Top .. Follow'Result.Top + Rows - 3)
-       and (if Cursor.Line <= Total
-            then
-              Follow'Result.Top
-              <= Integer'Max (1, Total - Page_Height (Rows) + 1))
        and Cursor.X in Follow'Result.Skip .. Follow'Result.Skip + Span - 1
        and (if Wrap then Follow'Result.Skip = 0)
        and (if not Wrap and Span >= 2

@@ -19,6 +19,7 @@ and press Enter to save and exit.
 | `h j k l`, arrows | Move left, down, up, right by character or screen row |
 | Page Up, Page Down | Move and scroll by one screen of text, keeping the preferred column |
 | `w e b` | Select a word with trailing space, through a word end, or back to a word start |
+| `zz zt zb` | Place the cursor row in the center, at the top or at the bottom |
 | `gg ge gh gl` | First line, last line, line start, line end |
 | `v`, Escape | Toggle selection extension, return to normal mode |
 | `x % ;` | Select line including newline, select all, collapse at head |
@@ -29,6 +30,7 @@ and press Enter to save and exit.
 | `u U` | Undo or redo one change, grouping a whole insert session |
 | `/`, `n N` | Search literal text with wraparound, next or previous match |
 | `:nowrap` | Disable soft wrapping for this session |
+| `:eink :noeink` | Enable or disable e-ink mode for this session |
 | `:nonumber` | Hide line numbers for this session |
 | `:w :q :wq` | Write, quit if saved, write and quit |
 | `:stash :q!` | Quit keeping a recovery draft, or quit discarding it |
@@ -36,6 +38,12 @@ and press Enter to save and exit.
 Motions accept counts, e.g. `3j`, `2x`, `42gg`. The gold cell marks the
 selection head and turns green in insert mode. The bottom rows show mode,
 `[+]` for changes, line and display column, filename, prompts and errors.
+
+Use `zz` to center the cursor without changing the selection. A count
+jumps to a file line first, so `42zt` puts line 42 at the top. Near the
+start of the file, the view stops at line 1. Near the end it can leave
+blank rows below the text. Searches and `gg` or `ge` jumps center their
+destination automatically when it lies outside the current view.
 
 Long lines wrap at spaces and tabs in all files. A word wider than the
 available space on a fresh row continues on the next row. Wrapping changes
@@ -54,6 +62,22 @@ stops. In terminals supporting bracketed paste, pasted text is one insertion
 at the cursor, without automatic indentation. The decoder handles text, tabs
 and newlines. Other control sequences may be dropped. On terminals without
 bracketed paste, enter insert mode before pasting plain text.
+
+## E-ink mode
+
+Type `:eink` and press Enter. The editor uses the terminal's default
+colors, inverse video for the cursor, underlining for the selection and
+bold for syntax highlighting. The status bar uses fixed-width positions
+in both modes so the filename stays still as you move.
+
+Crossing the top or bottom of the view moves about two thirds of a page,
+leaving some of the previous text visible. This also gives you room
+to type at the end of the file. Page Up and Page Down still move a full
+page. During rapid input, shx keeps processing keys and spaces incremental
+repaints at least 80 ms apart. The last update can appear a little later.
+
+Use `:noeink` to restore normal scrolling, colors and redraw timing.
+Neither command changes wrapping or line numbering.
 
 ## Saving and recovery
 

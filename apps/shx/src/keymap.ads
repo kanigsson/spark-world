@@ -12,7 +12,8 @@ is
    use type K.Key_Kind;
    type Mode is
      (Normal, Selecting, Inserting, Command_Line, Searching, Recovering);
-   type Prefix is (None, Go, Replacing);
+   type Prefix is (None, Go, View, Replacing);
+   type Placement is (Keep, At_Top, Center, At_Bottom);
    type Keys is record
       Current : Mode := Normal;
       Waiting : Prefix := None;
@@ -22,6 +23,8 @@ is
      (Ignore,
       Digit,
       Start_Go,
+      Start_View,
+      Reframe,
       Start_Replace,
       Toggle,
       Collapse,
@@ -50,6 +53,7 @@ is
       How   : Motion := Left;
       Op    : Commands.Action := Commands.Insert;
       Glyph : Wide_Wide_Character := ' ';
+      Place : Placement := Keep;
    end record;
 
    function Simple (What : Kind) return Instruction
@@ -82,6 +86,7 @@ is
          when '%'        => Motion_Key (All_Text),
          when '0' .. '9' => (What => Digit, Glyph => C, others => <>),
          when 'g'        => Simple (Start_Go),
+         when 'z'        => Simple (Start_View),
          when 'r'        => Simple (Start_Replace),
          when 'v'        => Simple (Toggle),
          when ';'        => Simple (Collapse),
@@ -140,6 +145,20 @@ is
           then Change (Commands.Substitute, C)
           elsif Key = K.Enter
           then Change (Commands.Substitute, LF)
+          else Simple (Ignore))
+       elsif State.Waiting = View
+       then
+         (if Key = K.Char and C in 't' | 'z' | 'b'
+          then
+            (What   => (if State.Count = 0 then Reframe else Move),
+             How    => Top,
+             Place  =>
+               (if C = 't'
+                then At_Top
+                elsif C = 'b'
+                then At_Bottom
+                else Center),
+             others => <>)
           else Simple (Ignore))
        elsif State.Waiting = Go and then not (Key = K.Char and C in '0' .. '9')
        then
@@ -207,6 +226,7 @@ is
                    + (if I.Glyph in '0' .. '9'
                       then Wide_Wide_Character'Pos (I.Glyph) - 48
                       else 0))),
+         when Start_View               => (State with delta Waiting => View),
          when Start_Go                 => (State with delta Waiting => Go),
          when Start_Replace            => (State.Current, Replacing, 0),
          when Toggle                   =>
@@ -240,6 +260,8 @@ is
       Help,
       No_Wrap,
       No_Number,
+      Enable_Eink,
+      Disable_Eink,
       Written,
       Recovered,
       Write_Error,
@@ -264,6 +286,10 @@ is
        then (Stay, No_Wrap)
        elsif Cmd = "nonumber"
        then (Stay, No_Number)
+       elsif Cmd = "eink"
+       then (Stay, Enable_Eink)
+       elsif Cmd = "noeink"
+       then (Stay, Disable_Eink)
        elsif Cmd = "w"
        then (Save, Quiet)
        elsif Cmd = "wq"

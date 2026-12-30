@@ -36,6 +36,8 @@ worth adding. Later extension mechanisms are research ideas.
   current session. Vertical motions follow screen rows. Line commands
   continue to operate on file lines.
 - Line numbers are on by default. `:nonumber` hides them for the session.
+- `zz`, `zt` and `zb` position the view. [E-ink mode](../README.md#e-ink-mode)
+  adds page-oriented scrolling, monochrome styling and a redraw limit.
 
 ## Logical text and transactions
 
@@ -323,8 +325,7 @@ These are candidates for the phases above. Reuse existing libraries where they f
    piping `|` (`host_io`), git-diff gutter
    ([git_changes](../../../libs/git_changes/README.md)), grapheme
    width handling, configurable indentation/themes
-   ([ini_settings](../../../libs/ini_settings/README.md)), half-page scroll,
-   and view centering (`zz`/`zt`/`zb`).
+   ([ini_settings](../../../libs/ini_settings/README.md)) and half-page scroll.
 5. **LSP and structural syntax.** Diagnostics, go-to-definition, hover, rename,
    completion, and format-on-save hosted as out-of-process capability plugins
    feeding the editor's overlay and transaction APIs.

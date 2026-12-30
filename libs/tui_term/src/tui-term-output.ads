@@ -28,9 +28,8 @@
 --
 --  A wide head consumes its following blank continuation cell. A head at
 --  the right edge becomes U+FFFD to prevent autowrap. Use Apply's after-image
---  overload for wide surfaces: it repaints the coherent frame, including an
---  unchanged head whose continuation changed. The change-list-only overload
---  retains the narrow-cell fast path.
+--  overload for wide surfaces. It redraws a head when either half of the
+--  pair changes. Use the change-list-only overload for narrow cells.
 
 with Tui.Surface;
 with Tui.Surface.Diff;
@@ -103,9 +102,8 @@ is
    --  state reset. Emits nothing at all for an empty change set.
    procedure Apply (Changes : Tui.Surface.Diff.Change_Array; Count : Natural)
    with Global => (Input => Color_Config), Pre => Count <= Changes'Length;
-   --  Use this overload when a complete after-image is available. Frames
-   --  containing wide glyphs repaint together, so continuation cells cannot
-   --  erase a head that was unchanged and absent from the change list.
+   --  Use this overload with a complete after-image. A change to a blank
+   --  continuation is drawn at its wide head, even for a tail-only diff.
    procedure Apply
      (Changes : Tui.Surface.Diff.Change_Array;
       Count   : Natural;

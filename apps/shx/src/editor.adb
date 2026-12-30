@@ -241,8 +241,16 @@ is
         Assert
           (if Req = Drop_Draft
              then I.What = Forget and C.Input.Current = Recovering);
-      Top := Scrolled (Top, Shift);
       Execute (W, C, Paste, Visual, Scaled (State, Shift), I, Result);
+      Top :=
+        Scrolled
+          (Top,
+           Visual (W.Doc.S.Head).Line,
+           Visual (W.Doc.N + 1).Line,
+           Rows,
+           Shift,
+           State,
+           I);
       Accumulate (Paste, I);
    end Handle;
 end Editor;

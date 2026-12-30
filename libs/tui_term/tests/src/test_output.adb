@@ -14,7 +14,22 @@ with Tui.Term.Output;   use Tui.Term.Output;
 
 procedure Test_Output is
 
-   ESC : constant Character := Character'Val (16#1B#);
+   ESC         : constant Character := Character'Val (16#1B#);
+   Replacement : constant String :=
+     Character'Val (16#EF#) & Character'Val (16#BF#) & Character'Val (16#BD#);
+
+   function Single_Cell (Position, Glyph : String) return String
+   is (ESC
+       & "[?2026h"
+       & ESC
+       & Position
+       & ESC
+       & "[0m"
+       & Glyph
+       & ESC
+       & "[0m"
+       & ESC
+       & "[?2026l");
 
    function Contains (Haystack, Needle : String) return Boolean
    is (Index (Haystack, Needle) /= 0);
@@ -190,7 +205,7 @@ begin
         Character'Val (16#E4#)
         & Character'Val (16#B8#)
         & Character'Val (16#80#);
-      Changes : Tui.Surface.Diff.Change_Array (1 .. 1);
+      Changes : Tui.Surface.Diff.Change_Array (1 .. 2);
    begin
       Set
         (S, 1, 1, (Glyph => Wide_Wide_Character'Val (16#4E00#), others => <>));
@@ -206,12 +221,39 @@ begin
       end;
       Begin_Capture;
       Apply (Changes, 1, S);
+      Check
+        (End_Capture = Single_Cell ("[1;1H", Wide),
+         "tail-only diff repaints just the wide head");
+      Changes (2) := Changes (1);
+      Changes (1) := (1, 1, Get (S, 1, 1));
+      Begin_Capture;
+      Apply (Changes, 2, S);
+      Check
+        (End_Capture = Single_Cell ("[1;1H", Wide),
+         "changed pair emitted once");
+      Changes (1) := (1, 3, Get (S, 1, 3));
+      Begin_Capture;
+      Apply (Changes, 1, S);
+      Check
+        (End_Capture = Single_Cell ("[1;3H", "x"),
+         "unrelated wide pair is untouched");
+      Set (S, 1, 4, Get (S, 1, 1));
+      Changes (1) := (1, 4, Get (S, 1, 4));
+      Begin_Capture;
+      Apply (Changes, 1, S);
+      Check
+        (End_Capture = Single_Cell ("[1;4H", Replacement),
+         "diff clips at the right edge");
+      Set (S, 1, 2, Get (S, 1, 1));
+      Changes (1) := (1, 2, Get (S, 1, 2));
+      Begin_Capture;
+      Blit (S);
       declare
-         Got : constant String := End_Capture;
+         Expected : constant String := End_Capture;
       begin
-         Check
-           (Contains (Got, Wide & "x"),
-            "after-image Apply preserves unchanged wide heads");
+         Begin_Capture;
+         Apply (Changes, 1, S);
+         Check (End_Capture = Expected, "overlapping glyphs use Blit order");
       end;
       Begin_Capture;
       Apply (Changes, 0, S);
@@ -221,27 +263,19 @@ begin
          Check (Got = "", "empty changes remain silent");
       end;
    end;
-   declare
-      Replacement : constant String :=
-        Character'Val (16#EF#)
-        & Character'Val (16#BF#)
-        & Character'Val (16#BD#);
-   begin
-      Check
-        (Contains
-           (Blit_One
-              ((Glyph => Wide_Wide_Character'Val (16#D800#), others => <>),
-               Truecolor),
-            Replacement),
-         "surrogate is replaced by strict UTF-8 encoder");
-      Check
-        (Contains
-           (Blit_One
-              ((Glyph => Wide_Wide_Character'Val (16#4E00#), others => <>),
-               Truecolor),
-            Replacement),
-         "wide glyph clipped at right edge is visibly replaced");
-   end;
-
+   Check
+     (Contains
+        (Blit_One
+           ((Glyph => Wide_Wide_Character'Val (16#D800#), others => <>),
+            Truecolor),
+         Replacement),
+      "surrogate is replaced by strict UTF-8 encoder");
+   Check
+     (Contains
+        (Blit_One
+           ((Glyph => Wide_Wide_Character'Val (16#4E00#), others => <>),
+            Truecolor),
+         Replacement),
+      "wide glyph clipped at right edge is visibly replaced");
    Report;
 end Test_Output;

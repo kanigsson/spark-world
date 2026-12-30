@@ -18,13 +18,16 @@ procedure Shx with SPARK_Mode => Off is
    package Signals renames Tui.Term.Signals;
 
    procedure Run (Name : String) is
-      Term                 : Tui.Term.Mode.Session;
-      Decoder              : Tui.Input.Decoder;
-      Event                : Tui.Input.Key_Event;
-      Result               : Input.Read_Status;
-      Failed, Quit, Redraw : Boolean := False;
-      Due                  : Time := Time_Last;
+      Term                  : Tui.Term.Mode.Session;
+      Decoder               : Tui.Input.Decoder;
+      Event                 : Tui.Input.Key_Event;
+      Result                : Input.Read_Status;
+      Failed, Quit, Redraw  : Boolean := False;
+      Due                   : Time := Time_Last;
       use type Input.Read_Status;
+      --  Limit terminal updates on e-ink without delaying input or drafts.
+      Frame_Interval        : constant Time_Span := Milliseconds (80);
+      Next_Frame, Batch_End : Time;
    begin
       if not Term.Active then
          raise Storage.File_Error with "requires a terminal";
@@ -47,19 +50,26 @@ procedure Shx with SPARK_Mode => Off is
             Output.New_Frame;
             Output.Blit (Frame);
             Prev := Frame;
+            Redraw := False;
+            Next_Frame := Clock;
             loop
                exit Sizes when Signals.Quit_Requested;
                exit when Signals.Resize_Pending;
-               Redraw := False;
-               --  Coalesce bursts of input into a single re-index and repaint.
+               --  A deferred frame stays pending through a timeout. Keep
+               --  the normal 10 ms coalescing window for escape sequences.
                for I in 1 .. 512 loop
                   Input.Next
-                    (Decoder, Event, Result, (if I = 1 then 100 else 10));
+                    (Decoder, Event, Result, (if Redraw then 10 else 100));
                   exit Sizes when Result = Input.End_Of_Input;
                   exit when Result = Input.Timed_Out;
+                  if I = 1 then
+                     Batch_End :=
+                       (if Redraw then Next_Frame else Clock + Frame_Interval);
+                  end if;
                   Redraw := True;
                   Host.Handle (Event, Rows, Quit);
                   exit Sizes when Quit;
+                  exit when Host.E_Ink and then Clock >= Batch_End;
                end loop;
                if not Host.Pending then
                   Due := Time_Last;
@@ -79,11 +89,14 @@ procedure Shx with SPARK_Mode => Off is
                         Due := Clock + Seconds (2);
                   end;
                end if;
-               if Redraw then
+               if Redraw and then (not Host.E_Ink or else Clock >= Next_Frame)
+               then
+                  Redraw := False;
                   Host.Paint (Frame, Name, Failed);
                   Diff.Compute (Prev, Frame, Changes, Count);
                   if Count > 0 then
                      Output.Apply (Changes, Count, Frame);
+                     Next_Frame := Clock + Frame_Interval;
                   end if;
                   Prev := Frame;
                end if;

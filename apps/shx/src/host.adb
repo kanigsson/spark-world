@@ -108,6 +108,9 @@ package body Host is
       C := Editor.Initial (Found /= Drafts.None);
    end Open;
 
+   function E_Ink return Boolean
+   is (C.E_Ink);
+
    function Pending return Boolean
    is (W.Pending);
    procedure Draft_IO (Req : Keymap.Request) is
@@ -135,9 +138,12 @@ package body Host is
       Outcome : Transactions.Outcome;
       Result  : Editor.IO_Result := Editor.Success;
    begin
-      --  A burst can contain edits followed by a vertical motion before
-      --  the next repaint. Only that motion needs the new layout early.
-      if Keymap.Decode (C.Input, Event, Paste.Active).How in Up | Down then
+      --  A burst can contain edits followed by a motion or a view
+      --  command before the next repaint.
+      if Editor.Needs_Layout
+           (Keymap.Base (C.Input, Event, Paste.Active),
+            Keymap.Decode (C.Input, Event, Paste.Active))
+      then
          if not Current_Layout (Indexed_Cols) then
             Reindex (Indexed_Cols);
          end if;

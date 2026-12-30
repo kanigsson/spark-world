@@ -27,6 +27,7 @@ is
       --  Position establishing the preferred column for vertical motion.
       Goal            : Position := 1;
       Settings        : Layout.Options;
+      E_Ink           : Boolean := False;
       Grouped         : Boolean := False;
       Original        : Selection;
       Info            : Notice := Quiet;
@@ -337,6 +338,11 @@ is
           (if Info = No_Wrap and C.Settings.Wrap then Head else C.Goal),
           (Wrap    => C.Settings.Wrap and Info /= No_Wrap,
            Numbers => C.Settings.Numbers and Info /= No_Number),
+          (if Info = Enable_Eink
+           then True
+           elsif Info = Disable_Eink
+           then False
+           else C.E_Ink),
           C.Grouped and Next.Current = Inserting,
           C.Original,
           (if I.What = End_Paste and P.Overflow
@@ -515,9 +521,41 @@ is
    function Scaled (State : Keys; Shift : Scroll) return Keys
    is (if Shift = 0 then State else (State with delta Count => abs Shift));
 
-   --  Follow clamps the requested top to the last full page on repaint.
-   function Scrolled (Top : Position; Shift : Scroll) return Position
-   is (Integer'Max (1, Integer'Min (Position'Last, Top + Shift)));
+   function Jump (State : Keys; I : Instruction) return Boolean
+   is ((I.What = Keymap.Move and I.How in Top | Bottom)
+       or I.What in Next_Hit | Prev_Hit
+       or (I.What = Submit and State.Current = Searching));
+
+   function Needs_Layout (State : Keys; I : Instruction) return Boolean
+   is (I.What = Reframe
+       or (I.What = Keymap.Move and I.How in Up | Down)
+       or Jump (State, I));
+
+   --  An uncounted z command changes only the viewport. With a count,
+   --  the ordinary Top motion has already found the requested file line.
+   function Scrolled
+     (First, Cursor, Total : Position;
+      Rows                 : Layout.Extent;
+      Shift                : Scroll;
+      State                : Keys;
+      I                    : Instruction) return Position
+   is (declare
+         H : constant Layout.Extent := Layout.Page_Height (Rows);
+       begin
+       --  Page Down stops at the last full page. It must not scroll
+       --  backwards if zt or zz already left space below EOF.
+         (if Shift > 0
+          then Integer'Max (First, Integer'Min (Total - H + 1, First + Shift))
+          elsif Shift < 0
+          then Integer'Max (1, First + Shift)
+          elsif I.Place = At_Top
+          then Cursor
+          elsif I.Place = At_Bottom
+          then Integer'Max (1, Cursor - H + 1)
+          elsif I.Place = Center
+            or (Jump (State, I) and Cursor not in First .. First + H - 1)
+          then Integer'Max (1, Cursor - H / 2)
+          else First));
 
    --  The event contract links the key grammar, prompt and paste state,
    --  document transition and outgoing I/O request.
@@ -540,7 +578,15 @@ is
            IO_Decision (Old, (Before with delta Input => State), I);
        begin
          Req = Decision_Made.IO
-         and Top = Scrolled (Old_Top, Shift)
+         and Top
+             = Scrolled
+                 (Old_Top,
+                  Visual (W.Doc.S.Head).Line,
+                  Visual (W.Doc.N + 1).Line,
+                  Rows,
+                  Shift,
+                  State,
+                  I)
          and Accumulated (Prev, P, I)
          and Executed
                (Old,

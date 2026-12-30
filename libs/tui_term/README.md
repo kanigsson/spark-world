@@ -79,8 +79,9 @@ design called `Tui.Term.Out` / `.In` / `.Loop` are spelled
 - Hardcoded ANSI/xterm sequences; **no terminfo**, by design. Linux/
   x86-64 `termios`/`ioctl` constants are hardcoded (`TCSAFLUSH`, `TIOCGWINSZ`).
 - Wide heads with a following blank continuation are emitted once. The
-  after-image overload of `Apply` repaints wide frames together, so a changed
-  continuation cannot erase an unchanged head. A wide head clipped at the last
+  after-image overload of `Apply` redraws the head when either cell changes.
+  A changed wide head overlapping a nonblank neighbour forces a full repaint
+  to preserve drawing order. A wide head clipped at the last
   terminal column becomes U+FFFD. Use the after-image overload from hosts that
   can display wide text; the change-list-only overload is the narrow-cell path.
 - One process, one terminal: the read-side byte buffer in `Tui.Term.Input` is

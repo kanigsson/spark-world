@@ -11,6 +11,7 @@ is
      (Event : Tui.Input.Key_Event;
       Rows  : Tui.Surface.Row_Index;
       Quit  : out Boolean);
+   function E_Ink return Boolean;
    function Pending return Boolean;
    procedure Checkpoint;
 end Host;
