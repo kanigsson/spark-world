@@ -1,7 +1,10 @@
+with UTF8_Model;
+
 package SIMD_Unicode
   with SPARK_Mode, Always_Terminates
 is
-   function Is_UTF8 (Source : String) return Boolean;
+   function Is_UTF8 (Source : String) return Boolean
+   with Post => Is_UTF8'Result = UTF8_Model.Valid (Source);
 
    --  UTF-16 is in native Wide_Character units. Reserve worst-case capacity.
    --  On success read only the first Written elements. On failure the

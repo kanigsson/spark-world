@@ -13,5 +13,8 @@ is outside the end mask. Seven pairs and the start of a triple used to take
 the eight-pair path. Keep the width enumeration and upper-bound slices.
 
 Keep the ASCII prefix loops fixed-size. Check native code and measure
-both directions after changing their form. The SIMD paths have safety and
-length proofs, with Unicode semantics checked by differential tests.
+both directions after changing their form. Keep the scalar parser in
+UTF8_Model independent of the lookup tables. The Is_UTF8 proof connects
+both through Valid_At. The last padded register is required even for an
+exact multiple of 16 bytes. Both transcoders still rely on differential
+tests for their success flags and output values.

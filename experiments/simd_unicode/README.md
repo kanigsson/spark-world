@@ -36,8 +36,10 @@ only on success. See [the API](src/simd_unicode.ads).
 
 ## Algorithm and proof boundary
 
-* `Is_UTF8` uses three nibble lookups and checks the required continuation
-  positions in parallel. The validation constants follow the lookup4
+* `Is_UTF8` is proved equivalent to a [scalar parser](src/utf8_model.adb)
+  for every Ada string, including empty strings and slices. It uses three
+  nibble lookups and checks the required continuation positions in parallel.
+  The validation constants follow the lookup4
   algorithm in [simdutf](https://github.com/simdutf/simdutf/tree/v9.5.1)
   under [its MIT license](LICENSE-simdutf).
 * `To_UTF16` validates 64-byte blocks and uses the 12-bit end mask to
@@ -53,8 +55,7 @@ only on success. See [the API](src/simd_unicode.ads).
   It handles surrogate pairs and the short tail one scalar at a time.
 * The 256-element ASCII prefix loops and 64-byte widening path use
   ordinary SPARK reductions and conversions. Their contracts describe
-  ASCII recognition and the exact
-  value of every output element.
+  ASCII recognition and the exact value of every output element.
 * [Vectors](src/vectors.adb) proves the lane values of both string
   loads and stores and the little-endian relationship between bytes
   and 16-bit words. The 64-bit register view preserves all 16 bytes.
@@ -67,10 +68,32 @@ only on success. See [the API](src/simd_unicode.ads).
   the signed register conversions for round-trip preservation. It
   ignores the compiler's `vector_type` attribute. The contracts build
   checks the instruction results at run time.
-* The codec has proofs of safety, termination, progress and length
-  bounds. Full Unicode validity and the correspondence of the SIMD output
-  to the input scalars remain unproved. No CPU dispatch or portable
-  fallback is supplied.
+* The two transcoders have proofs of safety, termination, progress and
+  length bounds. Their success flags and output contents still need
+  functional proofs. In particular, `To_UTF16` uses the block inspector
+  directly and chooses where to restart validation. No CPU dispatch or
+  portable fallback is supplied.
+
+### UTF-8 validation proof
+
+The public postcondition is `Is_UTF8'Result = UTF8_Model.Valid (Source)`.
+The ghost parser consumes one complete scalar at a time. It rejects
+overlong encodings, encoded surrogates, values above U+10FFFF, stray
+continuations and incomplete sequences. Its proof relates that forward
+scan to a [local rule](src/utf8_model.ads) that examines the current byte
+and its three predecessors.
+
+[UTF8_Lookup](src/utf8_lookup.adb) proves that each SIMD lane is zero
+exactly when the local rule holds. [UTF8_Blocks](src/utf8_blocks.adb)
+relates those lanes to source indices. At every block boundary, the last
+three byte classes agree with the source and the accumulated error vector
+is zero exactly when the whole prefix passed the local checks. All ASCII
+bytes have the same effect on that history.
+
+A lead at the end of the input can still be waiting for a continuation.
+The validator therefore always checks a padded register, even when the
+input ends on a register boundary. The first NUL detects truncation.
+The proof shows that further padding cannot change the result.
 
 ## Checking it
 
@@ -79,9 +102,14 @@ make build test test-contracts
 make flow prove format-check
 ```
 
+The contracts build runs the ghost parser and rechecks prefix invariants.
+It uses `-O2 -gnata` because those checks can take quadratic time. The native
+benchmark omits ghost code and contract evaluation.
+
 [Vector checks](tests/vector_checks.adb) exercise all 65,536 movemasks,
 all 256 shuffle selectors, both signed saturation limits, shifts and
-block boundaries. The codec tests compare UTF-8 validation with [fast_strings](../../libs/fast_strings/README.md)
+block boundaries. The codec tests compare UTF-8 validation with
+[fast_strings](../../libs/fast_strings/README.md)
 and conversion with GNAT's encoder and independently constructed UTF-16.
 They cover every Unicode scalar, all 65,536 sequences of eight UTF-8 widths,
 all two-byte inputs, lead and second byte pairs across block boundaries,

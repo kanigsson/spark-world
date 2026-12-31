@@ -5,7 +5,9 @@ project SIMD_Unicode is
    package Compiler is
       case Mode is
          when "contracts" =>
-            for Default_Switches ("Ada") use ("-gnat2022", "-gnata", "-g", "-march=native");
+            --  Executable ghost invariants repeatedly scan validated prefixes.
+            --  Optimize these scans while retaining every assertion.
+            for Default_Switches ("Ada") use ("-gnat2022", "-gnata", "-O2", "-g", "-march=native");
          when others =>
             for Default_Switches ("Ada") use ("-gnat2022", "-O3", "-march=native");
       end case;

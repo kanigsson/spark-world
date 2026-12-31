@@ -88,6 +88,23 @@ procedure Unicode_Tests is
 begin
    Start ("SIMD Unicode", Stop_On_Fail => True);
    Vector_Checks;
+   Check (Is_UTF8 (""), "empty input");
+   --  A real NUL and the sentinel must both reject a pending continuation.
+   --  Exercise the ASCII shortcut after a register ending in a partial
+   --  sequence, including a slice whose upper bound cannot be incremented.
+   declare
+      S    : String (Max - 383 .. Max) := (others => ASCII.NUL);
+      Last : constant Positive := Max - 64;
+   begin
+      Check (Is_UTF8 (S), "embedded NULs");
+      S (Last - 2 .. Last) := Byte (16#F4#) & Byte (16#8F#) & Byte (16#BF#);
+      Check (not Is_UTF8 (S (S'First .. Last)), "missing final continuation");
+      Check (not Is_UTF8 (S), "pending continuation before ASCII block");
+      S (Last + 1) := Byte (16#BF#);
+      Check (Is_UTF8 (S), "U+10FFFF across block boundary");
+      S (Last - 1) := Byte (16#90#);
+      Check (not Is_UTF8 (S), "above U+10FFFF across block boundary");
+   end;
    To_UTF16 ("", Empty, N, OK);
    Check (OK and N = 0);
    To_UTF8 (Empty, Sample, N, OK);

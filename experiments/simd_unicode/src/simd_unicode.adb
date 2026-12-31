@@ -1,82 +1,15 @@
+with UTF8_Blocks; use UTF8_Blocks;
 with ASCII_Runs;
-with Layouts;    use Layouts;
-with Interfaces; use Interfaces;
-with Vectors;    use Vectors;
+with Layouts;     use Layouts;
+with Interfaces;  use Interfaces;
+with Vectors;     use Vectors;
 
 package body SIMD_Unicode
   with SPARK_Mode
 is
 
-   --  Keiser-Lemire lookup validation. A set bit in the intersection of
-   --  three tables identifies an illegal pair, except bit 7 which identifies
-   --  adjacent continuations. Those are required exactly when a lead two
-   --  or three positions back needs another continuation.
-   --
-   --  Byte constants encode the lookup4 flags from simdutf
-   --  (see LICENSE-simdutf). From least to most significant they mark
-   --  a missing continuation, an excess continuation, overlong E0,
-   --  out-of-range F4..FF, surrogate ED, overlong C0/C1, illegal
-   --  F0/F5..FF followed by 80..8F, and adjacent continuations.
-   function Errors (Prev, X : Bytes) return Bytes
-   with Inline_Always, Global => null
-   is
-      High_Lead : constant Bytes :=
-        (0 .. 7  => 2,
-         8 .. 11 => 16#80#,
-         12      => 33,
-         13      => 1,
-         14      => 21,
-         15      => 73);
-      Low_Lead  : constant Bytes :=
-        (0      => 16#E7#,
-         1      => 16#A3#,
-         2 .. 3 => 16#83#,
-         4      => 16#8B#,
-         13     => 16#DB#,
-         others => 16#CB#);
-      High_Next : constant Bytes :=
-        (8 => 16#E6#, 9 => 16#AE#, 10 .. 11 => 16#BA#, others => 1);
-      Nibble    : constant Bytes := (others => 15);
-      P1        : constant Bytes := Previous (X, Prev, 1);
-      P2        : constant Bytes := Previous (X, Prev, 2);
-      P3        : constant Bytes := Previous (X, Prev, 3);
-      Flags     : constant Bytes :=
-        Shuffle (High_Lead, B (Right (W (P1), 4)) and Nibble)
-        and Shuffle (Low_Lead, P1 and Nibble)
-        and Shuffle (High_Next, B (Right (W (X), 4)) and Nibble);
-      Required  : constant Bytes :=
-        (P2 and Greater (P2, (others => 16#DF#)))
-        or (P3 and Greater (P3, (others => 16#EF#)));
-   begin
-      return Flags xor (Required and Bytes'(others => 16#80#));
-   end Errors;
-
    package Prefix is new ASCII_Runs (256);
    package Window is new ASCII_Runs (64);
-   subtype Block is Window.Narrow;
-
-   procedure Inspect (S : Block; Last, Bad : in out Bytes; Plain : out Boolean)
-   with Inline_Always, Global => null
-   is
-      A  : constant Bytes := Load (S (1 .. 16));
-      B1 : constant Bytes := Load (S (17 .. 32));
-      C  : constant Bytes := Load (S (33 .. 48));
-      D  : constant Bytes := Load (S (49 .. 64));
-   begin
-      Plain := Mask (A or B1 or C or D) = 0;
-      if not Plain then
-         Bad :=
-           Bad
-           or Errors (Last, A)
-           or Errors (A, B1)
-           or Errors (B1, C)
-           or Errors (C, D);
-         Last := D;
-      elsif Mask (Last) /= 0 then
-         Bad := Bad or Errors (Last, Zero);
-         Last := Zero;
-      end if;
-   end Inspect;
 
    function Widen (X : Bytes) return Units
    is (Store
@@ -97,7 +30,67 @@ is
        (for all I in Words'Range =>
           Wide_Character'Pos (Widen'Result (I + 1)) = Integer (X (I)));
 
+   use type UTF8_Model.Position;
+
+   --  Further zero padding after the first NUL cannot cause a new
+   --  failure. An outstanding continuation there would also have been
+   --  required at the first NUL.
+   procedure Finish (S : String; Count : UTF8_Model.Offset)
+   with
+     Ghost,
+     Pre  => Count > UTF8_Model.Position (S'Length),
+     Post =>
+       UTF8_Model.Checked (S, Count)
+       = UTF8_Model.Checked (S, UTF8_Model.Position (S'Length) + 1)
+   is
+      use UTF8_Model;
+      N : constant Offset := Position (S'Length);
+   begin
+      if Checked (S, N + 1) then
+         pragma Assert (Valid_At (S, N));
+         pragma
+           Assert
+             (At_Byte (S, N - 1) < 16#C0# and At_Byte (S, N - 2) < 16#E0#);
+         pragma
+           Assert
+             (for all I in Offset range N + 1 .. Count - 1 => Valid_At (S, I));
+      end if;
+   end Finish;
+
+   --  Prefix.Plain takes a one-based constrained slice. Transfer its
+   --  result to the zero-based positions of the original string.
+   procedure Prefix_Bytes (S : String; F : Natural)
+   with
+     Ghost,
+     Pre  =>
+       S'Length - F >= Prefix.Size
+       and then (for all J in Prefix.Narrow'Range =>
+                   S (S'First + F + (J - 1)) <= ASCII.DEL),
+     Post =>
+       (for all J in
+          UTF8_Model.Offset
+            range UTF8_Model.Position (F)
+                  .. UTF8_Model.Position (F)
+                     + UTF8_Model.Position (Prefix.Size)
+                     - 1 =>
+          UTF8_Model.At_Byte (S, J) = 0)
+   is
+      use UTF8_Model;
+   begin
+      for J in
+        Offset range Position (F) .. Position (F) + Position (Prefix.Size) - 1
+      loop
+         pragma Assert (Natural (J) - F + 1 in Prefix.Narrow'Range);
+         pragma Assert (S (S'First + Natural (J)) <= ASCII.DEL);
+         pragma
+           Loop_Invariant
+             (for all K in Offset range Position (F) .. J =>
+                At_Byte (S, K) = 0);
+      end loop;
+   end Prefix_Bytes;
+
    function Is_UTF8 (Source : String) return Boolean is
+      use UTF8_Model;
       I         : Natural := 0;
       Last, Bad : Bytes := Zero;
       X         : Bytes;
@@ -106,6 +99,7 @@ is
    begin
       while Source'Length - I >= Prefix.Size loop
          pragma Loop_Invariant (I <= Source'Length);
+         pragma Loop_Invariant (State (Source, Position (I), Last, Bad));
          pragma Loop_Variant (Increases => I);
          exit when
            not Prefix.Plain
@@ -113,23 +107,33 @@ is
                     (Source'First
                      + I
                      .. Source'First + I + (Prefix.Size - 1)));
+         pragma
+           Assert
+             (At_Byte (Source, Position (I) - 3) = 0
+                and At_Byte (Source, Position (I) - 2) = 0
+                and At_Byte (Source, Position (I) - 1) = 0);
+         pragma
+           Assert
+             (for all J in Prefix.Narrow'Range =>
+                Source (Source'First + I + (J - 1)) <= ASCII.DEL);
+         Prefix_Bytes (Source, I);
+         Skip_ASCII
+           (Source, Position (I), Position (I) + Position (Prefix.Size));
          I := I + Prefix.Size;
       end loop;
       while Source'Length - I >= 64 loop
          pragma Loop_Invariant (I <= Source'Length);
+         pragma Loop_Invariant (State (Source, Position (I), Last, Bad));
          pragma Loop_Variant (Increases => I);
-         declare
-            J : constant Positive := Source'First + I;
-         begin
-            Inspect (Source (J .. J + 63), Last, Bad, Plain);
-            I := I + 64;
-         end;
+         Inspect (Source, I, Last, Bad, Plain);
+         I := I + 64;
       end loop;
       while Source'Length - I >= 16 loop
          pragma Loop_Invariant (I <= Source'Length);
+         pragma Loop_Invariant (State (Source, Position (I), Last, Bad));
          pragma Loop_Variant (Increases => I);
-         X := Load (Source (Source'First + I .. Source'First + I + 15));
-         Bad := Bad or Errors (Last, X);
+         X := Read (Source, I);
+         Add (Source, I, Last, X, Bad);
          Last := X;
          I := I + 16;
       end loop;
@@ -137,8 +141,11 @@ is
          Tail (1 .. Source'Length - I) :=
            Source (Source'First + I .. Source'Last);
       end if;
-      --  An extra ASCII byte detects truncation even at an exact boundary.
-      return All_Zero (Bad or Errors (Last, Load (Tail)));
+      --  Include one extra ASCII byte even at an exact register boundary.
+      X := Load (Tail);
+      Add (Source, I, Last, X, Bad);
+      Finish (Source, Position (I) + 16);
+      return All_Zero (Bad);
    end Is_UTF8;
 
    Decode : constant Decoder := Build;
@@ -301,7 +308,7 @@ is
                if Remaining >= 64 then
                   Last := Zero;
                   Bad := Zero;
-                  Inspect (Source (J .. J + 63), Last, Bad, Plain);
+                  Inspect (Source (J .. J + 63), 0, Last, Bad, Plain);
                   if not All_Zero (Bad) then
                      return;
                   end if;
