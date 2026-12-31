@@ -55,13 +55,22 @@ only on success. See [the API](src/simd_unicode.ads).
   ordinary SPARK reductions and conversions. Their contracts describe
   ASCII recognition and the exact
   value of every output element.
-* The other contracts cover safety, termination, progress and length
+* [Vectors](src/vectors.adb) proves the lane values of both string
+  loads and stores and the little-endian relationship between bytes
+  and 16-bit words. The 64-bit register view preserves all 16 bytes.
+  The bytewise Boolean operations, zero test, one- to three-byte
+  lookback across registers and the eight-byte widening shuffle in
+  [the decoder](src/simd_unicode.adb) have functional proofs.
+* The proof assumes the [instruction contracts](src/vectors.ads).
+  The trusted bodies call GNAT intrinsics, adapt the signed register
+  types and select the immediate operand for PALIGNR. GNATprove checks
+  the signed register conversions for round-trip preservation. It
+  ignores the compiler's `vector_type` attribute. The contracts build
+  checks the instruction results at run time.
+* The codec has proofs of safety, termination, progress and length
   bounds. Full Unicode validity and the correspondence of the SIMD output
-  to the input scalars remain unproved. GNATprove ignores the vector
-  representation pragmas. It checks the conversions for size, alignment
-  and type suitability. The imported operations in [Vectors](src/vectors.ads)
-  are trusted, including the 16-bit result range of the mask operation.
-  No CPU dispatch or portable fallback is supplied.
+  to the input scalars remain unproved. No CPU dispatch or portable
+  fallback is supplied.
 
 ## Checking it
 
@@ -70,7 +79,9 @@ make build test test-contracts
 make flow prove format-check
 ```
 
-The tests compare UTF-8 validation with [fast_strings](../../libs/fast_strings/README.md)
+[Vector checks](tests/vector_checks.adb) exercise all 65,536 movemasks,
+all 256 shuffle selectors, both signed saturation limits, shifts and
+block boundaries. The codec tests compare UTF-8 validation with [fast_strings](../../libs/fast_strings/README.md)
 and conversion with GNAT's encoder and independently constructed UTF-16.
 They cover every Unicode scalar, all 65,536 sequences of eight UTF-8 widths,
 all two-byte inputs, lead and second byte pairs across block boundaries,
@@ -102,8 +113,9 @@ for the exact inputs and calls.
 
 ## Local measurements
 
-On a Ryzen 9 3950X with GCC 16.2.1, the following medians are in input
-GiB/s. Each cell is the median of three runs pinned to CPU 4. The
+These measurements cover the initial implementation at `948a0fc`,
+before the vector proofs. They were taken on a Ryzen 9 3950X with
+GCC 16.2.1 and are in input GiB/s. Each cell is the median of three runs pinned to CPU 4. The
 [full measurements](bench/ryzen-3950x.csv) include all seven samples,
 simdutf 9.5.1 Westmere and fallback, and u8u16.
 

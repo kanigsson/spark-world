@@ -8,7 +8,8 @@ is
       Power  : constant array (0 .. 12) of Positive range 1 .. 4096 :=
         (1, 2, 4, 8, 16, 32, 64, 128, 256, 512, 1024, 2048, 4096);
       Result : Decoder :=
-        (Lookup => (others => (0, 6)), Gather => (others => (others => -1)));
+        (Lookup => (others => (0, 6)),
+         Gather => (others => (others => 16#FF#)));
    begin
       --  Enumerate 4**3, 3**4 and 2**6 width combinations, with the
       --  narrower paths taking precedence. Replicate each prefix over
@@ -31,7 +32,7 @@ is
                begin
                   for J in 0 .. Width - 1 loop
                      Result.Gather (Id) (Lane * Stride + J) :=
-                       Integer_8 (N + Width - 1 - J);
+                       Unsigned_8 (N + Width - 1 - J);
                   end loop;
                   N := N + Width;
                   Ends := Ends + Power (N - 1);
@@ -52,7 +53,7 @@ is
    --  have two (needs a second, needs a third), for four words.
    function Build (Pairs : Boolean) return Encoder is
       Result : Encoder :=
-        (Scatter => (others => (others => -1)), Extra => (others => 0));
+        (Scatter => (others => (others => 16#FF#)), Extra => (others => 0));
       Lanes  : constant Positive := (if Pairs then 8 else 4);
       Stride : constant Positive := 16 / Lanes;
    begin
@@ -74,7 +75,7 @@ is
                begin
                   for J in 0 .. Width - 1 loop
                      Result.Scatter (K) (N + J) :=
-                       Integer_8 (Lane * Stride + Width - 1 - J);
+                       Unsigned_8 (Lane * Stride + Width - 1 - J);
                   end loop;
                   N := N + Width;
                   Code := Code / (if Pairs then 2 else 4);

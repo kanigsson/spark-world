@@ -6,6 +6,6 @@ project Tests is
    for Object_Dir use "obj/tests-" & SIMD_Unicode.Mode;
    for Main use ("unicode_tests.adb");
    package Compiler is
-      for Default_Switches ("Ada") use ("-gnat2022", "-gnata", "-O2");
+      for Default_Switches ("Ada") use ("-gnat2022", "-gnata", "-O2", "-march=native");
    end Compiler;
 end Tests;

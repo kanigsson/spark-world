@@ -1,0 +1,71 @@
+with Interfaces;  use Interfaces;
+with Test_Checks; use Test_Checks;
+with Vectors;     use Vectors;
+
+procedure Vector_Checks is
+   X, Y  : Bytes;
+   A, B1 : Words;
+begin
+   --  Exercise every movemask, including both ends of the register.
+   for M in 0 .. 65535 loop
+      for I in Lane loop
+         X (I) := (if M / 2**I mod 2 = 1 then 16#80# else 0);
+      end loop;
+      Check (Mask (X) = M, "movemask");
+      Check (All_Zero (X) = (M = 0), "zero test");
+   end loop;
+
+   for I in Lane loop
+      X (I) := Unsigned_8 (I + 1);
+      Y (I) := Unsigned_8 (I + 17);
+   end loop;
+   for Count in Lookback loop
+      declare
+         R : constant Bytes := Previous (Y, X, Count);
+      begin
+         Check
+           ((for all I in Lane => R (I) = Unsigned_8 (17 + I - Count)),
+            "cross-register lookback");
+      end;
+   end loop;
+   --  Pass a nonstatic aggregate directly to the inlined instruction.
+   for Selector in Unsigned_8 loop
+      declare
+         R        : constant Bytes := Shuffle (X, (others => Selector));
+         Expected : constant Unsigned_8 :=
+           (if Selector < 128 then Selector mod 16 + 1 else 0);
+      begin
+         Check (R = (R'Range => Expected), "shuffle control" & Selector'Image);
+      end;
+   end loop;
+
+   --  Signed saturation at both cutoffs, with different source halves.
+   A := (16#8000#, 16#FF7F#, 16#FF80#, 16#FF81#, 127, 128, 129, 32767);
+   B1 := (0, 1, 2, 3, 4, 5, 6, 16#FFFF#);
+   Check
+     (Pack (A, B1)
+      = (128, 128, 128, 129, 127, 127, 127, 127, 0, 1, 2, 3, 4, 5, 6, 255),
+      "signed pack");
+   Check
+     (Above (A, B1) = (0, 0, 0, 0, 65535, 65535, 65535, 65535),
+      "signed words");
+   for N in 0 .. 15 loop
+      declare
+         L : constant Words := Left (A, N);
+         R : constant Words := Right (A, N);
+      begin
+         Check
+           ((for all I in A'Range =>
+               L (I) = Shift_Left (A (I), N)
+               and R (I) = Shift_Right (A (I), N)),
+            "logical shifts");
+      end;
+   end loop;
+   Check
+     (W (B (A)) = A and then Load (Units'(Store (B (A)))) = B (A),
+      "wide round trip");
+   Check (Load (Octets'(Store (X))) = X, "narrow round trip");
+   Check
+     (W (X) (0) = 16#0201# and then W (X) (7) = 16#100F#,
+      "little-endian words");
+end Vector_Checks;

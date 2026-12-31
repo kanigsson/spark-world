@@ -1,9 +1,12 @@
 # simd_unicode
 
 Keep this an x86 experiment. C++ and external libraries belong in the
-benchmark. The proof treats GNAT intrinsics in Vectors as imports. GNATprove
-ignores the vector_type representation pragmas. Keep the explicit aligned
-value conversions so callers can pass unaligned slices.
+benchmark. In Vectors, only the single-instruction bindings are SPARK_Mode
+Off. Contracts on the imports themselves lose PALIGNR's immediate
+operand. GNATprove ignores vector_type. Keep it private to the native
+register types. With that attribute on Bytes, GNAT miscompiled the
+dynamic aggregate in the shuffle test. Keep the aligned value conversions
+for unaligned slices and the constant-offset proof loops in vectors.adb.
 
 Run both test modes after changing masks. The bit for the sixteenth byte
 is outside the end mask. Seven pairs and the start of a triple used to take

@@ -12,7 +12,7 @@ is
    --  adjacent continuations. Those are required exactly when a lead two
    --  or three positions back needs another continuation.
    --
-   --  Signed byte constants encode the lookup4 flags from simdutf
+   --  Byte constants encode the lookup4 flags from simdutf
    --  (see LICENSE-simdutf). From least to most significant they mark
    --  a missing continuation, an excess continuation, overlong E0,
    --  out-of-range F4..FF, surrogate ED, overlong C0/C1, illegal
@@ -21,30 +21,34 @@ is
    with Inline_Always, Global => null
    is
       High_Lead : constant Bytes :=
-        (0 .. 7 => 2, 8 .. 11 => -128, 12 => 33, 13 => 1, 14 => 21, 15 => 73);
+        (0 .. 7  => 2,
+         8 .. 11 => 16#80#,
+         12      => 33,
+         13      => 1,
+         14      => 21,
+         15      => 73);
       Low_Lead  : constant Bytes :=
-        (0      => -25,
-         1      => -93,
-         2 .. 3 => -125,
-         4      => -117,
-         13     => -37,
-         others => -53);
+        (0      => 16#E7#,
+         1      => 16#A3#,
+         2 .. 3 => 16#83#,
+         4      => 16#8B#,
+         13     => 16#DB#,
+         others => 16#CB#);
       High_Next : constant Bytes :=
-        (8 => -26, 9 => -82, 10 .. 11 => -70, others => 1);
+        (8 => 16#E6#, 9 => 16#AE#, 10 .. 11 => 16#BA#, others => 1);
       Nibble    : constant Bytes := (others => 15);
-      --  GCC's PALIGNR operand counts bits.
-      P1        : constant Bytes := B (Align (L (X), L (Prev), 120));
-      P2        : constant Bytes := B (Align (L (X), L (Prev), 112));
-      P3        : constant Bytes := B (Align (L (X), L (Prev), 104));
+      P1        : constant Bytes := Previous (X, Prev, 1);
+      P2        : constant Bytes := Previous (X, Prev, 2);
+      P3        : constant Bytes := Previous (X, Prev, 3);
       Flags     : constant Bytes :=
         Shuffle (High_Lead, B (Right (W (P1), 4)) and Nibble)
         and Shuffle (Low_Lead, P1 and Nibble)
         and Shuffle (High_Next, B (Right (W (X), 4)) and Nibble);
       Required  : constant Bytes :=
-        (P2 and Greater (P2, (others => -33)))
-        or (P3 and Greater (P3, (others => -17)));
+        (P2 and Greater (P2, (others => 16#DF#)))
+        or (P3 and Greater (P3, (others => 16#EF#)));
    begin
-      return Flags xor (Required and Bytes'(others => -128));
+      return Flags xor (Required and Bytes'(others => 16#80#));
    end Errors;
 
    package Prefix is new ASCII_Runs (256);
@@ -77,8 +81,21 @@ is
    function Widen (X : Bytes) return Units
    is (Store
          (Shuffle
-            (X, (0, -1, 1, -1, 2, -1, 3, -1, 4, -1, 5, -1, 6, -1, 7, -1))))
-   with Inline_Always;
+            (X,
+             (0      => 0,
+              2      => 1,
+              4      => 2,
+              6      => 3,
+              8      => 4,
+              10     => 5,
+              12     => 6,
+              14     => 7,
+              others => 16#FF#))))
+   with
+     Inline_Always,
+     Post =>
+       (for all I in Words'Range =>
+          Wide_Character'Pos (Widen'Result (I + 1)) = Integer (X (I)));
 
    function Is_UTF8 (Source : String) return Boolean is
       I         : Natural := 0;
@@ -145,13 +162,15 @@ is
      Inline_Always,
      Post   => Taken in 3 .. 16 and Made in 1 .. 8
    is
-      --  Signed bytes below -64 are continuations. Shift to mark ends.
+      --  In signed order, 80..BF precede C0. Shift to mark ends.
       Ends           : constant Natural :=
-        (65535 - Mask (Greater ((others => -64), X))) / 2;
+        Natural
+          (Shift_Right
+             (not Unsigned_16 (Mask (Greater ((others => 16#C0#), X))), 1));
       Three_Leads    : constant Bytes :=
-        (0 => 0, 2 => 3, 4 => 6, 6 => 9, 8 => 12, others => -1);
+        (0 => 0, 2 => 3, 4 => 6, 6 => 9, 8 => 12, others => 16#FF#);
       Gathered_Leads : constant Bytes :=
-        (0 => 2, 2 => 6, 4 => 10, 6 => 14, others => -1);
+        (0 => 2, 2 => 6, 4 => 10, 6 => 14, others => 16#FF#);
       S              : Step;
       Y, Z           : Bytes;
    begin
@@ -159,7 +178,7 @@ is
          Result := Widen (X);
          Taken := 8;
          Made := 8;
-      elsif Ends = 16#2AAA# and then X (14) < -32 then
+      elsif Ends = 16#2AAA# and then X (14) in 16#80# .. 16#DF# then
          --  Bit 15 is outside this window. Check the last lead too.
          --  Seven pairs followed by a triple have the same end mask.
          Result :=
@@ -174,7 +193,8 @@ is
          Result :=
            Store
              (Combine
-                (Shuffle (X, (2, 1, 5, 4, 8, 7, 11, 10, 14, 13, others => -1)))
+                (Shuffle
+                   (X, (2, 1, 5, 4, 8, 7, 11, 10, 14, 13, others => 16#FF#)))
               or B (Left (W (Shuffle (X, Three_Leads)), 12)));
          Taken := 15;
          Made := 5;
@@ -190,7 +210,7 @@ is
             --  Each lane holds twelve low bits and a third byte.
             Result :=
               Store
-                (Shuffle (Z, (0, 1, 4, 5, 8, 9, 12, 13, others => -1))
+                (Shuffle (Z, (0, 1, 4, 5, 8, 9, 12, 13, others => 16#FF#))
                  or B (Left (W (Shuffle (Y, Gathered_Leads)), 12)));
             Made := 4;
          else
@@ -343,11 +363,11 @@ is
    with Global => null, Inline_Always
    is
       Biased                     : constant Words :=
-        W (X xor B (Words'(others => -32768)));
+        W (X xor B (Words'(others => 16#8000#)));
       Multi                      : constant Bytes :=
-        B (Above (Biased, (others => 127 - 32768)));
+        B (Above (Biased, (others => 16#807F#)));
       Triple                     : constant Bytes :=
-        B (Above (Biased, (others => 2047 - 32768)));
+        B (Above (Biased, (others => 16#87FF#)));
       Last, Middle, Pairs, First : Bytes;
       Bits                       : Natural;
       K1, K2                     : Pack_Key;
@@ -361,13 +381,12 @@ is
          Extra1 := 0;
          return;
       end if;
-      --  D800..DFFF share the top five bits. In signed words the
-      --  mask F800 is -2048 and the tag D800 is -10240.
+      --  D800..DFFF share the top five bits.
       if not All_Zero
                (B
                   (Equal
-                     (W (X and B (Words'(others => -2048))),
-                      (others => -10240))))
+                     (W (X and B (Words'(others => 16#F800#))),
+                      (others => 16#D800#))))
       then
          Head := Tail;
          Kind := Scalar;
@@ -381,7 +400,7 @@ is
         or (Multi and B (Words'(others => 128)));
       Last :=
         Last
-        and (B (Words'(others => -1))
+        and (B (Words'(others => 16#FFFF#))
              xor (Multi and B (Words'(others => 64))));
       Middle :=
         (B (Right (W (X), 6)) and B (Words'(others => 63)))
@@ -398,7 +417,7 @@ is
          Bits :=
            Mask
              ((Multi and B (Words'(others => 255)))
-              or (Triple and B (Words'(others => -256))));
+              or (Triple and B (Words'(others => 16#FF00#))));
          K1 := Bits mod 256;
          K2 := Bits / 256;
          Kind := Two_Groups;

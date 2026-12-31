@@ -1,3 +1,4 @@
+with Vector_Checks;
 with Ada.Strings.UTF_Encoding.Wide_Wide_Strings;
 with Fast_Strings;
 with SIMD_Unicode; use SIMD_Unicode;
@@ -86,6 +87,7 @@ procedure Unicode_Tests is
    OK     : Boolean;
 begin
    Start ("SIMD Unicode", Stop_On_Fail => True);
+   Vector_Checks;
    To_UTF16 ("", Empty, N, OK);
    Check (OK and N = 0);
    To_UTF8 (Empty, Sample, N, OK);
