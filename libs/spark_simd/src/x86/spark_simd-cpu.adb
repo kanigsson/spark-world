@@ -1,6 +1,6 @@
 with System;
 
-package body FS_Codecs.SIMD_CPU
+package body SPARK_SIMD.CPU
   with SPARK_Mode
 is
    function Supports (Feature : System.Address) return Integer
@@ -21,4 +21,4 @@ is
    begin
       return Supports (String'("avx2" & ASCII.NUL)'Address) /= 0;
    end Has_AVX2;
-end FS_Codecs.SIMD_CPU;
+end SPARK_SIMD.CPU;

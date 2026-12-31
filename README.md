@@ -59,7 +59,9 @@ Use `make -C tools/research time OPTIONS="--only forms"` to measure
 
 - [fast_strings](libs/fast_strings/README.md) provides proved byte search,
   translation tables, ASCII case-insensitive ordering and hashing, lexical
-  Unix paths and streaming literal replacement.
+  Unix paths, streaming literal replacement, UTF-8 validation and UTF-16 conversion.
+- [spark_simd](libs/spark_simd/README.md) provides integer SIMD operations
+  with SPARK contracts for SSSE3, SSE4.1 and AVX2.
 - [spark_binary_search](libs/spark_binary_search/README.md) implements all
   three `GNAT.Binary_Search` generics, including full-range discrete indices.
 - [spark_patterns](libs/spark_patterns/README.md) implements the

@@ -37,13 +37,13 @@ test-native:
 # implementation on an x86 machine, including the same conversion tests.
 .PHONY: test-portable prove-portable
 test-portable:
-	$(GPRBUILD) -p -P tests.gpr -j$(JOBS) --subdirs=portable -XFAST_STRINGS_BACKEND=portable
+	$(GPRBUILD) -p -P tests.gpr -j$(JOBS) --subdirs=portable -XSPARK_SIMD_BACKEND=portable
 	./obj/tests-normal/portable/string_tests
 	./obj/tests-normal/portable/byte_tests
 	./obj/tests-normal/portable/transform_tests
 	./obj/tests-normal/portable/unicode_tests
 prove-portable:
-	$(GNATPROVE) $(PROOF_FLAGS) -XFAST_STRINGS_BACKEND=portable --level=2
+	$(GNATPROVE) $(PROOF_FLAGS) -XSPARK_SIMD_BACKEND=portable --level=2
 
 prove:
 	$(GNATPROVE) $(PROOF_FLAGS) --level=2 --report=statistics

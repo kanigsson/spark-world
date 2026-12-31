@@ -1,26 +1,9 @@
-with FS_Codecs.UTF8_Blocks;  use FS_Codecs.UTF8_Blocks;
-with FS_Codecs.Vectors.AVX2; use FS_Codecs.Vectors.AVX2;
+with FS_Codecs.UTF8_Blocks; use FS_Codecs.UTF8_Blocks;
+with SPARK_SIMD.AVX2;       use SPARK_SIMD.AVX2;
 
 package body FS_Codecs.UTF8_Lookup.AVX2
   with SPARK_Mode
 is
-
-   function Upper (X : Pair) return Pair
-   with
-     Inline_Always,
-     Post =>
-       (for all H in Half =>
-          (for all I in Lane => Upper'Result (H) (I) = Hi (X (H) (I))))
-   is
-      R : constant Pair := Right_Four (X) and Pair'(others => Nibble);
-   begin
-      for H in Half loop
-         for I in Lane loop
-            pragma Assert (R (H) (I) = Hi (X (H) (I)));
-         end loop;
-      end loop;
-      return R;
-   end Upper;
 
    function Flags (C, D : Pair) return Pair
    with
@@ -32,9 +15,9 @@ is
    is
    begin
       return
-        Shuffle (Pair'(others => High_Lead), Upper (C))
+        Shuffle (Pair'(others => High_Lead), High_Nibbles (C))
         and Shuffle (Pair'(others => Low_Lead), C and Pair'(others => Nibble))
-        and Shuffle (Pair'(others => High_Next), Upper (D));
+        and Shuffle (Pair'(others => High_Next), High_Nibbles (D));
    end Flags;
 
    function Required (A, B : Pair) return Pair
@@ -71,23 +54,6 @@ is
       Check_Half (X (0), X (1), P1 (1), P2 (1), P3 (1), R (1));
       return R;
    end Errors;
-
-   function Merge (X, Y : Pair) return Pair
-   with
-     Inline_Always,
-     Post => (Merge'Result = Empty) = (X = Empty and Y = Empty)
-   is
-      R : constant Pair := X or Y;
-   begin
-      for H in Half loop
-         pragma
-           Assert
-             (for all I in Lane =>
-                (R (H) (I) = 0) = (X (H) (I) = 0 and Y (H) (I) = 0));
-         pragma Assert ((R (H) = Zero) = (X (H) = Zero and Y (H) = Zero));
-      end loop;
-      return R;
-   end Merge;
 
    function Active (S : String; F : Offset; Prev, Bad : Pair) return Boolean
    is (History (S, F, Prev (1)) and ((Bad = Empty) = Checked (S, F)))
@@ -151,33 +117,17 @@ is
       Lemma_Block (S, P + 16, A (0), A (1));
       Lemma_Block (S, P + 32, A (1), B (0));
       Lemma_Block (S, P + 48, B (0), B (1));
-      return Merge (Bad, Merge (Errors (Prev, A), Errors (A, B)));
+      return Bad or (Errors (Prev, A) or Errors (A, B));
    end Update;
 
    subtype Block is String (1 .. 64);
-   subtype Chunk is String (1 .. 32);
-   --  GCC combines these fixed-offset byte copies into one unaligned
-   --  32-byte load. Two separate 16-byte loads spilled both halves.
    function Load_Pair (S : Chunk) return Pair
+   is (Load (S))
    with
      Inline_Always,
      Post =>
        Matches (S, 0, Load_Pair'Result (0))
-       and Matches (S, 16, Load_Pair'Result (1))
-   is
-      R : Pair := Empty;
-   begin
-      for I in Lane loop
-         R (0) (I) := Character'Pos (S (I + 1));
-         R (1) (I) := Character'Pos (S (I + 17));
-         pragma
-           Loop_Invariant
-             (for all J in Lane range 0 .. I =>
-                Canon (R (0) (J)) = At_Byte (S, Position (J))
-                and Canon (R (1) (J)) = At_Byte (S, 16 + Position (J)));
-      end loop;
-      return R;
-   end Load_Pair;
+       and Matches (S, 16, Load_Pair'Result (1));
 
    procedure ASCII_Chunk (S : Prefix; P : Natural; X : Pair)
    with
@@ -283,11 +233,6 @@ is
          end;
       end loop;
       Last := Prev (1);
-      Bad := Value (Acc) (0) or Value (Acc) (1);
-      pragma
-        Assert
-          (for all I in Lane =>
-             (Bad (I) = 0)
-             = (Value (Acc) (0) (I) = 0 and Value (Acc) (1) (I) = 0));
+      Bad := Fold_Or (Value (Acc));
    end Scan;
 end FS_Codecs.UTF8_Lookup.AVX2;

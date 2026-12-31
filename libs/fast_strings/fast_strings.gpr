@@ -1,17 +1,13 @@
+with "../../libs/spark_simd/spark_simd.gpr";
+
 library project Fast_Strings is
    type Build_Mode is ("normal", "contracts", "native", "scalar");
    Mode : Build_Mode := external ("MODE", "normal");
    type Selection is ("auto", "portable", "x86");
    Requested : Selection := external ("FAST_STRINGS_BACKEND", "auto");
-   Backend := "portable";
-   Target_Name := Project'Target;
+   Backend := SPARK_SIMD.Backend;
    case Requested is
-      when "auto" =>
-         case Target_Name is
-            when "x86_64-linux" | "x86_64-pc-linux-gnu" =>
-               Backend := "x86";
-            when others => null;
-         end case;
+      when "auto" => null;
       when others => Backend := Requested;
    end case;
    case Mode is
@@ -26,33 +22,26 @@ library project Fast_Strings is
 
    --  A native byte-search build must still benchmark the actual SSE
    --  and AVX2 instructions separately. Keep dispatch at the baseline.
-   Baseline := ("-gnat2022", "-O3");
-   case Mode is
-      when "contracts" => Baseline := ("-gnat2022", "-gnata", "-O2", "-g");
-      when others => null;
-   end case;
+   Baseline := SPARK_SIMD.Baseline;
    Common := Baseline;
    case Mode is
       when "normal" | "contracts" => null;
       when "scalar" => Common := Common & ("-march=native", "-fno-tree-vectorize");
       when "native" => Common := Common & ("-march=native");
    end case;
-   SSE := Baseline & ("-msse4.1");
-   AVX := Baseline & ("-mavx2");
+   SSE := SPARK_SIMD.SSE;
+   AVX := SPARK_SIMD.AVX;
    package Compiler is
       for Default_Switches ("Ada") use Common;
       case Backend is
          when "x86" =>
             for Switches ("fast_strings-unicode.adb") use Baseline;
             for Switches ("fs_codecs-validation.adb") use Baseline;
-            for Switches ("fs_codecs-simd_cpu.adb") use Baseline;
             for Switches ("fs_codecs-validation_sse.ads") use SSE;
             for Switches ("fs_codecs-unicode_sse.ads") use SSE;
             for Switches ("fs_codecs-validation_avx2.ads") use AVX;
             for Switches ("fs_codecs-unicode_avx2.ads") use AVX;
-            for Switches ("fs_codecs-vectors-avx2.ads") use AVX;
             for Switches ("fs_codecs-utf8_lookup-avx2.adb") use AVX;
-            for Switches ("fs_codecs-vectors.adb") use SSE;
             for Switches ("fs_codecs-utf8_blocks.adb") use SSE;
             for Switches ("fs_codecs-utf8_lookup.adb") use SSE;
             for Switches ("fs_codecs-utf8_decode.adb") use SSE;

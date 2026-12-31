@@ -29,6 +29,25 @@ row is omitted if the CPU lacks the required instructions.
 ICU supplies the two conversions and u8u16 supplies UTF-8 to UTF-16.
 See [the driver](compare.cpp) for the exact inputs and calls.
 
+## Extracting SPARK_SIMD
+
+The same Fast_Strings benchmark ran before and after moving the SIMD
+contracts and operations into [SPARK_SIMD](../../../../libs/spark_simd/README.md).
+Five paired runs alternated order on CPU 4 of a Ryzen 9 3950X with GCC
+16.2.1. Both binaries selected AVX2. The table gives median input GiB/s
+on mixed text with warm buffers.
+
+| Operation | Before extraction | With SPARK_SIMD |
+| --- | ---: | ---: |
+| Validate UTF-8 | 16.047 | 16.045 |
+| UTF-8 to UTF-16 | 1.168 | 1.167 |
+| UTF-16 to UTF-8 | 1.881 | 1.883 |
+
+Across all seven samples, changes in the three public operations ranged
+from −0.66% to +0.72% by median. Individual runs varied more. The AVX2
+scan still loads two 32-byte vectors per 64-byte block and accumulates
+errors in a YMM register.
+
 ## Integrated library
 
 Median input GiB/s on mixed text, including validation. Five paired

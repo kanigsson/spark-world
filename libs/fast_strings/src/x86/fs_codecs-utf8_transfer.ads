@@ -1,5 +1,5 @@
 with FS_Codecs.Layouts;     use FS_Codecs.Layouts;
-with FS_Codecs.Vectors;     use FS_Codecs.Vectors;
+with SPARK_SIMD.SSE;        use SPARK_SIMD.SSE;
 with FS_Codecs.UTF8_Groups; use FS_Codecs.UTF8_Groups;
 with FS_Codecs.UTF8_Model;  use FS_Codecs.UTF8_Model;
 with FS_Codecs.UTF16_Model; use FS_Codecs.UTF16_Model;

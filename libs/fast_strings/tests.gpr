@@ -23,8 +23,7 @@ project Tests is
       for Default_Switches ("Ada") use Common;
       case Fast_Strings.Backend is
          when "x86" =>
-            for Switches ("vector_checks.adb") use Common & ("-msse4.1");
-            for Switches ("avx2_checks.adb") use Common & ("-mavx2");
+            for Switches ("window_checks.adb") use Common & ("-msse4.1");
          when others => null;
       end case;
    end Compiler;

@@ -1,7 +1,7 @@
 with Ada.Unchecked_Conversion;
 with Interfaces; use Interfaces;
 
-package FS_Codecs.Vectors
+package SPARK_SIMD.SSE
   with Pure, SPARK_Mode, Always_Terminates
 is
    --  Keep ordinary arrays here. GNAT can miscompile a nonstatic
@@ -44,6 +44,7 @@ is
        (for all I in Words'Range =>
           Wide_Character'Pos (Store'Result (I + 1)) = Word_At (X, I));
 
+   --  Reinterpret the same bits as words (W) or bytes (B).
    function W (X : Bytes) return Words
    with
      Inline_Always,
@@ -64,7 +65,8 @@ is
    with Ghost;
 
    --  These are the contracts assumed for the x86 instructions.
-   --  XOR with the sign bit turns signed order into unsigned order.
+   --  Greater and Above compare signed lanes. XOR with the sign bit
+   --  turns signed order into unsigned order.
    function Shuffle (X, Y : Bytes) return Bytes
    with
      Inline_Always,
@@ -73,6 +75,7 @@ is
        (for all I in Lane =>
           Shuffle'Result (I)
           = (if Y (I) >= 128 then 0 else X (Integer (Y (I)) mod 16)));
+   --  Bit I of the mask is the most significant bit of byte I.
    function Mask (X : Bytes) return Integer
    with
      Inline_Always,
@@ -162,7 +165,9 @@ is
    function "or" (X, Y : Bytes) return Bytes
    with
      Inline_Always,
-     Post => (for all I in Lane => "or"'Result (I) = (X (I) or Y (I)));
+     Post =>
+       (for all I in Lane => "or"'Result (I) = (X (I) or Y (I)))
+       and (("or"'Result = Zero) = (X = Zero and Y = Zero));
    function "xor" (X, Y : Bytes) return Bytes
    with
      Inline_Always,
@@ -179,12 +184,29 @@ is
           Previous'Result (I)
           = (if I < Count then Prev (16 + I - Count) else X (I - Count)));
 
+   --  Select the low byte of each Low word and the high byte of
+   --  the corresponding High word.
+   function Blend_Bytes (Low, High : Words) return Bytes
+   with
+     Inline_Always,
+     Post =>
+       (for all I in Words'Range =>
+          Word_At (Blend_Bytes'Result, I)
+          = ((Low (I) and 255) or (High (I) and 16#FF00#)));
+
+   --  Shift each byte separately, without bits from the adjacent byte.
+   function High_Nibbles (X : Bytes) return Bytes
+   with
+     Inline_Always,
+     Post =>
+       (for all I in Lane => High_Nibbles'Result (I) = Shift_Right (X (I), 4));
+
 private
    type Longs is array (0 .. 1) of Integer_64
    with Alignment => 16, Convention => C;
    pragma Machine_Attribute (Longs, "vector_type");
 
-   --  The two 64-bit lanes are opaque carriers. The codec only observes
+   --  The two 64-bit lanes are opaque carriers. Clients only observe
    --  their byte view. L preserves that view exactly.
    function B is new Ada.Unchecked_Conversion (Longs, Bytes);
    function L (X : Bytes) return Longs
@@ -340,6 +362,7 @@ private
    function Shuffle (X, Y : Bytes) return Bytes
    is (View (HW.Shuffle (Native (X), Native (Y))))
    with SPARK_Mode => Off;
+   --  Bit I of the mask is the most significant bit of byte I.
    function Mask (X : Bytes) return Integer
    is (HW.Mask (Native (X)))
    with SPARK_Mode => Off;
@@ -388,4 +411,4 @@ private
    function Right (X : Words; N : Integer) return Words
    is (View (HW.Right (Native (X), N)))
    with SPARK_Mode => Off;
-end FS_Codecs.Vectors;
+end SPARK_SIMD.SSE;

@@ -14,7 +14,7 @@ with FS_Codecs.UTF8_Blocks;  use FS_Codecs.UTF8_Blocks;
 with FS_Codecs.ASCII_Runs;
 with FS_Codecs.Layouts;      use FS_Codecs.Layouts;
 with Interfaces;             use Interfaces;
-with FS_Codecs.Vectors;      use FS_Codecs.Vectors;
+with SPARK_SIMD.SSE;         use SPARK_SIMD.SSE;
 
 package body FS_Codecs.Unicode_Backend
   with SPARK_Mode

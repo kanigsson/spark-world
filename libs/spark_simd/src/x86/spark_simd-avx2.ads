@@ -1,13 +1,31 @@
 with Ada.Unchecked_Conversion;
-with Interfaces; use Interfaces;
+with SPARK_SIMD.SSE; use SPARK_SIMD.SSE;
+with Interfaces;     use Interfaces;
 
-package FS_Codecs.Vectors.AVX2
+package SPARK_SIMD.AVX2
   with Pure, SPARK_Mode, Always_Terminates
 is
    subtype Half is Integer range 0 .. 1;
    type Pair is array (Half) of Bytes with Alignment => 32, Convention => C;
    Empty : constant Pair := (others => (others => 0));
 
+   subtype Chunk is String (1 .. 32);
+   function Load (X : Chunk) return Pair
+   with
+     Inline_Always,
+     Post =>
+       (for all I in Lane =>
+          Load'Result (0) (I) = Character'Pos (X (I + 1))
+          and Load'Result (1) (I) = Character'Pos (X (I + 17)));
+   function Store (X : Pair) return Chunk
+   with
+     Inline_Always,
+     Post =>
+       (for all I in Lane =>
+          Character'Pos (Store'Result (I + 1)) = Integer (X (0) (I))
+          and Character'Pos (Store'Result (I + 17)) = Integer (X (1) (I)));
+
+   --  Hold a loop accumulator in a native register across iterations.
    type Register is private;
    function Value (X : Register) return Pair
    with Inline_Always;
@@ -35,11 +53,11 @@ is
    function "or" (X, Y : Pair) return Pair
    with
      Inline_Always,
-     Global => null,
-     Post   =>
+     Post =>
        (for all H in Half =>
           (for all I in Lane =>
-             "or"'Result (H) (I) = (X (H) (I) or Y (H) (I))));
+             "or"'Result (H) (I) = (X (H) (I) or Y (H) (I))))
+       and (("or"'Result = Empty) = (X = Empty and Y = Empty));
    function "xor" (X, Y : Pair) return Pair
    with
      Inline_Always,
@@ -68,15 +86,17 @@ is
              = (if Y (H) (I) >= 128
                 then 0
                 else X (H) (Integer (Y (H) (I)) mod 16))));
-   function Right_Four (X : Pair) return Pair
+   --  Logical shift within each 16-bit little-endian word.
+   function Right (X : Pair; N : Integer) return Pair
    with
+     Pre    => N in 0 .. 15,
      Inline_Always,
      Global => null,
      Post   =>
        (for all H in Half =>
           (for all I in Words'Range =>
-             Word_At (Right_Four'Result (H), I)
-             = Shift_Right (Word_At (X (H), I), 4)));
+             Word_At (Right'Result (H), I)
+             = Shift_Right (Word_At (X (H), I), Natural (N))));
 
    --  VPERM2I128 selects halves 1 and 2 from [Prev, X]. VPALIGNR
    --  and VPSHUFB operate independently within each 128-bit half.
@@ -85,6 +105,7 @@ is
      Inline_Always,
      Global => null,
      Post   => Bridge'Result = (Prev (1), X (0));
+   --  For a contiguous byte stream pass Bridge (Prev, X) as Prior.
    function Previous (X, Prior : Pair; Count : Lookback) return Pair
    with
      Inline_Always,
@@ -96,6 +117,23 @@ is
              = (if I < Count
                 then Prior (H) (16 + I - Count)
                 else X (H) (I - Count))));
+
+   --  Reduce a 256-bit mask to 128 bits without losing a set bit.
+   function Fold_Or (X : Pair) return Bytes
+   with
+     Inline_Always,
+     Post =>
+       (for all I in Lane => Fold_Or'Result (I) = (X (0) (I) or X (1) (I)))
+       and ((Fold_Or'Result = Zero) = (X = Empty));
+
+   --  Shift each byte separately, without bits from the adjacent byte.
+   function High_Nibbles (X : Pair) return Pair
+   with
+     Inline_Always,
+     Post =>
+       (for all H in Half =>
+          (for all I in Lane =>
+             High_Nibbles'Result (H) (I) = Shift_Right (X (H) (I), 4)));
 
 private
    type Register is array (0 .. 3) of Integer_64
@@ -182,7 +220,15 @@ private
    function "and" (X, Y : Pair) return Pair
    is (View (HW.Bit_And (Hold (X), Hold (Y))))
    with SPARK_Mode => Off;
-   function "or" (X, Y : Pair) return Pair
+   function Bit_Or (X, Y : Pair) return Pair
+   with
+     Inline_Always,
+     Global => null,
+     Post   =>
+       (for all H in Half =>
+          (for all I in Lane =>
+             Bit_Or'Result (H) (I) = (X (H) (I) or Y (H) (I))));
+   function Bit_Or (X, Y : Pair) return Pair
    is (View (HW.Bit_Or (Hold (X), Hold (Y))))
    with SPARK_Mode => Off;
    function "xor" (X, Y : Pair) return Pair
@@ -194,8 +240,8 @@ private
    function Shuffle (X, Y : Pair) return Pair
    is (View (HW.Shuffle (O (X), O (Y))))
    with SPARK_Mode => Off;
-   function Right_Four (X : Pair) return Pair
-   is (View (HW.Right (W (X), 4)))
+   function Right (X : Pair; N : Integer) return Pair
+   is (View (HW.Right (W (X), N)))
    with SPARK_Mode => Off;
    function Bridge (Prev, X : Pair) return Pair
    is (View (HW.Permute (Hold (Prev), Hold (X), 16#21#)))
@@ -207,4 +253,4 @@ private
          when 2 => View (HW.Align (Hold (X), Hold (Prior), 112)),
          when 3 => View (HW.Align (Hold (X), Hold (Prior), 104)))
    with SPARK_Mode => Off;
-end FS_Codecs.Vectors.AVX2;
+end SPARK_SIMD.AVX2;

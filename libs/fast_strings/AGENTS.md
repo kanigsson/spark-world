@@ -21,13 +21,11 @@ changing validation or conversion. The reference decoder in tests must
 stay independent. Run `make bench-unicode` for Unicode comparisons. Keep
 C++ and external Unicode dependencies confined to that benchmark.
 
-The trusted x86 boundary consists of CPU detection and individual
-intrinsics. Keep vector_type private to register types. GNAT miscompiled
-a dynamic aggregate with that attribute on Bytes. Direct contracts on
-the imports lose PALIGNR's immediate operand. Keep the aligned value
-conversions and constant-offset proof loops. The dispatcher, table
-elaboration and portable fallback must run at the baseline. Keep SSE and
-AVX2 instances out of line and check disassembly after flag changes.
+Keep CPU detection, instruction contracts and reusable vector proofs in
+[SPARK_SIMD](../../libs/spark_simd/AGENTS.md). Keep Unicode rules here.
+The dispatcher, table elaboration and portable fallback must run at the
+baseline. Keep SSE and AVX2 instances out of line and check disassembly
+after flag changes.
 
 Preserve the sentinel even on exact vector multiples. The sixteenth byte
 has no end bit, so seven pairs and the start of a triple need a separate

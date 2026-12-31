@@ -1,4 +1,3 @@
-with Interfaces;            use Interfaces;
 with FS_Codecs.UTF8_Lookup; use FS_Codecs.UTF8_Lookup;
 
 package body FS_Codecs.UTF8_Blocks
@@ -34,21 +33,11 @@ is
              = (for all I in Offset range F .. F + 15 => Valid_At (S, I)));
    end Lemma_Block;
 
-   function Merge (X, Y : Bytes) return Bytes
-   with Inline_Always, Post => (Merge'Result = Zero) = (X = Zero and Y = Zero)
-   is
-      R : constant Bytes := X or Y;
-   begin
-      pragma
-        Assert (for all I in Lane => (R (I) = 0) = (X (I) = 0 and Y (I) = 0));
-      return R;
-   end Merge;
-
    procedure Add (S : String; F : Natural; Prev, X : Bytes; Bad : in out Bytes)
    is
    begin
       Lemma_Block (S, Position (F), Prev, X);
-      Bad := Merge (Bad, Errors (Prev, X));
+      Bad := Bad or Errors (Prev, X);
    end Add;
 
    procedure Skip_ASCII (S : String; F, After : Offset) is

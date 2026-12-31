@@ -1,4 +1,4 @@
-with FS_Codecs.SIMD_CPU;
+with SPARK_SIMD.CPU;
 
 with FS_Codecs.UTF8_Model;
 
@@ -13,7 +13,10 @@ is
    function Is_UTF8 (Source : String) return Boolean
    with
      No_Inline,
-     Pre  => (if Use_AVX2 then SIMD_CPU.Has_AVX2 else SIMD_CPU.Has_SSE41),
+     Pre  =>
+       (if Use_AVX2
+        then SPARK_SIMD.CPU.Has_AVX2
+        else SPARK_SIMD.CPU.Has_SSE41),
      Post => Is_UTF8'Result = UTF8_Model.Valid (Source);
 
 end FS_Codecs.Validation_Backend;

@@ -1,7 +1,7 @@
-with Interfaces;             use Interfaces;
-with Test_Checks;            use Test_Checks;
-with FS_Codecs.Vectors;      use FS_Codecs.Vectors;
-with FS_Codecs.Vectors.AVX2; use FS_Codecs.Vectors.AVX2;
+with Interfaces;      use Interfaces;
+with Test_Checks;     use Test_Checks;
+with SPARK_SIMD.SSE;  use SPARK_SIMD.SSE;
+with SPARK_SIMD.AVX2; use SPARK_SIMD.AVX2;
 
 --  Compare the instruction bindings with two independent 128-bit halves.
 --  Different byte values on each side expose swapped or repeated halves.
@@ -9,6 +9,22 @@ with FS_Codecs.Vectors.AVX2; use FS_Codecs.Vectors.AVX2;
 procedure AVX2_Checks is
    X, Y : Pair;
 begin
+   --  All alignments, including a slice ending at the largest index.
+   declare
+      S : String (Positive'Last - 62 .. Positive'Last);
+   begin
+      for J in S'Range loop
+         S (J) := Character'Val (J - S'First);
+      end loop;
+      for J in S'First .. S'Last - 31 loop
+         X := Load (S (J .. J + 31));
+         Check
+           (X (0) = Load (S (J .. J + 15))
+            and X (1) = Load (S (J + 16 .. J + 31))
+            and Store (X) = S (J .. J + 31),
+            "unaligned load and store");
+      end loop;
+   end;
    for K in Unsigned_8 loop
       for H in Half loop
          for I in Lane loop
@@ -17,6 +33,8 @@ begin
          end loop;
       end loop;
       Check (Value (Hold (X)) = X, "AVX2 register round trip");
+      Check (Load (Store (X)) = X, "AVX2 byte round trip");
+      Check (Fold_Or (X) = (X (0) or X (1)), "AVX2 mask reduction");
       Check (Bridge (Y, X) = (Y (1), X (0)), "AVX2 bridge");
       for N in Lookback loop
          Check
@@ -25,11 +43,15 @@ begin
             "AVX2 lookback");
       end loop;
       for H in Half loop
+         Check
+           (High_Nibbles (X) (H) = High_Nibbles (X (H)), "AVX2 high nibbles");
          Check (Shuffle (X, Y) (H) = Shuffle (X (H), Y (H)), "AVX2 shuffle");
          Check
            (Saturating_Sub (X, Y) (H) = Saturating_Sub (X (H), Y (H)),
             "AVX2 subtraction");
-         Check (Right_Four (X) (H) = B (Right (W (X (H)), 4)), "AVX2 shift");
+         for N in 0 .. 15 loop
+            Check (Right (X, N) (H) = B (Right (W (X (H)), N)), "AVX2 shift");
+         end loop;
          Check ("and" (X, Y) (H) = (X (H) and Y (H)), "AVX2 AND");
          Check ("or" (X, Y) (H) = (X (H) or Y (H)), "AVX2 OR");
          Check ("xor" (X, Y) (H) = (X (H) xor Y (H)), "AVX2 XOR");

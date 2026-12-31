@@ -1,6 +1,6 @@
 with FS_Codecs; use FS_Codecs;
 with FS_Codecs.Scalar_Codec;
-with FS_Codecs.SIMD_CPU;
+with SPARK_SIMD.CPU;
 with FS_Codecs.Unicode_SSE;
 with FS_Codecs.Unicode_AVX2;
 
@@ -13,9 +13,9 @@ is
       Written : out Natural;
       Success : out Boolean) is
    begin
-      if SIMD_CPU.Has_AVX2 then
+      if SPARK_SIMD.CPU.Has_AVX2 then
          Unicode_AVX2.To_UTF16 (Source, Target, Written, Success);
-      elsif SIMD_CPU.Has_SSE41 then
+      elsif SPARK_SIMD.CPU.Has_SSE41 then
          Unicode_SSE.To_UTF16 (Source, Target, Written, Success);
       else
          Scalar_Codec.To_UTF16 (Source, Target, Written, Success);
@@ -28,9 +28,9 @@ is
       Written : out Natural;
       Success : out Boolean) is
    begin
-      if SIMD_CPU.Has_AVX2 then
+      if SPARK_SIMD.CPU.Has_AVX2 then
          Unicode_AVX2.To_UTF8 (Source, Target, Written, Success);
-      elsif SIMD_CPU.Has_SSE41 then
+      elsif SPARK_SIMD.CPU.Has_SSE41 then
          Unicode_SSE.To_UTF8 (Source, Target, Written, Success);
       else
          Scalar_Codec.To_UTF8 (Source, Target, Written, Success);

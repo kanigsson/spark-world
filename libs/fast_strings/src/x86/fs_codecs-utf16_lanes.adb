@@ -155,15 +155,9 @@ is
    end Short_Key;
 
    procedure Long_Keys (X, M, H : Words; K1, K2 : out Pack_Key) is
-      Y    : constant Bytes :=
-        (B (M) and B (Words'(others => 255)))
-        or (B (H) and B (Words'(others => 16#FF00#)));
+      Y    : constant Bytes := Blend_Bytes (M, H);
       Bits : constant Unsigned_16 := Unsigned_16 (Mask (Y));
    begin
-      pragma
-        Assert
-          (for all I in Words'Range =>
-             Word_At (Y, I) = ((M (I) and 255) or (H (I) and 16#FF00#)));
       pragma
         Assert
           (for all I in Words'Range => (Y (2 * I) >= 128) = (X (I) >= 128));

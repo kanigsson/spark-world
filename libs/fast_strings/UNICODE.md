@@ -66,13 +66,13 @@ regardless of slice bounds.
   value of every output element. The AVX2 validator checks a 256-byte
   ASCII prefix by combining eight vectors with OR and testing all high
   bits with one `VPTEST`.
-* [Vectors](src/x86/fs_codecs-vectors.adb) proves the lane values of both string
-  loads and stores and the little-endian relationship between bytes
-  and 16-bit words. The 64-bit register view preserves all 16 bytes.
+* [SPARK_SIMD.SSE](../../libs/spark_simd/src/x86/spark_simd-sse.adb) proves
+  the lane values of string loads and stores and the little-endian
+  relationship between bytes and 16-bit words. The 64-bit register view preserves all 16 bytes.
   The bytewise Boolean operations, zero test, one- to three-byte
   lookback across registers and the eight-byte widening shuffle in
   [the decoder](src/x86/fs_codecs-utf8_decode.adb) have functional proofs.
-* The x86 proof assumes the [instruction contracts](src/x86/fs_codecs-vectors.ads).
+* The x86 proof assumes the [instruction contracts](../../libs/spark_simd/src/x86/spark_simd-sse.ads).
   The trusted bodies call GNAT intrinsics, adapt the signed register
   types and select the immediate operand for PALIGNR. GNATprove checks
   the signed register conversions for round-trip preservation. It
@@ -86,15 +86,17 @@ regardless of slice bounds.
 
 [The project](fast_strings.gpr) selects the x86 implementation for
 x86-64 Linux and the portable implementation elsewhere. Use
-`-XFAST_STRINGS_BACKEND=portable` to exclude the intrinsics, or
-`-XFAST_STRINGS_BACKEND=x86` for another compatible x86-64 GNAT target.
+`-XSPARK_SIMD_BACKEND=portable` to exclude the intrinsics, or
+`-XSPARK_SIMD_BACKEND=x86` for another compatible x86-64 GNAT target.
+`-XFAST_STRINGS_BACKEND=portable` selects the portable implementation
+even when other clients build the x86 bindings.
 The normal build needs no special application flags. The explicitly
 host-specific `MODE=native` and `MODE=scalar` builds are for benchmarking.
 
 In an x86 build the [validator](src/x86/fs_codecs-validation.adb) and
 [converters](src/x86/fast_strings-unicode.adb) dispatch to AVX2,
 SSSE3 with SSE4.1, or the portable implementation. Only the SIMD units
-require instruction set flags. The [CPU and OS feature test](src/x86/fs_codecs-simd_cpu.adb)
+require instruction set flags. The [CPU and OS feature test](../../libs/spark_simd/src/x86/spark_simd-cpu.adb)
 is trusted. The dispatcher proves the feature preconditions on each
 call. Validation and its dependencies are pure. Only conversion needs
 the shuffle tables, built in a [baseline unit](src/x86/fs_codecs-tables.ads)
@@ -114,7 +116,7 @@ when it starts a new 64-byte window. Both transcoders use auto-vectorized
 ASCII loops. The variable-width decoding and packing tables still work
 on 128-bit groups, and both validators use the same 16-byte tail code.
 
-The [256-bit instruction contracts](src/x86/fs_codecs-vectors-avx2.ads) model two
+The [256-bit instruction contracts](../../libs/spark_simd/src/x86/spark_simd-avx2.ads) model two
 16-byte halves. `VPSHUFB` and `VPALIGNR` stay within each half.
 `VPERM2I128` places the previous vector's high half and the current
 vector's low half next to each other. The three alignments then supply
@@ -143,8 +145,9 @@ back and `0x70` from the byte three places back. Unsigned saturating
 subtraction clamps negative results to zero. The high bit of the combined
 result therefore marks exactly the `0xE0` and `0xF0` thresholds for a
 required continuation. The proof uses the lane contract of `PSUBUSB`.
-The high-nibble lookups use a word shift followed by a mask. The proved
-identity `View (Native (X)) = X` in [Vectors](src/x86/fs_codecs-vectors.ads) lets
+`High_Nibbles` uses a word shift followed by a mask. `Fold_Or` reduces
+the AVX2 error accumulator to 16 bytes while preserving the zero test. The proved
+identity `View (Native (X)) = X` in [SPARK_SIMD.SSE](../../libs/spark_simd/src/x86/spark_simd-sse.ads) lets
 the word-to-byte conversion use the native register type so GCC can
 keep the shift result in a vector register.
 
@@ -251,14 +254,12 @@ on empty and mixed-width slices, including inputs ending at
 It uses `-O2 -gnata` because those checks can take quadratic time. The native
 benchmark omits ghost code and contract evaluation.
 
-[Vector checks](tests/x86/vector_checks.adb) exercise all 65,536 movemasks,
-all 256 shuffle selectors, all 65,536 unsigned subtraction pairs in
-each lane, both signed saturation limits, shifts and block boundaries.
-On AVX2 machines [additional checks](tests/x86/avx2_checks.adb) compare
-the wider operations against the two halves, including cross-register
-lookback and controls with bit 7 set. The codec tests compare both
-validators with an independent [scalar decoder](tests/decodes.adb) and
-conversion with GNAT's encoder and independently constructed UTF-16.
+Run `make -C ../../libs/spark_simd test test-contracts` for the
+[instruction tests](../../libs/spark_simd/README.md#proof-and-tests).
+The [window tests](tests/x86/window_checks.adb) move a continuation
+through all 64 positions and check the mask after each shift.
+The codec tests compare both validators with an independent
+[scalar decoder](tests/decodes.adb) and conversion with GNAT's encoder and independently constructed UTF-16.
 They cover every Unicode scalar, all 65,536 sequences of eight UTF-8 widths,
 all two-byte inputs, lead and second byte pairs across block boundaries,
 a stray continuation at each byte of a 256-byte ASCII prefix, mutations,

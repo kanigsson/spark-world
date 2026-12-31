@@ -1,5 +1,5 @@
-with Interfaces;        use Interfaces;
-with FS_Codecs.Vectors; use FS_Codecs.Vectors;
+with Interfaces;     use Interfaces;
+with SPARK_SIMD.SSE; use SPARK_SIMD.SSE;
 
 package FS_Codecs.Layouts
   with SPARK_Mode, Always_Terminates

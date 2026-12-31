@@ -1,0 +1,47 @@
+library project SPARK_SIMD is
+   --  Clients can use other MODE values for their own build profiles.
+   Mode := external ("MODE", "normal");
+   Profile := "normal";
+   Baseline := ("-gnat2022", "-O3");
+   case Mode is
+      when "contracts" =>
+         Profile := "contracts";
+         Baseline := ("-gnat2022", "-gnata", "-O2", "-g");
+      when others => null;
+   end case;
+
+   --  Only the namespace is needed by portable project closures.
+   type Selection is ("auto", "portable", "x86");
+   Requested : Selection := external ("SPARK_SIMD_BACKEND", "auto");
+   Backend := "portable";
+   Target_Name := Project'Target;
+   case Requested is
+      when "auto" =>
+         case Target_Name is
+            when "x86_64-linux" | "x86_64-pc-linux-gnu" => Backend := "x86";
+            when others => null;
+         end case;
+      when others => Backend := Requested;
+   end case;
+
+   for Library_Name use "spark_simd";
+   for Library_Kind use "static";
+   for Object_Dir use "obj/" & Profile & "-" & Backend;
+   for Library_Dir use "lib/" & Profile & "-" & Backend;
+   case Backend is
+      when "x86" => for Source_Dirs use ("src", "src/x86");
+      when others => for Source_Dirs use ("src");
+   end case;
+
+   SSE := Baseline & ("-msse4.1");
+   AVX := Baseline & ("-mavx2");
+   package Compiler is
+      for Default_Switches ("Ada") use Baseline;
+      case Backend is
+         when "x86" =>
+            for Switches ("spark_simd-sse.adb") use SSE;
+            for Switches ("spark_simd-avx2.adb") use AVX;
+         when others => null;
+      end case;
+   end Compiler;
+end SPARK_SIMD;

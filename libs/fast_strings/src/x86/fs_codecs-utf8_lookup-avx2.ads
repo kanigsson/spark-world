@@ -1,4 +1,4 @@
-with FS_Codecs.SIMD_CPU;
+with SPARK_SIMD.CPU;
 with FS_Codecs.UTF8_Blocks;
 
 --  Scan carries validation state across full blocks. Inspect checks
@@ -12,7 +12,7 @@ is
    with
      Inline_Always,
      Global => null,
-     Pre    => SIMD_CPU.Has_AVX2,
+     Pre    => SPARK_SIMD.CPU.Has_AVX2,
      Post   =>
        (if Plain_Prefix'Result then (for all C of S => C <= ASCII.DEL));
 
@@ -20,7 +20,7 @@ is
    with
      Inline_Always,
      Global => null,
-     Pre    => SIMD_CPU.Has_AVX2 and then S'Length = 64,
+     Pre    => SPARK_SIMD.CPU.Has_AVX2 and then S'Length = 64,
      Post   =>
        (Good = Checked (S, 64))
        and (if Plain
@@ -31,7 +31,7 @@ is
      No_Inline,
      Global => null,
      Pre    =>
-       SIMD_CPU.Has_AVX2
+       SPARK_SIMD.CPU.Has_AVX2
        and then F <= S'Length
        and then UTF8_Blocks.State (S, Position (F), Last, Bad),
      Post   =>

@@ -1,0 +1,14 @@
+with "spark_simd.gpr";
+with "../../tools/testing/testing.gpr";
+
+project Tests is
+   for Source_Dirs use ("tests");
+   for Object_Dir use "obj/tests-" & SPARK_SIMD.Profile;
+   for Main use ("simd_tests.adb");
+   package Compiler is
+      Common := ("-gnat2022", "-gnata", "-O2");
+      for Default_Switches ("Ada") use Common;
+      for Switches ("vector_checks.adb") use Common & ("-msse4.1");
+      for Switches ("avx2_checks.adb") use Common & ("-mavx2");
+   end Compiler;
+end Tests;

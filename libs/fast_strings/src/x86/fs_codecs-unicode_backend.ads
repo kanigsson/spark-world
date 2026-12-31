@@ -1,4 +1,4 @@
-with FS_Codecs.SIMD_CPU;
+with SPARK_SIMD.CPU;
 with FS_Codecs.UTF16_Model;
 with FS_Codecs.UTF8_Model;
 
@@ -20,7 +20,7 @@ package FS_Codecs.Unicode_Backend with SPARK_Mode, Always_Terminates is
    with
      No_Inline,
      Pre  =>
-       (if Use_AVX2 then SIMD_CPU.Has_AVX2 else SIMD_CPU.Has_SSE41)
+       (if Use_AVX2 then SPARK_SIMD.CPU.Has_AVX2 else SPARK_SIMD.CPU.Has_SSE41)
        and then Target'Length >= Source'Length,
      Post =>
        Success = UTF8_Model.Valid (Source)
@@ -43,7 +43,7 @@ package FS_Codecs.Unicode_Backend with SPARK_Mode, Always_Terminates is
    with
      No_Inline,
      Pre  =>
-       (if Use_AVX2 then SIMD_CPU.Has_AVX2 else SIMD_CPU.Has_SSE41)
+       (if Use_AVX2 then SPARK_SIMD.CPU.Has_AVX2 else SPARK_SIMD.CPU.Has_SSE41)
        and then Source'Length <= Natural'Last / 3
        and then Target'Length >= 3 * Source'Length,
      Post =>

@@ -50,9 +50,10 @@ for focused tests and functional proofs.
 
 The [specification](src/fast_strings.ads) gives the exact postconditions.
 GNATprove checks functional correctness, absence of runtime errors
-and termination. The x86 backend trusts the CPU feature check and the
-contracts of single-instruction wrappers. The portable backend uses
-ordinary SPARK throughout. The test and benchmark drivers are outside the proof.
+and termination. The x86 backend uses [SPARK_SIMD](../../libs/spark_simd/README.md)
+and trusts its CPU feature check and single-instruction contracts. The
+portable backend uses ordinary SPARK throughout. The test and benchmark
+drivers are outside the proof.
 
 Search skips blocks of 256 bytes when no byte matches. Substring search
 starts with the first byte of the pattern. After a false positive it uses
@@ -70,8 +71,10 @@ prefix count as the tail loop.
 `Fast_Strings.Is_UTF8` accepts exactly complete sequences of Unicode
 scalars. On x86-64 Linux the normal build selects AVX2, SSSE3 with
 SSE4.1, or the original portable validator at run time. Other targets
-default to portable code. Set `-XFAST_STRINGS_BACKEND=portable` to build
-without x86 bindings. The public API is the same on both builds.
+default to portable code. Set `-XSPARK_SIMD_BACKEND=portable` to exclude x86
+bindings from the whole build. `-XFAST_STRINGS_BACKEND=portable` selects
+portable Fast_Strings independently of other SIMD clients. Both builds
+have the same public API.
 
 [Fast_Strings.Unicode](src/fast_strings-unicode.ads) converts between
 UTF-8 in `String` and native UTF-16 code units in `Wide_String`. Both

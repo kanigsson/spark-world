@@ -1,5 +1,5 @@
 with Interfaces;           use Interfaces;
-with FS_Codecs.Vectors;    use FS_Codecs.Vectors;
+with SPARK_SIMD.SSE;       use SPARK_SIMD.SSE;
 with FS_Codecs.UTF8_Model; use FS_Codecs.UTF8_Model;
 
 package FS_Codecs.UTF8_Lookup

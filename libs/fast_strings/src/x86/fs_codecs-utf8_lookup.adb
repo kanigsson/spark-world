@@ -8,21 +8,6 @@ is
       null;
    end Lemma_Lookup;
 
-   --  Word shifts mix adjacent bytes. Masking off the upper nibble
-   --  gives the independent byte shifts needed for the table indices.
-   function Upper (X : Bytes) return Bytes
-   with
-     Inline_Always,
-     Post => (for all I in Lane => Upper'Result (I) = Hi (X (I)))
-   is
-      R : constant Bytes := B (Right (W (X), 4)) and Nibble;
-   begin
-      for I in Lane loop
-         pragma Assert (R (I) = Hi (X (I)));
-      end loop;
-      return R;
-   end Upper;
-
    function Flags (C, D : Bytes) return Bytes
    with
      Inline_Always,
@@ -30,9 +15,9 @@ is
    is
    begin
       return
-        (Shuffle (High_Lead, Upper (C))
+        (Shuffle (High_Lead, High_Nibbles (C))
          and Shuffle (Low_Lead, C and Nibble)
-         and Shuffle (High_Next, Upper (D)));
+         and Shuffle (High_Next, High_Nibbles (D)));
    end Flags;
 
    --  The high bit survives unsigned saturating subtraction exactly

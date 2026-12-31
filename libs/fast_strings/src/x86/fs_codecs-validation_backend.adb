@@ -3,7 +3,7 @@ with FS_Codecs.UTF8_Model;  use FS_Codecs.UTF8_Model;
 with FS_Codecs.UTF8_Blocks; use FS_Codecs.UTF8_Blocks;
 with FS_Codecs.ASCII_Runs;
 with Interfaces;            use Interfaces;
-with FS_Codecs.Vectors;     use FS_Codecs.Vectors;
+with SPARK_SIMD.SSE;        use SPARK_SIMD.SSE;
 
 package body FS_Codecs.Validation_Backend
   with SPARK_Mode
