@@ -141,8 +141,36 @@ pass `UTF8_Model.Valid` and
   preserve all live bytes. The scalar path handles a short tail or a
   group containing surrogates, including a pair across a group boundary.
 * [UTF16_Model](src/utf16_model.adb) proves that both prefixes in a
-  decoded pair are well formed. The separate round-trip theorems would
-  also need uniqueness of each representation for a given counterpart.
+  decoded pair are well formed.
+
+### Round-trip proofs
+
+[SIMD_Unicode.Round_Trips](src/simd_unicode-round_trips.adb) calls the
+public converters in both orders on valid input. Each proof passes
+only the written slice to the second call. Both calls succeed, the
+final length equals the original length, and the final slice equals the
+source byte for byte or code unit for code unit. The buffers can have
+different lower bounds.
+
+The [proof clients](src/simd_unicode-round_trips.ads) reserve worst-case
+capacity for both calls before the intermediate length is known. For
+an input of length `N`, both require `N <= Natural'Last / 3` and room for
+`3 * N` elements in the final buffer. The intermediate buffer needs
+`N` words starting from UTF-8 or `3 * N` bytes starting from UTF-16.
+
+The [uniqueness lemmas](src/utf16_model-uniqueness.ads) apply directly
+to decoded prefixes of any length, without those allocation bounds.
+Both work backwards one scalar at a time.
+
+* `Same_Units` proves that a UTF-8 prefix determines a unique UTF-16
+  prefix. Two different final UTF-8 widths would place a lead byte
+  inside a sequence of continuations.
+* `Same_Bytes` proves the converse. A final low surrogate requires
+  a pair. The last unit or pair fixes the scalar, and the shortest-form
+  UTF-8 rules fix its width and every payload byte.
+
+The lemmas and proof clients are ghost code. They add no work to the
+native conversion paths.
 
 ## Checking it
 
@@ -151,7 +179,9 @@ make build test test-contracts
 make flow prove format-check
 ```
 
-The contracts build runs the ghost parser and recursively checks prefixes.
+The contracts build runs [both proof clients](tests/round_trip_tests.adb)
+on empty and mixed-width slices, including inputs ending at
+`Positive'Last`. It runs the ghost parser and recursively checks prefixes.
 It uses `-O2 -gnata` because those checks can take quadratic time. The native
 benchmark omits ghost code and contract evaluation.
 

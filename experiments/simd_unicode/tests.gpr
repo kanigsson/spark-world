@@ -4,7 +4,12 @@ with "../../tools/testing/testing.gpr";
 project Tests is
    for Source_Dirs use ("tests");
    for Object_Dir use "obj/tests-" & SIMD_Unicode.Mode;
-   for Main use ("unicode_tests.adb");
+   case SIMD_Unicode.Mode is
+      when "contracts" =>
+         for Main use ("unicode_tests.adb", "round_trip_tests.adb");
+      when others =>
+         for Main use ("unicode_tests.adb");
+   end case;
    package Compiler is
       for Default_Switches ("Ada") use ("-gnat2022", "-gnata", "-O2", "-march=native");
    end Compiler;

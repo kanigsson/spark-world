@@ -10,6 +10,7 @@ test:
 	./obj/tests-native/unicode_tests
 test-contracts:
 	$(GPRBUILD) -p -P tests.gpr -j$(JOBS) -XMODE=contracts
+	./obj/tests-contracts/round_trip_tests
 	./obj/tests-contracts/unicode_tests
 # The prover checks the SPARK code with its native vector bindings.
 prove:
