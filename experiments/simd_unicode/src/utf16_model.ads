@@ -6,6 +6,21 @@ with UTF8_Model; use UTF8_Model;
 package UTF16_Model
   with SPARK_Mode, Ghost, Always_Terminates
 is
+   --  At every boundary, including both ends, the previous unit is
+   --  a high surrogate exactly when the next one is a low surrogate.
+   function High (C : Wide_Character) return Boolean
+   is (Wide_Character'Pos (C) in 16#D800# .. 16#DBFF#);
+   function Low (C : Wide_Character) return Boolean
+   is (Wide_Character'Pos (C) in 16#DC00# .. 16#DFFF#);
+   function Paired (T : Wide_String; I : Natural) return Boolean
+   is ((I = 0 or else not High (T (T'First + (I - 1))))
+       and then (for all J in 0 .. I - 1 =>
+                   Low (T (T'First + J))
+                   = (J > 0 and then High (T (T'First + (J - 1))))))
+   with Pre => I <= T'Length;
+   function Valid (T : Wide_String) return Boolean
+   is (Paired (T, T'Length));
+
    subtype Size is Positive range 1 .. 4;
    function Number (A, B, C, D : Octet; W : Size) return Natural
    is (case W is
@@ -82,4 +97,37 @@ is
        and then A (A'First .. A'First - 1 + O) = B (B'First .. B'First - 1 + O)
        and then Decoded (S, A, I, O),
      Post => Decoded (S, B, I, O);
+
+   --  Overlapping stores preserve the relation when they only change
+   --  bytes after the decoded prefix.
+   procedure Preserve_Bytes (A, B : String; T : Wide_String; I, O : Natural)
+   with
+     Pre  =>
+       I <= A'Length
+       and then I <= B'Length
+       and then O <= T'Length
+       and then A'First = B'First
+       and then A (A'First .. A'First - 1 + I) = B (B'First .. B'First - 1 + I)
+       and then Decoded (A, T, I, O),
+     Post => Decoded (B, T, I, O);
+
+   --  Decoded implies that both prefixes end at scalar boundaries.
+   procedure Well_Formed (S : String; T : Wide_String; I, O : Natural)
+   with
+     Pre                =>
+       I <= S'Length and then O <= T'Length and then Decoded (S, T, I, O),
+     Post               =>
+       Checked (S, Position (I))
+       and Boundary (S, Position (I))
+       and Paired (T, O),
+     Subprogram_Variant => (Decreases => I);
+
+   procedure Complete (S : String; T : Wide_String; I, O : Natural)
+   with
+     Pre  =>
+       I <= S'Length and then O <= T'Length and then Decoded (S, T, I, O),
+     Post =>
+       Paired (T, O)
+       and then UTF8_Model.Valid (S (S'First .. S'First - 1 + I))
+       and then Decoded (S (S'First .. S'First - 1 + I), T, I, O);
 end UTF16_Model;

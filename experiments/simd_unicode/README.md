@@ -68,10 +68,9 @@ only on success. See [the API](src/simd_unicode.ads).
   the signed register conversions for round-trip preservation. It
   ignores the compiler's `vector_type` attribute. The contracts build
   checks the instruction results at run time.
-* `To_UTF16` has a functional proof of acceptance and output contents.
-  `To_UTF8` has proofs of safety, termination, progress and length bounds.
-  Its success flag and output contents still rely on differential tests.
-  No CPU dispatch or portable fallback is supplied.
+* Both transcoders have functional proofs of acceptance, output contents
+  and length bounds. They share the same relation between a UTF-8 prefix
+  and a UTF-16 prefix. No CPU dispatch or portable fallback is supplied.
 
 ### UTF-8 validation proof
 
@@ -121,6 +120,30 @@ clients construct and decompose this relation.
   loop maintains the decoded prefix across overlapping validation windows
   and stores that may overwrite unused capacity.
 
+### UTF-16 to UTF-8 proof
+
+`To_UTF8` succeeds exactly when `UTF16_Model.Valid (Source)` holds.
+Every high surrogate must immediately precede a low surrogate, and every
+low surrogate must immediately follow a high surrogate. An unpaired
+surrogate sets `Written` to zero. On success the first `Written` bytes
+pass `UTF8_Model.Valid` and
+`UTF16_Model.Decoded` relates that byte slice to the entire source.
+
+* [UTF16_Lanes](src/utf16_lanes.adb) proves the width flags, surrogate
+  test, payload bits and mask keys. The short path uses one bit per
+  word. The triple path uses two bits per word and splits the keys
+  between the low and high halves.
+* [Layouts](src/layouts.adb) proves the offsets, counts and selected
+  bytes for all 256 keys of each packing table. [UTF16_Pack](src/utf16_pack.adb)
+  proves the actual shuffles put those bytes in UTF-8 order.
+* [UTF16_Transfer](src/utf16_transfer.adb) reconstructs the scalar values
+  from the emitted bytes. The caller proves that overlapping stores
+  preserve all live bytes. The scalar path handles a short tail or a
+  group containing surrogates, including a pair across a group boundary.
+* [UTF16_Model](src/utf16_model.adb) proves that both prefixes in a
+  decoded pair are well formed. The separate round-trip theorems would
+  also need uniqueness of each representation for a given counterpart.
+
 ## Checking it
 
 ```sh
@@ -128,7 +151,7 @@ make build test test-contracts
 make flow prove format-check
 ```
 
-The contracts build runs the ghost parser and rechecks prefix invariants.
+The contracts build runs the ghost parser and recursively checks prefixes.
 It uses `-O2 -gnata` because those checks can take quadratic time. The native
 benchmark omits ghost code and contract evaluation.
 

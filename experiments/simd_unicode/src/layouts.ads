@@ -139,5 +139,52 @@ is
       Scatter : Pack_Masks;
       Extra   : Counts;
    end record;
-   function Build (Pairs : Boolean) return Encoder;
+
+   --  Pair keys describe eight one- or two-byte characters. Triple
+   --  keys describe four characters using at most three bytes each.
+   function Group_Length (Pairs : Boolean) return Group_Size
+   is (if Pairs then 8 else 4);
+   function Spacing (Pairs : Boolean) return Span
+   is (if Pairs then 2 else 4);
+   function Flag (K : Pack_Key; I : Natural) return Boolean
+   is ((Unsigned_16 (K) and Shift_Left (1, I)) /= 0);
+   function Pack_Width (K : Pack_Key; Pairs : Boolean; J : Natural) return Span
+   is (if not Pairs and then Flag (K, 2 * J + 1)
+       then 3
+       elsif Flag (K, (if Pairs then J else 2 * J))
+       then 2
+       else 1)
+   with Pre => J < Group_Length (Pairs);
+
+   function Offsets (K : Pack_Key; Pairs : Boolean) return Stops
+   with
+     Post =>
+       Offsets'Result (0) = 0
+       and then (for all J in 1 .. Group_Length (Pairs) =>
+                   Offsets'Result (J)
+                   = Offsets'Result (J - 1) + Pack_Width (K, Pairs, J - 1)
+                   and Offsets'Result (J)
+                       in J .. J * (if Pairs then 2 else 3));
+
+   --  Each used part of the mask reads one reversed lane, dropping
+   --  the unused bytes between adjacent lanes.
+   function Moves (M : Bytes; A, L, F : Natural) return Boolean
+   is (L <= 16
+       and then F <= 14
+       and then L - A in 1 .. 3
+       and then M (A) = Unsigned_8 (F + (L - A - 1))
+       and then (if L - A >= 2 then M (A + 1) = Unsigned_8 (F + (L - A - 2)))
+       and then (if L - A = 3 then M (A + 2) = Unsigned_8 (F)))
+   with Ghost;
+   function Scatters (M : Bytes; P : Stops; Pairs : Boolean) return Boolean
+   is (for all J in 1 .. Group_Length (Pairs) =>
+         Moves (M, P (J - 1), P (J), (J - 1) * Spacing (Pairs)))
+   with Ghost;
+   function Build (Pairs : Boolean) return Encoder
+   with
+     Post =>
+       (for all K in Pack_Key =>
+          Scatters (Build'Result.Scatter (K), Offsets (K, Pairs), Pairs)
+          and Build'Result.Extra (K) + Group_Length (Pairs)
+              = Offsets (K, Pairs) (Group_Length (Pairs)));
 end Layouts;

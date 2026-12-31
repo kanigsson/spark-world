@@ -1,24 +1,10 @@
 package body UTF8_Model
   with SPARK_Mode
 is
-   --  Consuming one complete scalar preserves a character boundary
-   --  and discharges each local check in the consumed range.
-   procedure Step (S : String; I : Offset; W : Natural)
-   with
-     Pre  =>
-       I < Position (S'Length)
-       and then Boundary (S, I)
-       and then W = Next (S, I)
-       and then W /= 0,
-     Post =>
-       I + Position (W) <= Position (S'Length)
-       and then Boundary (S, I + Position (W))
-       and then (for all J in Offset range I .. I + Position (W) - 1 =>
-                   Valid_At (S, J))
-   is
+   procedure Consume (S : String; I : Offset; W : Natural) is
    begin
       null;
-   end Step;
+   end Consume;
 
    --  Conversely, a failure at a boundary forces a local error at or
    --  before the sentinel. At most three following bytes are relevant.
@@ -54,7 +40,7 @@ is
             Reject (S, I);
             return False;
          end if;
-         Step (S, I, W);
+         Consume (S, I, W);
          I := I + Position (W);
       end loop;
       pragma Assert (Valid_At (S, I));

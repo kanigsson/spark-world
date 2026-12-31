@@ -1,3 +1,6 @@
+with UTF16_Lanes;
+with UTF16_Pack;  use UTF16_Pack;
+with UTF16_Transfer;
 with UTF8_Decode;
 with UTF16_Model; use UTF16_Model;
 with UTF8_Model;  use UTF8_Model;
@@ -131,9 +134,6 @@ is
       Finish (Source, Position (I) + 16);
       return All_Zero (Bad);
    end Is_UTF8;
-
-   Two   : constant Encoder := Build (True);
-   Three : constant Encoder := Build (False);
 
    --  Restart the validator at a scalar boundary. Omitted bytes before
    --  the slice cannot require continuations inside it.
@@ -360,91 +360,204 @@ is
       Success := True;
    end To_UTF16;
 
-   --  Emit eight words in reverse byte order per lane, then compact
-   --  using either one shuffle for pairs or two for triples.
-   type Form is (Scalar, One_Group, Two_Groups);
-   subtype Extra_Count is Natural range 0 .. 8;
-   procedure Encode_Group
-     (X              : Bytes;
-      Head, Tail     : out Octets;
-      Kind           : out Form;
-      Extra1, Extra2 : out Extra_Count)
-   with Global => null, Inline_Always
+   --  The head store writes sixteen bytes. With triples, only its
+   --  first 4+Extra1 bytes are live and the tail may overwrite the rest.
+   procedure Save
+     (T              : in out String;
+      O              : Natural;
+      Head, Tail     : Octets;
+      Kind           : Form;
+      Extra1, Extra2 : Extra_Count)
+   with
+     Inline_Always,
+     Pre  => T'Length - O >= 24 and Kind /= Scalar,
+     Post =>
+       T (T'First .. T'First - 1 + O) = T'Old (T'First .. T'First - 1 + O)
+       and then (if Kind = One_Group
+                 then
+                   T (T'First + O .. T'First + O + 7 + Extra1)
+                   = Head (1 .. 8 + Extra1)
+                 else
+                   T (T'First + O .. T'First + O + 3 + Extra1)
+                   = Head (1 .. 4 + Extra1)
+                   and T
+                         (T'First
+                          + O
+                          + 4
+                          + Extra1
+                          .. T'First + O + 7 + Extra1 + Extra2)
+                       = Tail (1 .. 4 + Extra2))
    is
-      Biased                     : constant Words :=
-        W (X xor B (Words'(others => 16#8000#)));
-      Multi                      : constant Bytes :=
-        B (Above (Biased, (others => 16#807F#)));
-      Triple                     : constant Bytes :=
-        B (Above (Biased, (others => 16#87FF#)));
-      Last, Middle, Pairs, First : Bytes;
-      Bits                       : Natural;
-      K1, K2                     : Pack_Key;
-
+      K : constant Positive := T'First + O;
    begin
-      Tail := (others => ASCII.NUL);
-      Extra2 := 0;
-      if All_Zero (Multi) then
-         Head := Store (Pack (W (X), W (X)));
-         Kind := One_Group;
-         Extra1 := 0;
+      T (K .. K + 15) := Head;
+      if Kind = Two_Groups then
+         T (K + 4 + Extra1 .. K + 15 + Extra1) := Tail (1 .. 12);
+      end if;
+   end Save;
+
+   function Read_Words (S : Wide_String; I : Natural) return Words
+   with
+     Inline_Always,
+     Pre  => S'Length - I >= 8,
+     Post =>
+       (for all J in Words'Range =>
+          UTF16_Transfer.Unit_At (S, I + J)
+          = UTF16_Lanes.Code (Read_Words'Result, J))
+   is
+      Y : constant Bytes := Load (S (S'First + I .. S'First + I + 7));
+      X : constant Words := W (Y);
+   begin
+      for J in Words'Range loop
+         pragma
+           Assert (Word_At (Y, J) = Wide_Character'Pos (S (S'First + I + J)));
+         pragma
+           Assert (Natural (X (J)) = Wide_Character'Pos (S (S'First + I + J)));
+         pragma
+           Assert
+             (UTF16_Transfer.Unit_At (S, I + J) = UTF16_Lanes.Code (X, J));
+         pragma
+           Loop_Invariant
+             (for all H in 0 .. J =>
+                UTF16_Transfer.Unit_At (S, I + H) = UTF16_Lanes.Code (X, H));
+      end loop;
+      return X;
+   end Read_Words;
+
+   procedure Convert_Eight
+     (S    : Wide_String;
+      I    : Natural;
+      T    : in out String;
+      O    : Natural;
+      Made : out Natural)
+   with
+     Inline_Always,
+     Pre  =>
+       S'Length - I >= 8
+       and then T'Length - O >= 24
+       and then Decoded (T, S, O, I),
+     Post =>
+       (if Made = 0
+        then Decoded (T, S, O, I)
+        else Made in 8 .. 24 and then Decoded (T, S, O + Made, I + 8))
+   is
+      use UTF16_Transfer;
+      X              : constant Words := Read_Words (S, I);
+      Head, Tail     : Octets;
+      Kind           : Form;
+      Extra1, Extra2 : Extra_Count;
+      K1, K2         : Pack_Key;
+      Before         : constant String := T
+      with Ghost;
+   begin
+      Encode_Group (X, Head, Tail, Kind, Extra1, Extra2, K1, K2);
+      if Kind = Scalar then
+         Made := 0;
          return;
       end if;
-      --  D800..DFFF share the top five bits.
-      if not All_Zero
-               (B
-                  (Equal
-                     (W (X and B (Words'(others => 16#F800#))),
-                      (others => 16#D800#))))
-      then
-         Head := Tail;
-         Kind := Scalar;
-         Extra1 := 0;
-         return;
-      end if;
-      --  Change the low byte from 0xxxxxxx to 10xxxxxx on multibyte
-      --  lanes. The second byte is either 110xxxxx or 10xxxxxx.
-      Last :=
-        (X and B (Words'(others => 127)))
-        or (Multi and B (Words'(others => 128)));
-      Last :=
-        Last
-        and (B (Words'(others => 16#FFFF#))
-             xor (Multi and B (Words'(others => 64))));
-      Middle :=
-        (B (Right (W (X), 6)) and B (Words'(others => 63)))
-        or (B (Words'(others => 192))
-            xor (Triple and B (Words'(others => 64))));
-      Pairs := Last or B (Left (W (Middle), 8));
-      if All_Zero (Triple) then
-         K1 := Mask (Pack (W (Multi), W (Multi))) mod 256;
-         Head := Store (Shuffle (Pairs, Two.Scatter (K1)));
-         Kind := One_Group;
-         Extra1 := Two.Extra (K1);
+      pragma
+        Assert
+          (for all J in Words'Range =>
+             Unit_At (S, I + J) = UTF16_Lanes.Code (X, J));
+      Save (T, O, Head, Tail, Kind, Extra1, Extra2);
+      Preserve_Bytes (Before, T, S, O, I);
+      if Kind = One_Group then
+         Advance
+           (S, I, T, O, X, 0, True, Offsets (K1, True), Head, 8 + Extra1);
+         Made := 8 + Extra1;
       else
-         First := B (Right (W (X), 12)) or B (Words'(others => 224));
-         Bits :=
-           Mask
-             ((Multi and B (Words'(others => 255)))
-              or (Triple and B (Words'(others => 16#FF00#))));
-         K1 := Bits mod 256;
-         K2 := Bits / 256;
-         Kind := Two_Groups;
-         Extra1 := Three.Extra (K1);
-         Extra2 := Three.Extra (K2);
-         Head :=
-           Store
-             (Shuffle
-                (B (Zip_Low (W (Pairs), W (First))), Three.Scatter (K1)));
-         Tail :=
-           Store
-             (Shuffle
-                (B (Zip_High (W (Pairs), W (First))), Three.Scatter (K2)));
+         Advance
+           (S, I, T, O, X, 0, False, Offsets (K1, False), Head, 4 + Extra1);
+         Advance
+           (S,
+            I,
+            T,
+            O + 4 + Extra1,
+            X,
+            4,
+            False,
+            Offsets (K2, False),
+            Tail,
+            4 + Extra2);
+         Made := 8 + Extra1 + Extra2;
       end if;
-   end Encode_Group;
+   end Convert_Eight;
 
    function Continuation (V : Natural) return Character
    is (Character'Val (128 + V mod 64));
+
+   --  Scalar tail and surrogate pairs, including pairs split across
+   --  a vector boundary. A lone low surrogate cannot continue a scalar
+   --  from the already decoded prefix.
+   procedure Convert_One
+     (S           : Wide_String;
+      I           : Natural;
+      T           : in out String;
+      O           : Natural;
+      Taken, Made : out Natural)
+   with
+     Inline_Always,
+     Pre  =>
+       I < S'Length
+       and then S'Length <= Natural'Last / 3
+       and then T'Length - O >= 3 * (S'Length - I)
+       and then Decoded (T, S, O, I),
+     Post =>
+       (if Taken = 0
+        then not UTF16_Model.Valid (S)
+        else
+          Taken <= S'Length - I
+          and then Made in Taken .. 3 * Taken
+          and then Decoded (T, S, O + Made, I + Taken))
+   is
+      use UTF16_Transfer;
+      J      : constant Positive := S'First + I;
+      K      : constant Positive := T'First + O;
+      V      : Natural := Wide_Character'Pos (S (J));
+      L      : Natural;
+      Before : constant String := T
+      with Ghost;
+   begin
+      Taken := 0;
+      Made := 0;
+      if V < 128 then
+         T (K) := Character'Val (V);
+         Made := 1;
+      elsif V < 2048 then
+         T (K) := Character'Val (192 + V / 64);
+         T (K + 1) := Continuation (V);
+         Made := 2;
+      elsif V not in 16#D800# .. 16#DFFF# then
+         T (K) := Character'Val (224 + V / 4096);
+         T (K + 1) := Continuation (V / 64);
+         T (K + 2) := Continuation (V);
+         Made := 3;
+      else
+         if V >= 16#DC00# or else J = S'Last then
+            Well_Formed (T, S, O, I);
+            pragma Assert (not UTF16_Model.Valid (S));
+            return;
+         end if;
+         L := Wide_Character'Pos (S (J + 1));
+         if L not in 16#DC00# .. 16#DFFF# then
+            pragma Assert (not UTF16_Model.Valid (S));
+            return;
+         end if;
+         V := 65536 + (V - 16#D800#) * 1024 + (L - 16#DC00#);
+         T (K) := Character'Val (240 + V / 262144);
+         T (K + 1) := Continuation (V / 4096);
+         T (K + 2) := Continuation (V / 64);
+         T (K + 3) := Continuation (V);
+         Preserve_Bytes (Before, T, S, O, I);
+         Pair (S, I, T, O, V);
+         Taken := 2;
+         Made := 4;
+         return;
+      end if;
+      Preserve_Bytes (Before, T, S, O, I);
+      Single (S, I, T, O, O + Made);
+      Taken := 1;
+   end Convert_One;
 
    procedure To_UTF8
      (Source  : Wide_String;
@@ -452,97 +565,57 @@ is
       Written : out Natural;
       Success : out Boolean)
    is
-      I              : Natural := 0;
-      O              : Natural;
-      Extra1, Extra2 : Extra_Count;
-      Kind           : Form;
-      Head, Tail     : Octets;
+      I           : Natural := 0;
+      O           : Natural;
+      Taken, Made : Natural;
    begin
       Written := 0;
       Success := False;
       while Source'Length - I >= Prefix.Size loop
          pragma Loop_Invariant (I <= Source'Length);
+         pragma Loop_Invariant (Decoded (Target, Source, I, I));
          pragma Loop_Variant (Increases => I);
          declare
-            J : constant Positive := Source'First + I;
-            K : constant Positive := Target'First + I;
+            J      : constant Positive := Source'First + I;
+            K      : constant Positive := Target'First + I;
+            Before : constant String := Target
+            with Ghost;
          begin
             exit when not Prefix.Plain (Source (J .. J + (Prefix.Size - 1)));
+            pragma
+              Assert
+                (for all H in Prefix.Wide'Range =>
+                   Wide_Character'Pos (Source (J + (H - 1))) < 128);
             Prefix.Compress
               (Source (J .. J + (Prefix.Size - 1)),
                Target (K .. K + (Prefix.Size - 1)));
+            Preserve_Bytes (Before, Target, Source, I, I);
+            UTF16_Transfer.Plain_Run (Source, Target, I, Prefix.Size);
             I := I + Prefix.Size;
          end;
       end loop;
       O := I;
       while I < Source'Length loop
          pragma Loop_Invariant (I <= Source'Length and then O in I .. 3 * I);
+         pragma Loop_Invariant (Decoded (Target, Source, O, I));
          pragma Loop_Variant (Increases => I);
-         declare
-            J    : constant Positive := Source'First + I;
-            K    : constant Positive := Target'First + O;
-            V, T : Natural;
-         begin
-            if Source'Length - I >= 8 then
-               Encode_Group
-                 (Load (Source (J .. J + 7)),
-                  Head,
-                  Tail,
-                  Kind,
-                  Extra1,
-                  Extra2);
-            else
-               Head := (others => ASCII.NUL);
-               Tail := Head;
-               Kind := Scalar;
-               Extra1 := 0;
-               Extra2 := 0;
+         if Source'Length - I >= 8 then
+            Convert_Eight (Source, I, Target, O, Made);
+         else
+            Made := 0;
+         end if;
+         if Made = 0 then
+            Convert_One (Source, I, Target, O, Taken, Made);
+            if Taken = 0 then
+               return;
             end if;
-            if Kind /= Scalar then
-               Target (K .. K + 15) := Head;
-               if Kind = Two_Groups then
-                  Target (K + 4 + Extra1 .. K + 15 + Extra1) := Tail (1 .. 12);
-                  O := O + 8 + Extra1 + Extra2;
-               else
-                  O := O + 8 + Extra1;
-               end if;
-               I := I + 8;
-            else
-               --  Scalar tail and surrogate pairs, including pairs split
-               --  across a vector boundary.
-               V := Wide_Character'Pos (Source (J));
-               if V < 128 then
-                  Target (K) := Character'Val (V);
-                  O := O + 1;
-               elsif V < 2048 then
-                  Target (K) := Character'Val (192 + V / 64);
-                  Target (K + 1) := Continuation (V);
-                  O := O + 2;
-               elsif V not in 16#D800# .. 16#DFFF# then
-                  Target (K) := Character'Val (224 + V / 4096);
-                  Target (K + 1) := Continuation (V / 64);
-                  Target (K + 2) := Continuation (V);
-                  O := O + 3;
-               else
-                  if V >= 16#DC00# or else J = Source'Last then
-                     return;
-                  end if;
-                  T := Wide_Character'Pos (Source (J + 1));
-                  if T not in 16#DC00# .. 16#DFFF# then
-                     return;
-                  end if;
-                  V := 65536 + (V - 16#D800#) * 1024 + (T - 16#DC00#);
-                  Target (K) := Character'Val (240 + V / 262144);
-                  Target (K + 1) := Continuation (V / 4096);
-                  Target (K + 2) := Continuation (V / 64);
-                  Target (K + 3) := Continuation (V);
-                  I := I + 1;
-                  O := O + 4;
-               end if;
-               I := I + 1;
-            end if;
-         end;
+         else
+            Taken := 8;
+         end if;
+         I := I + Taken;
+         O := O + Made;
       end loop;
+      Complete (Target, Source, O, I);
       Written := O;
       Success := True;
    end To_UTF8;

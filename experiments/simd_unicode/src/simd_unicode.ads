@@ -27,6 +27,9 @@ is
                               (Source, Target, Source'Length, Written)
                  else Written = 0);
 
+   --  Reserve three bytes per input unit. On success the first
+   --  Written bytes are valid UTF-8 and decode to the entire source.
+   --  An unpaired surrogate fails the conversion with Written = 0.
    procedure To_UTF8
      (Source  : Wide_String;
       Target  : in out String;
@@ -37,7 +40,18 @@ is
        Source'Length <= Natural'Last / 3
        and then Target'Length >= 3 * Source'Length,
      Post =>
-       (if Success
-        then Written in Source'Length .. 3 * Source'Length
-        else Written = 0);
+       Success = UTF16_Model.Valid (Source)
+       and then (if Success
+                 then
+                   Written in Source'Length .. 3 * Source'Length
+                   and then UTF8_Model.Valid
+                              (Target
+                                 (Target'First .. Target'First - 1 + Written))
+                   and then UTF16_Model.Decoded
+                              (Target
+                                 (Target'First .. Target'First - 1 + Written),
+                               Source,
+                               Written,
+                               Source'Length)
+                 else Written = 0);
 end SIMD_Unicode;

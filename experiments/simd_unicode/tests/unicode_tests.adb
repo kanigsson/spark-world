@@ -210,5 +210,31 @@ begin
          Compare (S);
       end;
    end loop;
+   --  Both twelve-byte halves are live, including the final destination
+   --  byte at Positive'Last. Exercise both sides of the surrogate range.
+   declare
+      T        : constant Wide_String (Max - 7 .. Max) :=
+        (Max - 7 .. Max - 4 => Word (16#D7FF#),
+         Max - 3 .. Max     => Word (16#E000#));
+      R        : String (Max - 23 .. Max);
+      Expected : constant String :=
+        Ada.Strings.UTF_Encoding.Wide_Wide_Strings.Encode
+          ((1 .. 4 => Wide_Wide_Character'Val (16#D7FF#),
+            5 .. 8 => Wide_Wide_Character'Val (16#E000#)));
+   begin
+      To_UTF8 (T, R, N, OK);
+      Check
+        (OK and then N = R'Length and then R = Expected, "full UTF-8 store");
+      Reject
+        (Wide_String'(1 .. 8 => 'x')
+         & Word (16#D800#)
+         & Word (16#D800#)
+         & Word (16#DC00#));
+      Reject
+        (Wide_String'(1 .. 8 => 'x')
+         & Word (16#DC00#)
+         & Word (16#D800#)
+         & Word (16#DC00#));
+   end;
    Report;
 end Unicode_Tests;

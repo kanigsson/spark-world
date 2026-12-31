@@ -228,40 +228,102 @@ is
       return Result;
    end Build;
 
-   --  Pairs have one bit per word (needs a second byte). Triples
-   --  have two (needs a second, needs a third), for four words.
+   function Offsets (K : Pack_Key; Pairs : Boolean) return Stops is
+      P : Stops := (others => 0);
+   begin
+      for J in 1 .. Group_Length (Pairs) loop
+         P (J) := P (J - 1) + Pack_Width (K, Pairs, J - 1);
+         pragma
+           Loop_Invariant
+             (P (0) = 0
+                and (for all H in 1 .. J =>
+                       P (H) = P (H - 1) + Pack_Width (K, Pairs, H - 1)
+                       and P (H) in H .. H * (if Pairs then 2 else 3)));
+      end loop;
+      return P;
+   end Offsets;
+
+   procedure Preserve_Moves (Old, M : Bytes; P : Stops; J, D : Positive)
+   with
+     Ghost,
+     Pre  =>
+       J <= 8
+       and then D <= 4
+       and then (for all H in 1 .. J - 1 =>
+                   P (H) <= P (J - 1)
+                   and Moves (Old, P (H - 1), P (H), (H - 1) * D))
+       and then (for all L in 0 .. P (J - 1) - 1 => Old (L) = M (L)),
+     Post =>
+       (for all H in 1 .. J - 1 => Moves (M, P (H - 1), P (H), (H - 1) * D))
+   is
+   begin
+      for H in 1 .. J - 1 loop
+         declare
+            A : constant Natural := P (H - 1);
+            L : constant Natural := P (H);
+         begin
+            pragma Assert (Moves (Old, A, L, (H - 1) * D));
+            pragma Assert (M (A) = Old (A));
+            pragma Assert (if L - A >= 2 then M (A + 1) = Old (A + 1));
+            pragma Assert (if L - A = 3 then M (A + 2) = Old (A + 2));
+            pragma Assert (Moves (M, A, L, (H - 1) * D));
+         end;
+         pragma
+           Loop_Invariant
+             (for all K in 1 .. H => Moves (M, P (K - 1), P (K), (K - 1) * D));
+      end loop;
+   end Preserve_Moves;
+
+   function Scatter (K : Pack_Key; Pairs : Boolean) return Bytes
+   with Post => Scatters (Scatter'Result, Offsets (K, Pairs), Pairs)
+   is
+      M    : Bytes := (others => 255);
+      P    : constant Stops := Offsets (K, Pairs);
+      D    : constant Span := Spacing (Pairs);
+      Prev : Bytes
+      with Ghost;
+   begin
+      for J in 1 .. Group_Length (Pairs) loop
+         declare
+            A : constant Natural := P (J - 1);
+            W : constant Span := P (J) - A;
+            F : constant Natural := (J - 1) * D;
+         begin
+            Prev := M;
+            M (A) := Unsigned_8 (F + (W - 1));
+            if W >= 2 then
+               M (A + 1) := Unsigned_8 (F + (W - 2));
+            end if;
+            if W = 3 then
+               M (A + 2) := Unsigned_8 (F);
+            end if;
+            pragma Assert (Moves (M, A, P (J), F));
+            pragma Assert (for all L in 0 .. A - 1 => M (L) = Prev (L));
+            Preserve_Moves (Prev, M, P, J, D);
+         end;
+         pragma
+           Loop_Invariant
+             (for all H in 1 .. J =>
+                P (H) <= P (J) and Moves (M, P (H - 1), P (H), (H - 1) * D));
+      end loop;
+      return M;
+   end Scatter;
+
    function Build (Pairs : Boolean) return Encoder is
+      pragma
+        Annotate (GNATprove, Hide_Info, "Expression_Function_Body", Scatters);
       Result : Encoder :=
         (Scatter => (others => (others => 16#FF#)), Extra => (others => 0));
-      Lanes  : constant Positive := (if Pairs then 8 else 4);
-      Stride : constant Positive := 16 / Lanes;
+      N      : constant Group_Size := Group_Length (Pairs);
    begin
       for K in Pack_Key loop
-         declare
-            N    : Natural := 0;
-            Code : Natural := K;
-         begin
-            for Lane in 0 .. Lanes - 1 loop
-               pragma
-                 Loop_Invariant (N in Lane .. (if Pairs then 2 else 3) * Lane);
-               declare
-                  Width : constant Positive :=
-                    (if Pairs
-                     then 1 + Code mod 2
-                     elsif Code mod 4 >= 2
-                     then 3
-                     else 1 + Code mod 2);
-               begin
-                  for J in 0 .. Width - 1 loop
-                     Result.Scatter (K) (N + J) :=
-                       Unsigned_8 (Lane * Stride + Width - 1 - J);
-                  end loop;
-                  N := N + Width;
-                  Code := Code / (if Pairs then 2 else 4);
-               end;
-            end loop;
-            Result.Extra (K) := N - Lanes;
-         end;
+         Result.Scatter (K) := Scatter (K, Pairs);
+         Result.Extra (K) := Offsets (K, Pairs) (N) - N;
+         pragma
+           Loop_Invariant
+             (for all H in 0 .. K =>
+                Scatters (Result.Scatter (H), Offsets (H, Pairs), Pairs)
+                and Result.Extra (H) + N = Offsets (H, Pairs) (N));
       end loop;
       return Result;
    end Build;

@@ -84,6 +84,21 @@ is
        and At_Byte (S, I - 2) < 16#E0#
        and At_Byte (S, I - 1) < 16#C0#);
 
+   --  Consuming one complete scalar preserves a character boundary
+   --  and discharges each local check in the consumed range.
+   procedure Consume (S : String; I : Offset; W : Natural)
+   with
+     Pre  =>
+       I < Position (S'Length)
+       and then Boundary (S, I)
+       and then W = Next (S, I)
+       and then W /= 0,
+     Post =>
+       I + Position (W) <= Position (S'Length)
+       and then Boundary (S, I + Position (W))
+       and then (for all J in Offset range I .. I + Position (W) - 1 =>
+                   Valid_At (S, J));
+
    --  Original bytes, including ASCII payloads, with NUL padding.
    function Raw (S : String; I : Position) return Octet
    is (if I in 0 .. Position (S'Length) - 1
