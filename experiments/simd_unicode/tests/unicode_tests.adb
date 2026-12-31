@@ -1,0 +1,195 @@
+with Ada.Strings.UTF_Encoding.Wide_Wide_Strings;
+with Fast_Strings;
+with SIMD_Unicode; use SIMD_Unicode;
+with Test_Checks;  use Test_Checks;
+with Interfaces;   use Interfaces;
+
+procedure Unicode_Tests is
+   function Byte (N : Natural) return Character
+   is (Character'Val (N));
+   function Word (N : Natural) return Wide_Character
+   is (Wide_Character'Val (N));
+   procedure Exercise (S : String; Expected : Wide_String) is
+      T  : Wide_String (Positive'Last - (S'Length - 1) .. Positive'Last);
+      R  : String (13 .. 12 + 3 * Expected'Length);
+      N  : Natural;
+      OK : Boolean;
+   begin
+      Check (Is_UTF8 (S), "valid UTF-8 length" & S'Length'Image);
+      To_UTF16 (S, T, N, OK);
+      Check
+        (OK
+         and then N = Expected'Length
+         and then T (T'First .. T'First + (N - 1)) = Expected,
+         "decode" & S'Length'Image);
+      To_UTF8 (Expected, R, N, OK);
+      Check
+        (OK and then N = S'Length and then R (13 .. 12 + N) = S,
+         "encode" & S'Length'Image);
+   end Exercise;
+
+   --  Compare against GNAT's UTF-8 encoder and independently construct
+   --  the expected UTF-16 units, including every supplementary scalar.
+   procedure Scalars (Input : Wide_Wide_String) is
+      S        : constant String :=
+        Ada.Strings.UTF_Encoding.Wide_Wide_Strings.Encode (Input);
+      Expected : Wide_String (1 .. 2 * Input'Length);
+      N, V     : Natural := 0;
+   begin
+      for C of Input loop
+         V := Wide_Wide_Character'Pos (C);
+         if V < 65536 then
+            N := N + 1;
+            Expected (N) := Word (V);
+         else
+            Expected (N + 1) := Word (16#D800# + (V - 65536) / 1024);
+            Expected (N + 2) := Word (16#DC00# + V mod 1024);
+            N := N + 2;
+         end if;
+      end loop;
+      Exercise (S, Expected (1 .. N));
+   end Scalars;
+
+   procedure Compare (S : String) is
+      T     : Wide_String (7 .. 6 + S'Length);
+      N     : Natural;
+      OK    : Boolean;
+      Valid : constant Boolean := Fast_Strings.Is_UTF8 (S);
+   begin
+      Check (Is_UTF8 (S) = Valid, "validation" & S'Length'Image);
+      To_UTF16 (S, T, N, OK);
+      Check (OK = Valid and (Valid or N = 0), "decode status");
+   end Compare;
+
+   procedure Reject (S : Wide_String) is
+      R  : String (1 .. 3 * S'Length);
+      N  : Natural;
+      OK : Boolean;
+   begin
+      To_UTF8 (S, R, N, OK);
+      Check (not OK and N = 0, "unpaired surrogate");
+   end Reject;
+
+   State  : Unsigned_32 := 123;
+   function Random return Natural is
+   begin
+      State := 1664525 * State + 1013904223;
+      return Natural (Shift_Right (State, 8));
+   end Random;
+   Block  : Wide_Wide_String (1 .. 257);
+   N, V   : Natural := 0;
+   Sample : String (1 .. 133);
+   Widths : constant array (0 .. 3) of Natural :=
+     (65, 16#6C1#, 16#5B57#, 16#10400#);
+   Max    : constant Positive := Positive'Last;
+   Empty  : Wide_String (1 .. 0);
+   OK     : Boolean;
+begin
+   Start ("SIMD Unicode", Stop_On_Fail => True);
+   To_UTF16 ("", Empty, N, OK);
+   Check (OK and N = 0);
+   To_UTF8 (Empty, Sample, N, OK);
+   Check (OK and N = 0);
+   --  GNAT rejects these two noncharacters even though both are scalars.
+   Exercise
+     (Byte (239)
+      & Byte (191)
+      & Byte (190)
+      & Byte (239)
+      & Byte (191)
+      & Byte (191),
+      Word (65534) & Word (65535));
+   for C in 0 .. 16#10FFFF# loop
+      if C not in 16#D800# .. 16#DFFF# | 65534 .. 65535 then
+         N := N + 1;
+         Block (N) := Wide_Wide_Character'Val (C);
+         if N = Block'Length then
+            Scalars (Block);
+            N := 0;
+         end if;
+      end if;
+   end loop;
+   Scalars (Block (1 .. N));
+
+   --  Every sequence of eight widths, including all packing patterns.
+   for Pattern in 0 .. 65535 loop
+      V := Pattern;
+      for J in 1 .. 8 loop
+         Block (J) := Wide_Wide_Character'Val (Widths (V mod 4) + J);
+         V := V / 4;
+      end loop;
+      Scalars (Block (1 .. 8));
+      Compare (Byte (Pattern / 256) & Byte (Pattern mod 256));
+   end loop;
+   --  Exercise the long ASCII path and both sides of its boundary.
+   for I in 254 .. 515 loop
+      declare
+         S : constant String (1 .. I) := (others => ASCII.DEL);
+         T : constant Wide_String (1 .. I) := (others => Word (127));
+      begin
+         Exercise (S, T);
+         Exercise (S & Byte (194) & Byte (128), T & Word (128));
+         Compare (S & Byte (240) & Byte (144) & Byte (128));
+         Reject (T & Word (16#D800#));
+      end;
+   end loop;
+   for I in 0 .. 129 loop
+      declare
+         Prefix : constant String (1 .. I) := (others => 'a');
+         W      : constant Wide_String (1 .. I) := (others => 'a');
+         S      : constant String (Max - I - 3 .. Max) :=
+           Prefix & Byte (240) & Byte (144) & Byte (128) & Byte (128);
+         T      : constant Wide_String (Max - I - 1 .. Max) :=
+           W & Word (16#D800#) & Word (16#DC00#);
+      begin
+         Exercise (S, T);
+         for J in 1 .. 3 loop
+            Compare (S (S'First .. Max - J));
+         end loop;
+         Reject (W & Word (16#D800#));
+         Reject (W & Word (16#DC00#) & W);
+         Reject (W & Word (16#DBFF#) & 'b' & W);
+         for Lead in 192 .. 255 loop
+            for Second in 128 .. 191 loop
+               Sample := (others => 'x');
+               N := I + 1;
+               Sample (N) := Byte (Lead);
+               Sample (N + 1) := Byte (Second);
+               if Lead >= 224 then
+                  Sample (N + 2) := Byte (128);
+               end if;
+               if Lead >= 240 then
+                  Sample (N + 3) := Byte (128);
+               end if;
+               Compare (Sample);
+            end loop;
+         end loop;
+      end;
+   end loop;
+   for I in 1 .. 10000 loop
+      N := 1 + Random mod Block'Length;
+      for C of Block (1 .. N) loop
+         V := Random mod 4;
+         V :=
+           Random
+           mod (case V is
+                  when 0      => 128,
+                  when 1      => 2048,
+                  when 2      => 65536,
+                  when others => 16#110000#);
+         C :=
+           Wide_Wide_Character'Val
+             (if V in 16#D800# .. 16#DFFF# | 65534 .. 65535 then 0 else V);
+      end loop;
+      Scalars (Block (1 .. N));
+      declare
+         S : String :=
+           Ada.Strings.UTF_Encoding.Wide_Wide_Strings.Encode (Block (1 .. N));
+      begin
+         V := 1 + Random mod S'Length;
+         S (V) := Byte (Random mod 256);
+         Compare (S);
+      end;
+   end loop;
+   Report;
+end Unicode_Tests;

@@ -1,0 +1,118 @@
+# SIMD Unicode in SPARK
+
+An x86-64 experiment based on section 4 of Daniel Lemire's
+[Unicode at Gigabytes per Second](https://arxiv.org/pdf/2111.08692).
+The Ada code calls GNAT vector intrinsics directly. No C or C++ library
+is needed to use the transcoder.
+
+## Using it
+
+Build with GNAT on a little-endian x86-64 CPU with SSSE3 and SSE4.1.
+The project uses `-march=native`, so run the resulting binary on a
+compatible CPU. Add `with "simd_unicode.gpr"` to a local client project.
+
+```ada
+declare
+   Input : constant String := "caf" & Character'Val (195) & Character'Val (169);
+   Buffer : Wide_String (1 .. Input'Length) := (others => Wide_Character'First);
+   N : Natural;
+   OK : Boolean;
+begin
+   SIMD_Unicode.To_UTF16 (Input, Buffer, N, OK);
+   if OK then
+      --  Buffer (1 .. N) holds four UTF-16 code units.
+      pragma Assert (N = 4 and then Buffer (4) = Wide_Character'Val (233));
+   end if;
+end;
+```
+
+`String` holds UTF-8 bytes. `Wide_String` holds native UTF-16 code units,
+including surrogate pairs. NUL and U+FEFF are data. The routines do no
+normalization or byte swapping. A malformed input fails the whole conversion.
+Reserve one word per input byte for `To_UTF16` and three bytes per input
+word for `To_UTF8`. Both accept slices. Vector stores can write past the
+logical end within the supplied capacity. Use the first `Written` elements
+only on success. See [the API](src/simd_unicode.ads).
+
+## Algorithm and proof boundary
+
+* `Is_UTF8` uses three nibble lookups and checks the required continuation
+  positions in parallel. The validation constants follow the lookup4
+  algorithm in [simdutf](https://github.com/simdutf/simdutf/tree/v9.5.1)
+  under [its MIT license](LICENSE-simdutf).
+* `To_UTF16` validates 64-byte blocks and uses the 12-bit end mask to
+  select a shuffle and a byte count. [Layouts](src/layouts.adb) builds
+  all 4,096 entries and 209 gather masks at elaboration. The paths decode
+  six characters of one or two bytes, four of up to three bytes, or three
+  of up to four bytes. The last path emits surrogate pairs per lane.
+  The implementation recomputes the mask per group and overlaps successive
+  windows at character boundaries. The final window gets an explicit
+  truncation check before any zero padding.
+* `To_UTF8` packs eight words with one shuffle for one- and two-byte
+  characters or two shuffles for groups containing three-byte characters.
+  It handles surrogate pairs and the short tail one scalar at a time.
+* The 256-element ASCII prefix loops and 64-byte widening path use
+  ordinary SPARK reductions and conversions. Their contracts describe
+  ASCII recognition and the exact
+  value of every output element.
+* The other contracts cover safety, termination, progress and length
+  bounds. Full Unicode validity and the correspondence of the SIMD output
+  to the input scalars remain unproved. GNATprove ignores the vector
+  representation pragmas. It checks the conversions for size, alignment
+  and type suitability. The imported operations in [Vectors](src/vectors.ads)
+  are trusted, including the 16-bit result range of the mask operation.
+  No CPU dispatch or portable fallback is supplied.
+
+## Checking it
+
+```sh
+make build test test-contracts
+make flow prove format-check
+```
+
+The tests compare UTF-8 validation with [fast_strings](../../libs/fast_strings/README.md)
+and conversion with GNAT's encoder and independently constructed UTF-16.
+They cover every Unicode scalar, all 65,536 sequences of eight UTF-8 widths,
+all two-byte inputs, lead and second byte pairs across block boundaries,
+mutations, unpaired surrogates and slices ending at Positive'Last. U+FFFE
+and U+FFFF are checked explicitly because GNAT's encoder rejects them.
+
+## Comparing implementations
+
+Use a matching G++ with C++17, ICU development headers and libraries
+(`pkg-config icu-uc`), and the full
+[simdutf 9.5.1 source tree](https://github.com/simdutf/simdutf/releases/tag/v9.5.1).
+The tree includes the original u8u16 competitor.
+
+```sh
+make bench-build SIMDUTF=/path/to/simdutf-9.5.1
+taskset -c 4 ./obj/bench/run_bench > results.csv
+```
+
+`make bench` builds and runs without pinning a core. Local overrides for
+`SIMDUTF`, `ICU_CFLAGS`, `ICU_LIBS` and `CXX` can go in ignored `local.mk`.
+The benchmark checks output before timing and reports median input GiB/s
+over seven batches of 256 calls. Each sample repeats a short phrase to just
+over or exactly 64 KiB of UTF-8. The UTF-16 input has the same content.
+Input generation, memory allocation and result comparisons are outside
+the timed loop. Conversion includes validation in both directions.
+Only validation overlaps with fast_strings. ICU supplies the two conversions
+and u8u16 supplies UTF-8 to UTF-16. See [the driver](bench/compare.cpp)
+for the exact inputs and calls.
+
+## Local measurements
+
+On a Ryzen 9 3950X with GCC 16.2.1, the following medians are in input
+GiB/s. Each cell is the median of three runs pinned to CPU 4. The
+[full measurements](bench/ryzen-3950x.csv) include all seven samples,
+simdutf 9.5.1 Westmere and fallback, and u8u16.
+
+| Operation and sample | SPARK | fast_strings | simdutf Haswell | ICU 74.2 |
+|---|---:|---:|---:|---:|
+| Validate mixed UTF-8 | 6.14 | 6.65 | 18.27 | — |
+| ASCII UTF-8 to UTF-16 | 23.02 | — | 22.74 | 1.01 |
+| Chinese UTF-8 to UTF-16 | 1.97 | — | 4.01 | 1.32 |
+| Mixed UTF-8 to UTF-16 | 0.91 | — | 2.74 | 1.20 |
+| ASCII UTF-16 to UTF-8 | 51.95 | — | 41.88 | 3.98 |
+| Chinese UTF-16 to UTF-8 | 1.80 | — | 6.91 | 1.14 |
+| Mixed UTF-16 to UTF-8 | 1.73 | — | 4.14 | 1.99 |

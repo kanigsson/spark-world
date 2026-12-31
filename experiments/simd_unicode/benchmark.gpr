@@ -1,0 +1,10 @@
+with "simd_unicode.gpr";
+with "../../libs/fast_strings/fast_strings.gpr";
+project Benchmark is
+   for Source_Dirs use ("bench");
+   for Object_Dir use "obj/bench";
+   for Main use ("run_bench.adb");
+   package Compiler is
+      for Default_Switches ("Ada") use ("-gnat2022", "-O3", "-march=native");
+   end Compiler;
+end Benchmark;

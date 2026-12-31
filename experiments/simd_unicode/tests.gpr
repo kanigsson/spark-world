@@ -1,0 +1,11 @@
+with "simd_unicode.gpr";
+with "../../libs/fast_strings/fast_strings.gpr";
+with "../../tools/testing/testing.gpr";
+project Tests is
+   for Source_Dirs use ("tests");
+   for Object_Dir use "obj/tests-" & SIMD_Unicode.Mode;
+   for Main use ("unicode_tests.adb");
+   package Compiler is
+      for Default_Switches ("Ada") use ("-gnat2022", "-gnata", "-O2");
+   end Compiler;
+end Tests;
