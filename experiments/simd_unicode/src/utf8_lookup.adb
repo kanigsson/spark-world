@@ -84,6 +84,8 @@ is
          and Shuffle (High_Next, Upper (D)));
    end Flags;
 
+   --  The high bit survives unsigned saturating subtraction exactly
+   --  for B >= E0 or A >= F0. Saturation prevents underflow setting it.
    function Required (A, B : Bytes) return Bytes
    with
      Inline_Always,
@@ -91,8 +93,8 @@ is
    is
    begin
       return
-        (((B and Greater (B, (others => 16#DF#)))
-          or (A and Greater (A, (others => 16#EF#))))
+        ((Saturating_Sub (B, (others => 16#60#))
+          or Saturating_Sub (A, (others => 16#70#)))
          and Bytes'(others => 128));
    end Required;
 

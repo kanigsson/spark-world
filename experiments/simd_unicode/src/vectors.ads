@@ -90,6 +90,14 @@ is
        (for all I in Bytes'Range =>
           Greater'Result (I)
           = (if (X (I) xor 128) > (Y (I) xor 128) then 16#FF# else 0));
+   function Saturating_Sub (X, Y : Bytes) return Bytes
+   with
+     Inline_Always,
+     Global => null,
+     Post   =>
+       (for all I in Lane =>
+          Saturating_Sub'Result (I)
+          = (if X (I) > Y (I) then X (I) - Y (I) else 0));
    function Equal (X, Y : Words) return Words
    with
      Inline_Always,
@@ -262,6 +270,11 @@ private
         Import,
         Convention    => Intrinsic,
         External_Name => "__builtin_ia32_pcmpgtb128";
+      function Saturating_Sub (X, Y : Native_Bytes) return Native_Bytes
+      with
+        Import,
+        Convention    => Intrinsic,
+        External_Name => "__builtin_ia32_psubusb128";
       function Equal (X, Y : Native_Words) return Native_Words
       with
         Import,
@@ -332,6 +345,9 @@ private
    with SPARK_Mode => Off;
    function Greater (X, Y : Bytes) return Bytes
    is (View (HW.Greater (Native (X), Native (Y))))
+   with SPARK_Mode => Off;
+   function Saturating_Sub (X, Y : Bytes) return Bytes
+   is (View (HW.Saturating_Sub (Native (X), Native (Y))))
    with SPARK_Mode => Off;
    function Equal (X, Y : Words) return Words
    is (View (HW.Equal (Native (X), Native (Y))))

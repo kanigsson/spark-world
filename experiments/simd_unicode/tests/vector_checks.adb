@@ -15,6 +15,26 @@ begin
       Check (All_Zero (X) = (M = 0), "zero test");
    end loop;
 
+   --  Each lane sees all 65,536 operand pairs. Vary the lanes to
+   --  expose any accidental permutation or broadcast.
+   for U in Unsigned_8 loop
+      for V in Unsigned_8 loop
+         for I in Lane loop
+            X (I) := U + Unsigned_8 (I);
+            Y (I) := V - Unsigned_8 (I);
+         end loop;
+         declare
+            R : constant Bytes := Saturating_Sub (X, Y);
+         begin
+            Check
+              ((for all I in Lane =>
+                  Integer (R (I))
+                  = Integer'Max (0, Integer (X (I)) - Integer (Y (I)))),
+               "unsigned saturating subtraction");
+         end;
+      end loop;
+   end loop;
+
    for I in Lane loop
       X (I) := Unsigned_8 (I + 1);
       Y (I) := Unsigned_8 (I + 17);

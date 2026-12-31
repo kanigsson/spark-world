@@ -44,8 +44,19 @@ is
       return R;
    end From_Units;
 
+   function As_Bytes (X : Words) return Bytes
+   with
+     Inline_Always,
+     Post => (for all I in Words'Range => Word_At (As_Bytes'Result, I) = X (I))
+   is
+   begin
+      return Split (X);
+   end As_Bytes;
+
+   --  Convert freshly loaded words directly. A register round trip here
+   --  makes GCC spill the input before the UTF-16 comparisons.
    function Load (X : Units) return Bytes
-   is (B (From_Units (X)));
+   is (As_Bytes (From_Units (X)));
 
    function To_Units (X : Words) return Units
    with
@@ -69,8 +80,11 @@ is
    function W (X : Bytes) return Words
    is (Join (X));
 
+   --  For SIMD results the native view keeps the shift and mask in
+   --  registers. With As_Bytes (X) alone GCC spills each shifted vector
+   --  and reloads its halves separately in the UTF-8 lookup loop.
    function B (X : Words) return Bytes
-   is (Split (X));
+   is (As_Bytes (View (Native (X))));
 
    function L (X : Bytes) return Longs
    is (As_Longs (X));

@@ -88,6 +88,16 @@ three byte classes agree with the source and the accumulated error vector
 is zero exactly when the whole prefix passed the local checks. All ASCII
 bytes have the same effect on that history.
 
+For each lane, the validator subtracts `0x60` from the byte two places
+back and `0x70` from the byte three places back. Unsigned saturating
+subtraction clamps negative results to zero. The high bit of the combined
+result therefore marks exactly the `0xE0` and `0xF0` thresholds for a
+required continuation. The proof uses the lane contract of `PSUBUSB`.
+The high-nibble lookups use a word shift followed by a mask. The proved
+identity `View (Native (X)) = X` in [Vectors](src/vectors.ads) lets
+the word-to-byte conversion use the native register type so GCC can
+keep the shift result in a vector register.
+
 A lead at the end of the input can still be waiting for a continuation.
 The validator therefore always checks a padded register, even when the
 input ends on a register boundary. The first NUL detects truncation.
@@ -186,8 +196,9 @@ It uses `-O2 -gnata` because those checks can take quadratic time. The native
 benchmark omits ghost code and contract evaluation.
 
 [Vector checks](tests/vector_checks.adb) exercise all 65,536 movemasks,
-all 256 shuffle selectors, both signed saturation limits, shifts and
-block boundaries. The codec tests compare UTF-8 validation with
+all 256 shuffle selectors, all 65,536 unsigned subtraction pairs in
+each lane, both signed saturation limits, shifts and block boundaries.
+The codec tests compare UTF-8 validation with
 [fast_strings](../../libs/fast_strings/README.md)
 and conversion with GNAT's encoder and independently constructed UTF-16.
 They cover every Unicode scalar, all 65,536 sequences of eight UTF-8 widths,
@@ -219,6 +230,26 @@ and u8u16 supplies UTF-8 to UTF-16. See [the driver](bench/compare.cpp)
 for the exact inputs and calls.
 
 ## Local measurements
+
+### 128-bit optimization
+
+On a Ryzen 9 3950X with GCC 16.2.1, mixed UTF-8 validation improved
+by 43% over the proved baseline. The table gives median input GiB/s
+from five runs per build pinned to CPU 4. The last two columns are
+simdutf 9.5.1 backends measured alongside the optimized code.
+
+| Mixed text | `1fe0001` | Optimized | fast_strings | Westmere | Haswell |
+|---|---:|---:|---:|---:|---:|
+| Validate UTF-8 | 6.542 | 9.340 | 6.577 | 9.053 | 18.093 |
+| UTF-8 to UTF-16 | 0.783 | 0.845 | — | 2.420 | 2.710 |
+| UTF-16 to UTF-8 | 1.573 | 1.663 | — | 3.584 | 4.085 |
+
+Across the six non-ASCII samples, median validation rates rose by
+42–44% and UTF-8 to UTF-16 rates by 6–17%. UTF-16 to UTF-8 improved
+on mixed text but slowed on emoji from 0.534 to 0.523 GiB/s.
+The ASCII results varied little relative to the spread across runs.
+
+### Initial implementation
 
 These measurements cover the initial implementation at `948a0fc`,
 before the vector proofs. They were taken on a Ryzen 9 3950X with
