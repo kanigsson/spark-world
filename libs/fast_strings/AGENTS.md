@@ -18,7 +18,8 @@ Keep the root and validation dependencies pure. FS_Codecs is internal.
 The portable validator's Equivalent lemma connects the old byte rules to
 the shared scalar parser. Test both backends and both contract modes when
 changing validation or conversion. The reference decoder in tests must
-stay independent. Run the comparison driver in experiments/simd_unicode.
+stay independent. Run `make bench-unicode` for Unicode comparisons. Keep
+C++ and external Unicode dependencies confined to that benchmark.
 
 The trusted x86 boundary consists of CPU detection and individual
 intrinsics. Keep vector_type private to register types. GNAT miscompiled

@@ -1,0 +1,9 @@
+with "fast_strings.gpr";
+project Unicode_Benchmark is
+   for Source_Dirs use ("bench/unicode");
+   for Object_Dir use "obj/bench-unicode";
+   for Main use ("run_bench.adb");
+   package Compiler is
+      for Default_Switches ("Ada") use ("-gnat2022", "-O3", "-march=native");
+   end Compiler;
+end Unicode_Benchmark;

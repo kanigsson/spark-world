@@ -69,6 +69,29 @@ bench-std:
 	  -cargs:C -O3 -march=native -cargs:C++ -O3 -march=native
 	./obj/bench-native/library_bench
 
+# Use a simdutf source release for both the library and the paper's
+# u8u16 competitor. The latter contains C++ despite the .c suffix.
+SIMDUTF ?=
+ICU_CFLAGS ?= $(shell pkg-config --cflags icu-uc)
+ICU_LIBS ?= $(shell pkg-config --libs icu-uc)
+# Keep all three x86 host-compatible implementations in a native build.
+UNICODE_CXXFLAGS = -std=c++17 -O3 -march=native -I$(SIMDUTF)/include \
+  -DSIMDUTF_IMPLEMENTATION_WESTMERE=1 -DSIMDUTF_IMPLEMENTATION_FALLBACK=1
+U8U16 = $(SIMDUTF)/benchmarks/competition/u8u16
+
+.PHONY: bench-unicode bench-unicode-build
+bench-unicode-build:
+	@test -f "$(U8U16)/libu8u16_LE.c" || { echo "Set SIMDUTF to the simdutf source tree"; exit 1; }
+	mkdir -p obj/bench-unicode
+	$(CXX) $(UNICODE_CXXFLAGS) -I$(SIMDUTF)/src -c $(SIMDUTF)/src/simdutf.cpp -o obj/bench-unicode/simdutf.o
+	$(CXX) $(UNICODE_CXXFLAGS) -I$(U8U16) -c bench/unicode/u8u16.cpp -o obj/bench-unicode/u8u16.o
+	$(CXX) $(UNICODE_CXXFLAGS) $(ICU_CFLAGS) -c bench/unicode/compare.cpp -o obj/bench-unicode/compare.o
+	# Force relinking because the three external objects are outside GPR.
+	$(GPRBUILD) -p -f -P unicode_benchmark.gpr -j$(JOBS) -XMODE=native -largs \
+	  $(addprefix $(CURDIR)/obj/bench-unicode/,compare.o simdutf.o u8u16.o) $(ICU_LIBS) -lstdc++
+bench-unicode: bench-unicode-build
+	./obj/bench-unicode/run_bench
+
 # Pinned checks for the byte tables and their consumers.
 BYTE_UNITS := fast_strings-maps.adb fast_strings-caseless.adb
 .PHONY: test-bytes prove-bytes

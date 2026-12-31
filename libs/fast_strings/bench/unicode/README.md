@@ -1,24 +1,22 @@
 # Comparing Unicode implementations
 
-The original SIMD Unicode experiment now ships in
-[Fast_Strings](../../libs/fast_strings/README.md). This directory keeps the
-x86 comparison driver, external dependencies and historical measurements.
-See the [algorithm, contracts and proofs](../../libs/fast_strings/UNICODE.md).
-The build, test and proof targets delegate to the library.
+This x86-64 benchmark compares [Fast_Strings](../../README.md) with
+simdutf, ICU and u8u16. See the [algorithm, contracts and proofs](../../UNICODE.md).
 
-## Comparing implementations
+## Running the benchmark
 
+Run the commands from `libs/fast_strings` with the x86 backend.
 Use a matching G++ with C++17, ICU development headers and libraries
 (`pkg-config icu-uc`), and the full
 [simdutf 9.5.1 source tree](https://github.com/simdutf/simdutf/releases/tag/v9.5.1).
 The tree includes the original u8u16 competitor.
 
 ```sh
-make bench-build SIMDUTF=/path/to/simdutf-9.5.1
-taskset -c 4 ./obj/bench/run_bench > results.csv
+make bench-unicode-build SIMDUTF=/path/to/simdutf-9.5.1
+taskset -c 4 ./obj/bench-unicode/run_bench > results.csv
 ```
 
-`make bench` builds and runs without pinning a core. Local overrides for
+`make bench-unicode` builds and runs without pinning a core. Local overrides for
 `SIMDUTF`, `ICU_CFLAGS`, `ICU_LIBS` and `CXX` can go in ignored `local.mk`.
 The benchmark checks output before timing and reports median input GiB/s
 over seven batches of 256 calls. Each sample repeats a short phrase to just
@@ -29,7 +27,7 @@ The `fast_strings` rows use the public API. The `SSE` and
 `portable` rows time the two alternative validators directly. The SSE
 row is omitted if the CPU lacks the required instructions.
 ICU supplies the two conversions and u8u16 supplies UTF-8 to UTF-16.
-See [the driver](bench/compare.cpp) for the exact inputs and calls.
+See [the driver](compare.cpp) for the exact inputs and calls.
 
 ## Integrated library
 
@@ -144,7 +142,7 @@ The ASCII results varied little relative to the spread across runs.
 These measurements cover the initial implementation at `948a0fc`,
 before the vector proofs. They were taken on a Ryzen 9 3950X with
 GCC 16.2.1 and are in input GiB/s. Each cell is the median of three runs pinned to CPU 4. The
-[full measurements](bench/ryzen-3950x.csv) include all seven samples,
+[full measurements](ryzen-3950x.csv) include all seven samples,
 simdutf 9.5.1 Westmere and fallback, and u8u16.
 
 | Operation and sample | SPARK | fast_strings | simdutf Haswell | ICU 74.2 |

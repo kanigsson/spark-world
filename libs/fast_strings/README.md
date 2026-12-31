@@ -83,7 +83,7 @@ zero with unspecified destination contents. Both conversions include
 validation and preserve embedded NUL and BOM characters.
 
 See [the example, proof and dispatch details](UNICODE.md) and the
-[comparison driver](../../experiments/simd_unicode/README.md).
+[comparison driver](bench/unicode/README.md).
 
 ## Building and checking
 
@@ -99,6 +99,10 @@ Run these targets in `libs/fast_strings` with GNAT, GPRbuild and GNATprove.
 - `make test-native` tests the host-specific `-O3 -march=native` build.
 
 ## Measuring performance
+
+For the x86 Unicode comparison with simdutf, ICU and u8u16, run
+`make bench-unicode SIMDUTF=/path/to/simdutf-9.5.1`.
+See [dependencies and measurements](bench/unicode/README.md).
 
 `make bench` requires a C compiler. It runs the same SPARK source twice,
 first with GCC vectorization disabled, then with native optimization.
