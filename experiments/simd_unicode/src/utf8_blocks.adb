@@ -10,19 +10,7 @@ is
       return Load (S (J .. J + 15));
    end Read;
 
-   --  Relate lane numbers to source positions in both directions.
-   --  The first three lanes may depend on bytes in the preceding block.
-   procedure Lemma_Block (S : String; F : Offset; Prev, X : Bytes)
-   with
-     Ghost,
-     Pre  =>
-       F <= Position (S'Length)
-       and then History (S, F, Prev)
-       and then Matches (S, F, X),
-     Post =>
-       (Checked (S, F + 16) = (Checked (S, F) and Valid_Lanes (Prev, X)))
-       and History (S, F + 16, X)
-   is
+   procedure Lemma_Block (S : String; F : Offset; Prev, X : Bytes) is
    begin
       pragma
         Assert
@@ -69,10 +57,6 @@ is
         Assert (for all I in Offset range F .. After - 1 => Valid_At (S, I));
    end Skip_ASCII;
 
-   function ASCII_Only (X : Bytes) return Boolean
-   is (for all I in Lane => Canon (X (I)) = 0)
-   with Ghost;
-
    function Plain_Register (X : Bytes) return Boolean
    with Inline_Always, Post => (if Plain_Register'Result then ASCII_Only (X))
    is
@@ -97,15 +81,7 @@ is
       return Plain_Register (R);
    end Plain_Block;
 
-   procedure ASCII_Register (S : String; P : Offset; X : Bytes)
-   with
-     Ghost,
-     Pre  =>
-       P <= Position (S'Length)
-       and then Matches (S, P, X)
-       and then ASCII_Only (X),
-     Post => (for all J in Offset range P .. P + 15 => At_Byte (S, J) = 0)
-   is
+   procedure ASCII_Register (S : String; P : Offset; X : Bytes) is
    begin
       for I in Offset range P .. P + 15 loop
          pragma Assert (Canon (X (Integer (I - P))) = At_Byte (S, I));

@@ -1,5 +1,6 @@
-with Vectors;    use Vectors;
-with UTF8_Model; use UTF8_Model;
+with UTF8_Lookup; use UTF8_Lookup;
+with Vectors;     use Vectors;
+with UTF8_Model;  use UTF8_Model;
 
 package UTF8_Blocks
   with SPARK_Mode, Always_Terminates
@@ -26,6 +27,19 @@ is
      Pre  => S'Length - F >= 16,
      Post => Matches (S, Position (F), Read'Result);
 
+   --  Relate lane numbers to source positions in both directions.
+   --  The first three lanes may depend on bytes in the preceding block.
+   procedure Lemma_Block (S : String; F : Offset; Prev, X : Bytes)
+   with
+     Ghost,
+     Pre  =>
+       F <= Position (S'Length)
+       and then History (S, F, Prev)
+       and then Matches (S, F, X),
+     Post =>
+       (Checked (S, F + 16) = (Checked (S, F) and Valid_Lanes (Prev, X)))
+       and History (S, F + 16, X);
+
    --  F may be the start of the final, NUL-padded register.
    procedure Add (S : String; F : Natural; Prev, X : Bytes; Bad : in out Bytes)
    with
@@ -47,6 +61,19 @@ is
             then
               (for all I in Offset range Position (F) .. Position (F) + 63 =>
                  At_Byte (S, I) = 0));
+
+   function ASCII_Only (X : Bytes) return Boolean
+   is (for all I in Lane => Canon (X (I)) = 0)
+   with Ghost;
+
+   procedure ASCII_Register (S : String; P : Offset; X : Bytes)
+   with
+     Ghost,
+     Pre  =>
+       P <= Position (S'Length)
+       and then Matches (S, P, X)
+       and then ASCII_Only (X),
+     Post => (for all J in Offset range P .. P + 15 => At_Byte (S, J) = 0);
 
    procedure Skip_ASCII (S : String; F, After : Offset)
    with

@@ -11,6 +11,8 @@ project Tests is
          for Main use ("unicode_tests.adb");
    end case;
    package Compiler is
-      for Default_Switches ("Ada") use ("-gnat2022", "-gnata", "-O2", "-march=native");
+      Common := ("-gnat2022", "-gnata", "-O2");
+      for Default_Switches ("Ada") use Common & ("-msse4.1");
+      for Switches ("avx2_checks.adb") use Common & ("-mavx2");
    end Compiler;
 end Tests;

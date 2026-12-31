@@ -89,6 +89,17 @@ begin
    Start ("SIMD Unicode", Stop_On_Fail => True);
    Vector_Checks;
    Check (Is_UTF8 (""), "empty input");
+   --  Each byte must contribute to the high-bit test, even in the
+   --  last vector of a prefix ending at the largest legal index.
+   declare
+      S : String (Max - 255 .. Max) := (others => ASCII.DEL);
+   begin
+      for I in S'Range loop
+         S (I) := Byte (128);
+         Check (not Is_UTF8 (S), "stray continuation in ASCII prefix");
+         S (I) := ASCII.DEL;
+      end loop;
+   end;
    --  A real NUL and the sentinel must both reject a pending continuation.
    --  Exercise the ASCII shortcut after a register ending in a partial
    --  sequence, including a slice whose upper bound cannot be incremented.

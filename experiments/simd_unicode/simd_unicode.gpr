@@ -2,14 +2,19 @@ project SIMD_Unicode is
    for Source_Dirs use ("src");
    Mode := external ("MODE", "native");
    for Object_Dir use "obj/" & Mode;
+   Common := ();
+   case Mode is
+      when "contracts" =>
+         --  Executable ghost invariants repeatedly scan validated prefixes.
+         Common := ("-gnat2022", "-gnata", "-O2", "-g");
+      when others =>
+         Common := ("-gnat2022", "-O3");
+   end case;
    package Compiler is
-      case Mode is
-         when "contracts" =>
-            --  Executable ghost invariants repeatedly scan validated prefixes.
-            --  Optimize these scans while retaining every assertion.
-            for Default_Switches ("Ada") use ("-gnat2022", "-gnata", "-O2", "-g", "-march=native");
-         when others =>
-            for Default_Switches ("Ada") use ("-gnat2022", "-O3", "-march=native");
-      end case;
+      --  The dispatcher and fallback must run on the baseline CPU.
+      for Default_Switches ("Ada") use Common & ("-msse4.1");
+      for Switches ("unicode_avx2.ads") use Common & ("-mavx2");
+      for Switches ("utf8_lookup-avx2.adb") use Common & ("-mavx2");
+      for Switches ("vectors-avx2.ads") use Common & ("-mavx2");
    end Compiler;
 end SIMD_Unicode;

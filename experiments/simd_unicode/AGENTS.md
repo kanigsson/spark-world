@@ -20,3 +20,10 @@ exact multiple of 16 bytes. Both directions prove UTF16_Model.Decoded.
 Keep that shared relation independent of the SIMD layouts. The two
 transfer packages prove how groups extend a decoded prefix. In To_UTF8
 the second store can overwrite unused bytes of the first.
+
+Keep the dispatcher and SSE objects free of AVX instructions. The
+two Unicode_Backend instances use different compiler switches and
+must stay out of line at the dispatch boundary. SIMD_CPU trusts GCC's
+feature test. Vectors.AVX2 uses the same single-instruction trust
+boundary as Vectors. Keep the two 16-byte histories distinct. Check
+the generated Scan loop for two YMM loads and a register accumulator.

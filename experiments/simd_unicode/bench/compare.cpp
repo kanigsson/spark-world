@@ -11,6 +11,7 @@
 
 extern "C" {
 int spark_valid(const char *, int);
+int spark_sse_valid(const char *, int);
 int fast_valid(const char *, int);
 int spark_decode(const char *, int, char16_t *);
 int spark_encode(const char16_t *, int, char *);
@@ -76,6 +77,7 @@ static void run(const char *label, const char *phrase) {
   };
 
   validate("SPARK", [&] { return spark_valid(src, n); });
+  validate("SPARK-SSE", [&] { return spark_sse_valid(src, n); });
   validate("fast_strings", [&] { return fast_valid(src, n); });
   decode("SPARK", [&] { return spark_decode(src, n, dst); });
   encode("SPARK", [&] { return spark_encode(utf16, m, out); });

@@ -7,9 +7,11 @@ is needed to use the transcoder.
 
 ## Using it
 
-Build with GNAT on a little-endian x86-64 CPU with SSSE3 and SSE4.1.
-The project uses `-march=native`, so run the resulting binary on a
-compatible CPU. Add `with "simd_unicode.gpr"` to a local client project.
+Add `with "simd_unicode.gpr"` to a local GNAT client project. The
+library targets little-endian x86-64 with SSSE3 and SSE4.1. One binary
+includes both the baseline and AVX2 implementations. The caller needs
+no AVX2 compiler flags. Keep the rest of the application compatible
+with the oldest CPU you intend to support.
 
 ```ada
 declare
@@ -53,9 +55,11 @@ only on success. See [the API](src/simd_unicode.ads).
 * `To_UTF8` packs eight words with one shuffle for one- and two-byte
   characters or two shuffles for groups containing three-byte characters.
   It handles surrogate pairs and the short tail one scalar at a time.
-* The 256-element ASCII prefix loops and 64-byte widening path use
-  ordinary SPARK reductions and conversions. Their contracts describe
-  ASCII recognition and the exact value of every output element.
+* Both converters use ordinary SPARK reductions and conversions on
+  ASCII runs. Their contracts describe ASCII recognition and the exact
+  value of every output element. The AVX2 validator checks a 256-byte
+  ASCII prefix by combining eight vectors with OR and testing all high
+  bits with one `VPTEST`.
 * [Vectors](src/vectors.adb) proves the lane values of both string
   loads and stores and the little-endian relationship between bytes
   and 16-bit words. The 64-bit register view preserves all 16 bytes.
@@ -70,7 +74,31 @@ only on success. See [the API](src/simd_unicode.ads).
   checks the instruction results at run time.
 * Both transcoders have functional proofs of acceptance, output contents
   and length bounds. They share the same relation between a UTF-8 prefix
-  and a UTF-16 prefix. No CPU dispatch or portable fallback is supplied.
+  and a UTF-16 prefix.
+
+### CPU dispatch
+
+[SIMD_Unicode](src/simd_unicode.adb) tests GCC's cached AVX2 feature
+flag at each public entry point. [The project](simd_unicode.gpr) builds
+the dispatcher and SSE backend with `-msse4.1` and enables `-mavx2` only
+for the AVX2 units. The [generic backend](src/unicode_backend.adb) is
+instantiated twice. Each instance has the same functional guarantees.
+The dispatcher proves the AVX2 feature precondition before calling that
+instance. The [CPU and OS feature test](src/simd_cpu.adb) is trusted.
+
+The [AVX2 validator](src/utf8_lookup-avx2.adb) processes each 64-byte
+block as two 32-byte vectors. The UTF-8 decoder uses the same checks
+when it starts a new 64-byte window. Both transcoders use auto-vectorized
+ASCII loops. The variable-width decoding and packing tables still work
+on 128-bit groups, and both validators use the same 16-byte tail code.
+
+The [256-bit instruction contracts](src/vectors-avx2.ads) model two
+16-byte halves. `VPSHUFB` and `VPALIGNR` stay within each half.
+`VPERM2I128` places the previous vector's high half and the current
+vector's low half next to each other. The three alignments then supply
+each half with its own history. The proof applies the same `Check_Half`
+and `Lemma_Block` as the SSE implementation, including at byte 16
+inside a vector and at byte 32 between vectors.
 
 ### UTF-8 validation proof
 
@@ -125,7 +153,7 @@ clients construct and decompose this relation.
   segment as a complete scalar. It connects the packed bits to the scalar
   arithmetic and proves that each consumed padding byte contributes one
   removable NUL. A real NUL inside the input stays in the result.
-* [To_UTF16](src/simd_unicode.adb) restarts validation at a proved scalar
+* [To_UTF16](src/unicode_backend.adb) restarts validation at a proved scalar
   boundary, so the omitted history cannot change any local check. The
   loop maintains the decoded prefix across overlapping validation windows
   and stores that may overwrite unused capacity.
@@ -198,12 +226,16 @@ benchmark omits ghost code and contract evaluation.
 [Vector checks](tests/vector_checks.adb) exercise all 65,536 movemasks,
 all 256 shuffle selectors, all 65,536 unsigned subtraction pairs in
 each lane, both signed saturation limits, shifts and block boundaries.
-The codec tests compare UTF-8 validation with
+On AVX2 machines [additional checks](tests/avx2_checks.adb) compare
+the wider operations against the two halves, including cross-register
+lookback and controls with bit 7 set. The codec tests compare UTF-8
+validation with
 [fast_strings](../../libs/fast_strings/README.md)
 and conversion with GNAT's encoder and independently constructed UTF-16.
 They cover every Unicode scalar, all 65,536 sequences of eight UTF-8 widths,
 all two-byte inputs, lead and second byte pairs across block boundaries,
-mutations, unpaired surrogates and slices ending at Positive'Last. U+FFFE
+a stray continuation at each byte of a 256-byte ASCII prefix, mutations,
+unpaired surrogates and slices ending at Positive'Last. U+FFFE
 and U+FFFF are checked explicitly because GNAT's encoder rejects them.
 
 ## Comparing implementations
@@ -225,11 +257,36 @@ over seven batches of 256 calls. Each sample repeats a short phrase to just
 over or exactly 64 KiB of UTF-8. The UTF-16 input has the same content.
 Input generation, memory allocation and result comparisons are outside
 the timed loop. Conversion includes validation in both directions.
-Only validation overlaps with fast_strings. ICU supplies the two conversions
-and u8u16 supplies UTF-8 to UTF-16. See [the driver](bench/compare.cpp)
-for the exact inputs and calls.
+The `SPARK` rows use public dispatch. `SPARK-SSE` measures the
+baseline validator directly. Only validation overlaps with fast_strings.
+ICU supplies the two conversions and u8u16 supplies UTF-8 to UTF-16.
+See [the driver](bench/compare.cpp) for the exact inputs and calls.
 
 ## Local measurements
+
+### AVX2 dispatch
+
+The table gives median input GiB/s from five runs per build on a
+Ryzen 9 3950X with GCC 16.2.1, pinned to CPU 4. The runs alternated
+build order. The previous version at `f7ef96c` used 128-bit validation
+kernels with `-march=native`, which already allowed AVX2 instructions.
+The new measurements include the public dispatch. Haswell is the
+simdutf 9.5.1 AVX2 implementation.
+
+| Mixed text | `f7ef96c` | Dispatched | fast_strings | Haswell | ICU 74.2 |
+|---|---:|---:|---:|---:|---:|
+| Validate UTF-8 | 9.321 | 15.828 | 6.561 | 17.964 | — |
+| UTF-8 to UTF-16 | 0.845 | 0.854 | — | 2.701 | 1.161 |
+| UTF-16 to UTF-8 | 1.657 | 1.686 | — | 4.056 | 1.859 |
+
+The new SSE4.1 fallback validated mixed text at 7.049 GiB/s on this
+CPU. All six non-ASCII samples gained 70–72% in validation with AVX2
+over the previous native build. Conversion gains were smaller, up
+to 8.4% for Chinese UTF-8 to UTF-16. Korean decoding fell by 0.4%.
+
+ASCII validation rose from 103.2 to 121.3 GiB/s. ASCII decoding
+stayed near 22.4 GiB/s and encoding fell from 53.0 to 50.9 GiB/s.
+The ASCII rates varied more between runs than the mixed validation rates.
 
 ### 128-bit optimization
 

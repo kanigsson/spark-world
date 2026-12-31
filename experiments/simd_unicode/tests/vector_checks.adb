@@ -1,3 +1,5 @@
+with AVX2_Checks;
+with SIMD_CPU;
 with Interfaces;  use Interfaces;
 with Test_Checks; use Test_Checks;
 with Vectors;     use Vectors;
@@ -6,6 +8,9 @@ procedure Vector_Checks is
    X, Y  : Bytes;
    A, B1 : Words;
 begin
+   if SIMD_CPU.Has_AVX2 then
+      AVX2_Checks;
+   end if;
    --  Exercise every movemask, including both ends of the register.
    for M in 0 .. 65535 loop
       for I in Lane loop
