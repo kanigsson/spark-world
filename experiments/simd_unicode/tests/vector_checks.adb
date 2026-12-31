@@ -1,3 +1,4 @@
+with UTF8_Groups;
 with AVX2_Checks;
 with SIMD_CPU;
 with Interfaces;  use Interfaces;
@@ -19,6 +20,30 @@ begin
       Check (Mask (X) = M, "movemask");
       Check (All_Zero (X) = (M = 0), "zero test");
    end loop;
+
+   --  Move a single continuation through all four 16-byte chunks.
+   --  Consuming the last byte must shift in NUL padding, so all 15
+   --  visible end bits are set once the window is empty.
+   declare
+      S    : String (1 .. 64) := (others => 'a');
+      Bits : Unsigned_64;
+   begin
+      for J in S'Range loop
+         S (J) := Character'Val (16#BF#);
+         Bits := UTF8_Groups.Window_Mask (S, 0);
+         Check (Bits = Shift_Left (1, J - 1), "window continuation");
+         for N in 1 .. 4 loop
+            Bits := UTF8_Groups.Drop (Bits, 16);
+            Check
+              (UTF8_Groups.End_Mask (Bits)
+               = (if J - 16 * N in 2 .. 16
+                  then 16#7FFF# - Shift_Left (1, J - 16 * N - 2)
+                  else 16#7FFF#),
+               "shifted group mask");
+         end loop;
+         S (J) := 'a';
+      end loop;
+   end;
 
    --  Each lane sees all 65,536 operand pairs. Vary the lanes to
    --  expose any accidental permutation or broadcast.

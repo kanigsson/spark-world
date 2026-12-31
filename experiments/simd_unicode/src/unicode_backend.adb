@@ -3,6 +3,7 @@ with UTF16_Lanes;
 with UTF16_Pack;  use UTF16_Pack;
 with UTF16_Transfer;
 with UTF8_Decode;
+with UTF8_Groups;
 with UTF16_Model; use UTF16_Model;
 with UTF8_Model;  use UTF8_Model;
 with UTF8_Blocks; use UTF8_Blocks;
@@ -250,6 +251,8 @@ is
       X           : Bytes;
       Tail        : Octets := (others => ASCII.NUL);
       Limit       : Natural := 0;
+      Bits        : Unsigned_64 := 0;
+      M           : Unsigned_16;
       Plain, Good : Boolean;
       End_Pos     : constant Offset := Position (Source'Length) + 1
       with Ghost;
@@ -284,7 +287,7 @@ is
          end;
       end loop;
       O := I;
-      while I < Source'Length loop
+      while I < Limit or else Source'Length - I >= 64 loop
          pragma
            Loop_Invariant (I <= Source'Length and O <= I and (I = 0 or O > 0));
          pragma
@@ -293,12 +296,18 @@ is
                 and Boundary (Source, Position (I))
                 and Checked (Source, Position (I)));
          pragma Loop_Invariant (Limit <= Source'Length);
+         --  A group starting at Limit - 1 can still read 16 bytes.
          pragma
            Loop_Invariant
              (if I < Limit
                 then
-                  Checked
-                    (Source, Position'Min (End_Pos, Position (Limit) + 15)));
+                  Limit - I <= 49
+                  and then Source'Length - Limit >= 15
+                  and then UTF8_Groups.Covers
+                             (Source, I, Limit - I + 15, Bits));
+         pragma
+           Loop_Invariant
+             (if I < Limit then Checked (Source, Position (Limit) + 15));
          pragma Loop_Variant (Increases => I);
          declare
             J         : constant Positive := Source'First + I;
@@ -306,61 +315,91 @@ is
             Remaining : constant Positive := Source'Length - I;
          begin
             if I >= Limit then
-               if Remaining >= 64 then
-                  if Use_AVX2 then
-                     UTF8_Lookup.AVX2.Inspect
-                       (Source (J .. J + 63), Good, Plain);
-                  else
-                     declare
-                        Last, Bad : Bytes := Zero;
-                     begin
-                        Inspect (Source (J .. J + 63), 0, Last, Bad, Plain);
-                        Good := All_Zero (Bad);
-                     end;
-                  end if;
-                  Restart (Source, I, Source (J .. J + 63), 64);
-                  if not Good then
-                     pragma Assert (not Checked (Source, Position (I) + 64));
-                     pragma Assert (not Valid (Source));
-                     return;
-                  end if;
-                  if Plain then
-                     declare
-                        Before : constant Wide_String := Target
-                        with Ghost;
-                     begin
-                        Window.Expand
-                          (Source (J .. J + 63), Target (K .. K + 63));
-                        Preserve (Source, Before, Target, I, O);
-                        Plain_Bytes (Source (J .. J + 63));
-                        pragma
-                          Assert
-                            (for all H in Window.Narrow'Range =>
-                               Source (J + (H - 1)) <= ASCII.DEL);
-                        Plain_Run (Source, I, Target, O, 64);
-                     end;
-                     I := I + 64;
-                     O := O + 64;
-                  else
-                     --  Every group starts with 16 validated bytes.
-                     --  Recheck the unused suffix at a scalar boundary.
-                     Limit := I + 49;
-                  end if;
+               if Use_AVX2 then
+                  UTF8_Lookup.AVX2.Inspect (Source (J .. J + 63), Good, Plain);
                else
-                  Restart
-                    (Source,
-                     I,
-                     Source (J .. Source'Last),
-                     Position (Remaining) + 1);
-                  if not Is_UTF8 (Source (J .. Source'Last)) then
-                     pragma Assert (not Checked (Source, End_Pos));
-                     pragma Assert (not Valid (Source));
-                     return;
-                  end if;
-                  Limit := Source'Length;
+                  declare
+                     Last, Bad : Bytes := Zero;
+                  begin
+                     Inspect (Source (J .. J + 63), 0, Last, Bad, Plain);
+                     Good := All_Zero (Bad);
+                  end;
+               end if;
+               Restart (Source, I, Source (J .. J + 63), 64);
+               if not Good then
+                  pragma Assert (not Checked (Source, Position (I) + 64));
+                  pragma Assert (not Valid (Source));
+                  return;
+               end if;
+               if Plain then
+                  declare
+                     Before : constant Wide_String := Target
+                     with Ghost;
+                  begin
+                     Window.Expand
+                       (Source (J .. J + 63), Target (K .. K + 63));
+                     Preserve (Source, Before, Target, I, O);
+                     Plain_Bytes (Source (J .. J + 63));
+                     pragma
+                       Assert
+                         (for all H in Window.Narrow'Range =>
+                            Source (J + (H - 1)) <= ASCII.DEL);
+                     Plain_Run (Source, I, Target, O, 64);
+                  end;
+                  I := I + 64;
+                  O := O + 64;
+               else
+                  --  Every group starts with 16 validated bytes.
+                  --  Recheck the unused suffix at a scalar boundary.
+                  Limit := I + 49;
+                  Bits := UTF8_Groups.Window_Mask (Source, I);
                end if;
             end if;
             if I < Limit then
+               pragma
+                 Assert (UTF8_Groups.Covers (Source, I, Limit - I + 15, Bits));
+               X := Load (Source (J .. J + 15));
+               M := UTF8_Groups.End_Mask (Bits);
+               pragma Assert (UTF8_Groups.Covers (Source, I, 16, Bits));
+               pragma Assert (UTF8_Groups.Marked (X, M));
+               UTF8_Decode.Convert
+                 (Source, I, Target, O, X, Remaining, M, Taken, Made);
+               UTF8_Groups.Lemma_Drop (Source, I, Limit - I + 15, Bits, Taken);
+               Bits := UTF8_Groups.Drop (Bits, Taken);
+               I := I + Taken;
+               O := O + Made;
+            end if;
+         end;
+      end loop;
+
+      --  Validate the suffix once, including the sentinel. Use a
+      --  register mask per group here to avoid padding a full window.
+      if I < Source'Length then
+         Restart
+           (Source,
+            I,
+            Source (Source'First + I .. Source'Last),
+            Position (Source'Length - I) + 1);
+         if not Is_UTF8 (Source (Source'First + I .. Source'Last)) then
+            pragma Assert (not Checked (Source, End_Pos));
+            pragma Assert (not Valid (Source));
+            return;
+         end if;
+         pragma Assert (Checked (Source, End_Pos));
+         while I < Source'Length loop
+            pragma
+              Loop_Invariant
+                (I <= Source'Length and O <= I and (I = 0 or O > 0));
+            pragma
+              Loop_Invariant
+                (Decoded (Source, Target, I, O)
+                   and Boundary (Source, Position (I))
+                   and Checked (Source, Position (I)));
+            pragma Loop_Variant (Increases => I);
+            declare
+               J         : constant Positive := Source'First + I;
+               Remaining : constant Positive := Source'Length - I;
+            begin
                if Remaining >= 16 then
                   X := Load (Source (J .. J + 15));
                else
@@ -368,13 +407,14 @@ is
                   Tail (Remaining + 1 .. 16) := (others => ASCII.NUL);
                   X := Load (Tail);
                end if;
+               M := UTF8_Groups.End_Mask (X);
                UTF8_Decode.Convert
-                 (Source, I, Target, O, X, Remaining, Taken, Made);
+                 (Source, I, Target, O, X, Remaining, M, Taken, Made);
                I := I + Taken;
                O := O + Made;
-            end if;
-         end;
-      end loop;
+            end;
+         end loop;
+      end if;
       pragma Assert (Valid_At (Source, Position (I)));
       pragma Assert (Valid (Source));
       Written := O;

@@ -392,9 +392,9 @@ is
       O           : Natural;
       X           : Bytes;
       L           : Positive;
+      M           : Unsigned_16;
       Taken, Made : out Positive)
    is
-      M     : constant Unsigned_16 := End_Mask (X);
       P     : Stops
       with Ghost;
       Q     : Stops := Singles;

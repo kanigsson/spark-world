@@ -49,9 +49,11 @@ only on success. See [the API](src/simd_unicode.ads).
   all 4,096 entries and 209 gather masks at elaboration. The paths decode
   six characters of one or two bytes, four of up to three bytes, or three
   of up to four bytes. The last path emits surrogate pairs per lane.
-  The implementation recomputes the mask per group and overlaps successive
-  windows at character boundaries. The final window gets an explicit
-  truncation check before any zero padding.
+  Each non-ASCII 64-byte window gets one continuation mask. After each
+  group the decoder shifts the mask by the number of input bytes consumed.
+  Successive windows overlap at character boundaries. The suffix shorter
+  than 64 bytes uses a per-group mask and gets an explicit truncation
+  check before any zero padding.
 * `To_UTF8` packs eight words with one shuffle for one- and two-byte
   characters or two shuffles for groups containing three-byte characters.
   It handles surrogate pairs and the short tail one scalar at a time.
@@ -145,10 +147,14 @@ clients construct and decompose this relation.
   layouts in order for each key. The pattern number encodes widths minus
   one in base 2, 3 or 4. The proof connects those digits to the byte
   count and every used shuffle lane, including zero fill.
-* [UTF8_Groups](src/utf8_groups.adb) proves the relation between mask
-  bits and continuation bytes. The last byte has no end bit, so the
-  eight-pair path checks the last lead separately. [UTF8_Decode](src/utf8_decode.adb)
-  proves the word values for all three uniform paths and all table paths.
+* [UTF8_Groups](src/utf8_groups.adb) combines four 16-bit masks into
+  one 64-bit value. Its proof tracks which source bytes the remaining
+  bits describe after each shift. A group can start at offsets 0 through
+  48, leaving at least 16 validated bytes available. Inverting the low
+  16 bits and shifting right once gives 15 end bits. The last byte has
+  no end bit, so the eight-pair path checks the last lead separately.
+  [UTF8_Decode](src/utf8_decode.adb) proves the word values for all
+  three uniform paths and all table paths.
 * [UTF8_Transfer](src/utf8_transfer.adb) uses validation to identify each
   segment as a complete scalar. It connects the packed bits to the scalar
   arithmetic and proves that each consumed padding byte contributes one
@@ -263,6 +269,28 @@ ICU supplies the two conversions and u8u16 supplies UTF-8 to UTF-16.
 See [the driver](bench/compare.cpp) for the exact inputs and calls.
 
 ## Local measurements
+
+### Reusing the UTF-8 continuation mask
+
+Median input GiB/s for UTF-8 to UTF-16 including validation. Five runs
+per build alternated order on CPU 4 of a Ryzen 9 3950X, using GCC 16.2.1
+and AVX2 dispatch. Each run used the warm buffers described above.
+
+| Sample | `782ad61` | Shared mask | Change |
+|---|---:|---:|---:|
+| ASCII | 22.683 | 22.801 | +0.5% |
+| Arabic | 1.385 | 1.622 | +17.1% |
+| Chinese | 2.296 | 2.433 | +6.0% |
+| Japanese | 1.804 | 2.063 | +14.4% |
+| Korean | 1.314 | 1.481 | +12.7% |
+| Mixed | 1.017 | 1.165 | +14.6% |
+| Emoji | 0.870 | 0.871 | +0.1% |
+
+On mixed input, ICU 74.2 reached 1.179 GiB/s and simdutf 9.5.1
+Haswell reached 2.716 GiB/s. One shared-mask run fell to 0.768 GiB/s.
+Separate loops for full windows and the short suffix avoid building
+a padded 64-byte mask for short strings. GCC inlined the group decoder
+in both loops, adding 4.6 KiB of code across the two backends.
 
 ### Transcoding after AVX2 dispatch
 

@@ -1,3 +1,5 @@
+with UTF8_Groups;
+with Interfaces;    use Interfaces;
 with Vectors;       use Vectors;
 with UTF8_Transfer; use UTF8_Transfer;
 with UTF16_Model;   use UTF16_Model;
@@ -14,6 +16,7 @@ is
       O           : Natural;
       X           : Bytes;
       L           : Positive;
+      M           : Unsigned_16;
       Taken, Made : out Positive)
    with
      Inline_Always,
@@ -21,6 +24,8 @@ is
        L = S'Length - I
        and then Ready (S, I)
        and then Loaded (S, I, X)
+       and then M < 32768
+       and then UTF8_Groups.Marked (X, M)
        and then O <= I
        and then T'Length >= S'Length
        and then Decoded (S, T, I, O),

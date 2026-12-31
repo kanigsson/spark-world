@@ -15,10 +15,55 @@ is
    is (for all J in 0 .. 14 => Bit (M, J) = (not Trail (X (J + 1))))
    with Ghost;
 
+   --  One bit per byte of a validated window. A group reads the low
+   --  16 bits, then drops exactly the number of bytes it consumed.
+   function Continuation (Bits : Unsigned_64; J : Natural) return Boolean
+   is ((Shift_Right (Bits, J) and 1) /= 0)
+   with Ghost;
+
+   function Covers
+     (S : String; I, N : Natural; Bits : Unsigned_64) return Boolean
+   is (for all J in 0 .. N - 1 =>
+         Continuation (Bits, J) = Trail (Raw (S, Position (I) + Position (J))))
+   with Ghost, Pre => N <= 64;
+
+   function Window_Mask (S : String; I : Natural) return Unsigned_64
+   with
+     Inline_Always,
+     Pre  => S'Length - I >= 64,
+     Post => Covers (S, I, 64, Window_Mask'Result);
+
+   function Drop (Bits : Unsigned_64; Count : Positive) return Unsigned_64
+   with
+     Inline_Always,
+     Pre  => Count <= 16,
+     Post =>
+       (for all J in 0 .. 63 =>
+          Continuation (Drop'Result, J) = Continuation (Bits, J + Count));
+
+   procedure Lemma_Drop
+     (S : String; I, N : Natural; Bits : Unsigned_64; Count : Positive)
+   with
+     Ghost,
+     Pre  =>
+       N in 16 .. 64
+       and then S'Length - I >= N
+       and then Count <= 16
+       and then Covers (S, I, N, Bits),
+     Post => Covers (S, I + Count, N - Count, Drop (Bits, Count));
+
    function End_Mask (X : Bytes) return Unsigned_16
    with
      Inline_Always,
      Post => End_Mask'Result < 32768 and Marked (X, End_Mask'Result);
+
+   function End_Mask (Bits : Unsigned_64) return Unsigned_16
+   with
+     Inline_Always,
+     Post =>
+       End_Mask'Result < 32768
+       and (for all J in 0 .. 14 =>
+              Bit (End_Mask'Result, J) = (not Continuation (Bits, J + 1)));
 
    --  A run of continuations followed by a non-continuation. At the
    --  right edge only the eight-pair fast path can reach byte 16.
