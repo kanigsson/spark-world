@@ -27,7 +27,7 @@ is
    --  D800..DFFF share their five most significant bits.
    function Ordinary (X : Words) return Boolean is
       Top : constant Words := W (B (X) and B (Words'(others => 16#F800#)));
-      S   : constant Words := Equal (Top, (others => 16#D800#));
+      S   : constant Words := In_Register (Equal (Top, (others => 16#D800#)));
    begin
       pragma
         Assert (for all I in Words'Range => Top (I) = (X (I) and 16#F800#));

@@ -264,6 +264,28 @@ See [the driver](bench/compare.cpp) for the exact inputs and calls.
 
 ## Local measurements
 
+### Transcoding after AVX2 dispatch
+
+The decoder reuses the remaining byte count and checks the eighth
+two-byte lead with a SIMD comparison. This avoids spilling the input
+register to read one byte. The encoder defers width comparisons until
+needed, keeps more intermediate words in registers and writes each
+surrogate pair's four output bytes in one slice assignment.
+
+Median input GiB/s for mixed text on a Ryzen 9 3950X with GCC 16.2.1,
+using five runs per build pinned to CPU 4 and alternating build order.
+Both SPARK builds selected AVX2. Haswell is from simdutf 9.5.1.
+
+| Mixed text | `dac5d22` | Optimized | Change | Haswell | ICU 74.2 |
+|---|---:|---:|---:|---:|---:|
+| UTF-8 to UTF-16 | 0.875 | 1.024 | +17.0% | 2.734 | 1.185 |
+| UTF-16 to UTF-8 | 1.718 | 1.884 | +9.7% | 4.129 | 1.903 |
+
+Korean decoding gained 18.2% and emoji encoding gained 17.4%.
+Chinese decoding and both ASCII rates changed by less than 1%.
+Some encoding runs varied substantially, particularly for Japanese.
+The measurements use warm buffers and include validation.
+
 ### AVX2 dispatch
 
 The table gives median input GiB/s from five runs per build on a

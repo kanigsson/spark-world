@@ -6,17 +6,20 @@ with UTF8_Model;    use UTF8_Model;
 package UTF8_Decode
   with SPARK_Mode, Always_Terminates
 is
+   --  Reuse the remaining length already computed by the caller.
    procedure Convert
      (S           : String;
       I           : Natural;
       T           : in out Wide_String;
       O           : Natural;
       X           : Bytes;
+      L           : Positive;
       Taken, Made : out Positive)
    with
      Inline_Always,
      Pre  =>
-       Ready (S, I)
+       L = S'Length - I
+       and then Ready (S, I)
        and then Loaded (S, I, X)
        and then O <= I
        and then T'Length >= S'Length

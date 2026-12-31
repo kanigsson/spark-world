@@ -368,7 +368,8 @@ is
                   Tail (Remaining + 1 .. 16) := (others => ASCII.NUL);
                   X := Load (Tail);
                end if;
-               UTF8_Decode.Convert (Source, I, Target, O, X, Taken, Made);
+               UTF8_Decode.Convert
+                 (Source, I, Target, O, X, Remaining, Taken, Made);
                I := I + Taken;
                O := O + Made;
             end if;
@@ -412,7 +413,11 @@ is
    begin
       T (K .. K + 15) := Head;
       if Kind = Two_Groups then
-         T (K + 4 + Extra1 .. K + 15 + Extra1) := Tail (1 .. 12);
+         declare
+            Next : constant Positive := K + (4 + Extra1);
+         begin
+            T (Next .. Next + 11) := Tail (1 .. 12);
+         end;
       end if;
    end Save;
 
@@ -564,10 +569,11 @@ is
             return;
          end if;
          V := 65536 + (V - 16#D800#) * 1024 + (L - 16#DC00#);
-         T (K) := Character'Val (240 + V / 262144);
-         T (K + 1) := Continuation (V / 4096);
-         T (K + 2) := Continuation (V / 64);
-         T (K + 3) := Continuation (V);
+         T (K .. K + 3) :=
+           (Character'Val (240 + V / 262144),
+            Continuation (V / 4096),
+            Continuation (V / 64),
+            Continuation (V));
          Preserve_Bytes (Before, T, S, O, I);
          Pair (S, I, T, O, V);
          Taken := 2;

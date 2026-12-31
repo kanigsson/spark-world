@@ -221,6 +221,22 @@ begin
          Compare (S);
       end;
    end loop;
+   --  Eight pairs and seven pairs followed by a triple have the
+   --  same end mask. Exercise the last lead on either side of U+0800.
+   declare
+      S : String (Max - 16 .. Max);
+      W : constant Wide_String (1 .. 7) := (others => Word (16#7FF#));
+   begin
+      for J in 0 .. 6 loop
+         S (S'First + J * 2 .. S'First + J * 2 + 1) :=
+           Byte (16#DF#) & Byte (16#BF#);
+      end loop;
+      S (Max - 2 .. Max - 1) := Byte (16#DF#) & Byte (16#BF#);
+      Exercise (S (S'First .. Max - 1), W & Word (16#7FF#));
+      S (Max - 2 .. Max) := Byte (16#E0#) & Byte (16#A0#) & Byte (16#80#);
+      Exercise (S, W & Word (16#800#));
+      Compare (S (S'First .. Max - 1));
+   end;
    --  Both twelve-byte halves are live, including the final destination
    --  byte at Positive'Last. Exercise both sides of the surrogate range.
    declare

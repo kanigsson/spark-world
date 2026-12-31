@@ -391,6 +391,7 @@ is
       T           : in out Wide_String;
       O           : Natural;
       X           : Bytes;
+      L           : Positive;
       Taken, Made : out Positive)
    is
       M     : constant Unsigned_16 := End_Mask (X);
@@ -402,7 +403,6 @@ is
       Real  : Positive
       with Ghost;
       Data  : Units;
-      L     : constant Positive := S'Length - I;
       Old_T : constant Wide_String := T
       with Ghost;
    begin
@@ -416,8 +416,15 @@ is
          Made := 8;
          N := 8;
          pragma Assert (Output (X, Data, P, Q, N));
-      elsif M = 16#2AAA# and then X (14) in 16#80# .. 16#DF# then
-         --  Seven pairs and the start of a triple share this mask.
+      --  Seven pairs followed by a triple share this end mask with
+      --  eight pairs. Signed bytes below E0 are exactly 80..DF. Test
+      --  lane 14 through the mask so GCC need not spill X to extract it.
+      elsif M = 16#2AAA#
+        and then (Unsigned_16 (Mask (Greater ((others => 16#E0#), X)))
+                  and Shift_Left (1, 14))
+                 /= 0
+      then
+         pragma Assert (X (14) in 16#80# .. 16#DF#);
          Data := Fixed_Pairs (X);
          P := Pairs;
          Taken := 16;

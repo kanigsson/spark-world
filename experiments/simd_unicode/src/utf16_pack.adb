@@ -38,9 +38,9 @@ is
    is
    begin
       if F = 0 then
-         return Zip_Low (Y, H);
+         return In_Register (Zip_Low (Y, H));
       else
-         return Zip_High (Y, H);
+         return In_Register (Zip_High (Y, H));
       end if;
    end Zip;
 
@@ -172,10 +172,9 @@ is
       Extra1, Extra2 : out Extra_Count;
       K1, K2         : out Pack_Key)
    is
-      Multi  : constant Words := Flags (X, 127);
-      Triple : constant Words := Flags (X, 2047);
-      Y      : Bytes;
-      H      : Words;
+      Multi, Triple : Words;
+      Y             : Bytes;
+      H             : Words;
    begin
       Tail := (others => ASCII.NUL);
       Extra2 := 0;
@@ -189,6 +188,7 @@ is
          K1 := 0;
          return;
       end if;
+      Multi := Flags (X, 127);
       if Empty (Multi) then
          Head := Narrow (X);
          Kind := One_Group;
@@ -196,6 +196,7 @@ is
          K1 := 0;
          return;
       end if;
+      Triple := Flags (X, 2047);
       Y := Last_Two (X, Multi, Triple);
       if Empty (Triple) then
          K1 := Short_Key (X, Multi);
@@ -203,7 +204,7 @@ is
          Kind := One_Group;
          Extra1 := Two.Extra (K1);
       else
-         H := Leads (X);
+         H := In_Register (Leads (X));
          Long_Keys (X, Multi, Triple, K1, K2);
          Kind := Two_Groups;
          Extra1 := Three.Extra (K1);

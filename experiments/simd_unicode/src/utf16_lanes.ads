@@ -23,6 +23,13 @@ is
            (if V < 2048 then 192 + V / 64 else 128 + (V / 64) mod 64),
          when others => 224 + V / 4096)
    with Ghost;
+   --  The byte view goes through a native SIMD type. Without this
+   --  identity GCC 16 spills the surrogate comparison, lead bytes and
+   --  interleaved words, then rebuilds each register from two halves.
+   function In_Register (X : Words) return Words
+   is (W (B (X)))
+   with Inline_Always, Post => In_Register'Result = X;
+
    function Flags (X : Words; Threshold : Unsigned_16) return Words
    with
      Inline_Always,
