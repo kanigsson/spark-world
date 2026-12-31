@@ -2,11 +2,30 @@ with "fast_strings.gpr";
 with "../../tools/testing/testing.gpr";
 
 project Tests is
-   for Source_Dirs use ("tests");
+   Dirs := ("tests");
+   Programs := ("string_tests.adb", "byte_tests.adb", "transform_tests.adb",
+                "unicode_tests.adb");
+   case Fast_Strings.Mode is
+      when "contracts" => Programs := Programs & ("round_trip_tests.adb");
+      when others => null;
+   end case;
+   case Fast_Strings.Backend is
+      when "x86" =>
+         Dirs := Dirs & ("tests/x86");
+         Programs := Programs & ("simd_tests.adb");
+      when others => null;
+   end case;
+   for Source_Dirs use Dirs;
    for Object_Dir use "obj/tests-" & Fast_Strings.Mode;
-   for Main use ("string_tests.adb", "byte_tests.adb", "transform_tests.adb");
-
+   for Main use Programs;
    package Compiler is
-      for Default_Switches ("Ada") use ("-gnat2022", "-gnata", "-O2");
+      Common := ("-gnat2022", "-gnata", "-O2");
+      for Default_Switches ("Ada") use Common;
+      case Fast_Strings.Backend is
+         when "x86" =>
+            for Switches ("vector_checks.adb") use Common & ("-msse4.1");
+            for Switches ("avx2_checks.adb") use Common & ("-mavx2");
+         when others => null;
+      end case;
    end Compiler;
 end Tests;

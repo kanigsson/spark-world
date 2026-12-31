@@ -1,3 +1,5 @@
+with FS_Codecs.UTF8_Model;
+
 --  Byte operations on strings and slices. All character values, including
 --  NUL, are data. Search returns an index in S, or zero for no match.
 
@@ -88,6 +90,7 @@ is
 
    --  Every byte is legal in context and the last sequence is complete.
    function Valid_UTF8 (S : String) return Boolean
+   is (FS_Codecs.UTF8_Model.Valid (S))
    with Ghost;
 
    function Is_UTF8 (S : String) return Boolean

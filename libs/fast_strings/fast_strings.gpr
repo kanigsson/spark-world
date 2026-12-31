@@ -1,23 +1,65 @@
 library project Fast_Strings is
    type Build_Mode is ("normal", "contracts", "native", "scalar");
    Mode : Build_Mode := external ("MODE", "normal");
+   type Selection is ("auto", "portable", "x86");
+   Requested : Selection := external ("FAST_STRINGS_BACKEND", "auto");
+   Backend := "portable";
+   Target_Name := Project'Target;
+   case Requested is
+      when "auto" =>
+         case Target_Name is
+            when "x86_64-linux" | "x86_64-pc-linux-gnu" =>
+               Backend := "x86";
+            when others => null;
+         end case;
+      when others => Backend := Requested;
+   end case;
+   case Mode is
+      when "scalar" => Backend := "portable";
+      when others => null;
+   end case;
    for Library_Name use "fast_strings";
    for Library_Kind use "static";
-   for Source_Dirs use ("src");
-   for Object_Dir use "obj/" & Mode;
-   for Library_Dir use "lib/" & Mode;
+   for Source_Dirs use ("src", "src/unicode", "src/" & Backend);
+   for Object_Dir use "obj/" & Mode & "-" & Backend;
+   for Library_Dir use "lib/" & Mode & "-" & Backend;
 
+   --  A native byte-search build must still benchmark the actual SSE
+   --  and AVX2 instructions separately. Keep dispatch at the baseline.
+   Baseline := ("-gnat2022", "-O3");
+   case Mode is
+      when "contracts" => Baseline := ("-gnat2022", "-gnata", "-O2", "-g");
+      when others => null;
+   end case;
+   Common := Baseline;
+   case Mode is
+      when "normal" | "contracts" => null;
+      when "scalar" => Common := Common & ("-march=native", "-fno-tree-vectorize");
+      when "native" => Common := Common & ("-march=native");
+   end case;
+   SSE := Baseline & ("-msse4.1");
+   AVX := Baseline & ("-mavx2");
    package Compiler is
-      case Mode is
-         when "normal" =>
-            for Default_Switches ("Ada") use ("-gnat2022", "-O3");
-         when "contracts" =>
-            for Default_Switches ("Ada") use ("-gnat2022", "-gnata", "-g");
-         when "scalar" =>
-            for Default_Switches ("Ada") use
-              ("-gnat2022", "-O3", "-march=native", "-fno-tree-vectorize");
-         when "native" =>
-            for Default_Switches ("Ada") use ("-gnat2022", "-O3", "-march=native");
+      for Default_Switches ("Ada") use Common;
+      case Backend is
+         when "x86" =>
+            for Switches ("fast_strings-unicode.adb") use Baseline;
+            for Switches ("fs_codecs-validation.adb") use Baseline;
+            for Switches ("fs_codecs-simd_cpu.adb") use Baseline;
+            for Switches ("fs_codecs-validation_sse.ads") use SSE;
+            for Switches ("fs_codecs-unicode_sse.ads") use SSE;
+            for Switches ("fs_codecs-validation_avx2.ads") use AVX;
+            for Switches ("fs_codecs-unicode_avx2.ads") use AVX;
+            for Switches ("fs_codecs-vectors-avx2.ads") use AVX;
+            for Switches ("fs_codecs-utf8_lookup-avx2.adb") use AVX;
+            for Switches ("fs_codecs-vectors.adb") use SSE;
+            for Switches ("fs_codecs-utf8_blocks.adb") use SSE;
+            for Switches ("fs_codecs-utf8_lookup.adb") use SSE;
+            for Switches ("fs_codecs-utf8_decode.adb") use SSE;
+            for Switches ("fs_codecs-utf8_groups.adb") use SSE;
+            for Switches ("fs_codecs-utf16_pack.adb") use SSE;
+            for Switches ("fs_codecs-utf16_lanes.adb") use SSE;
+         when others => null;
       end case;
    end Compiler;
 end Fast_Strings;

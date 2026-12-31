@@ -49,9 +49,10 @@ Run `make test-bytes prove-bytes` with the [pinned FSF tools](../../tools/toolch
 for focused tests and functional proofs.
 
 The [specification](src/fast_strings.ads) gives the exact postconditions.
-The entire library is SPARK, including the recursive ghost model for
-counting. GNATprove checks functional correctness, absence of runtime errors
-and termination. The test and benchmark drivers are outside the proof.
+GNATprove checks functional correctness, absence of runtime errors
+and termination. The x86 backend trusts the CPU feature check and the
+contracts of single-instruction wrappers. The portable backend uses
+ordinary SPARK throughout. The test and benchmark drivers are outside the proof.
 
 Search skips blocks of 256 bytes when no byte matches. Substring search
 starts with the first byte of the pattern. After a false positive it uses
@@ -64,11 +65,25 @@ Count sums blocks of 224 bytes before widening. Even an all-match block
 fits in an 8-bit counter. The proof relates each subtotal to the same
 prefix count as the tail loop.
 
-UTF-8 validation skips the ASCII prefix. Each remaining byte is checked
-against its three predecessors, so adjacent checks can run in parallel.
-The predicate also checks for a truncated final sequence. The proof uses
-these byte rules as its model. Tests compare them with an independent
-decoder that reconstructs scalar values and checks encoding widths.
+## Unicode
+
+`Fast_Strings.Is_UTF8` accepts exactly complete sequences of Unicode
+scalars. On x86-64 Linux the normal build selects AVX2, SSSE3 with
+SSE4.1, or the original portable validator at run time. Other targets
+default to portable code. Set `-XFAST_STRINGS_BACKEND=portable` to build
+without x86 bindings. The public API is the same on both builds.
+
+[Fast_Strings.Unicode](src/fast_strings-unicode.ads) converts between
+UTF-8 in `String` and native UTF-16 code units in `Wide_String`. Both
+procedures take `(Source, Target, Written, Success)`. The caller provides
+the destination. Reserve at least one UTF-16 unit per input byte for
+`To_UTF16`, or three bytes per input unit for `To_UTF8`. On success,
+read the first `Written` elements. Malformed input returns `False` and
+zero with unspecified destination contents. Both conversions include
+validation and preserve embedded NUL and BOM characters.
+
+See [the example, proof and dispatch details](UNICODE.md) and the
+[comparison driver](../../experiments/simd_unicode/README.md).
 
 ## Building and checking
 
@@ -80,6 +95,7 @@ Run these targets in `libs/fast_strings` with GNAT, GPRbuild and GNATprove.
   mode on small inputs. Checking every prefix can take quadratic time and the
   ghost count uses stack space proportional to the prefix length.
 - `make flow prove format-check` runs the repository's pinned tools.
+- `make test-portable prove-portable` checks the portable code explicitly.
 - `make test-native` tests the host-specific `-O3 -march=native` build.
 
 ## Measuring performance
@@ -88,7 +104,7 @@ Run these targets in `libs/fast_strings` with GNAT, GPRbuild and GNATprove.
 first with GCC vectorization disabled, then with native optimization.
 The C column uses a one-based wrapper around libc `memchr` for search and
 optimized C loops for counting and replacement. Both C builds use
-`-O3 -march=native`. The library has no foreign bindings. GCC can lower Ada string
+`-O3 -march=native`. GCC can lower Ada string
 equality to a call to `memcmp`.
 
 Each entry is the best of three batches in nanoseconds per call on a
@@ -136,7 +152,8 @@ a two-byte é. BAD cases use byte FF.
 
 ### Results on a Ryzen 9 3950X
 
-These are median times in microseconds per 1 MiB call across five runs
+These historical results use the portable UTF-8 validator before SIMD
+integration. Times are medians in microseconds per 1 MiB call across five runs
 of the native comparison on Linux with GCC 16.2.1. The library column
 uses the operation mapping above. Smaller times are better.
 

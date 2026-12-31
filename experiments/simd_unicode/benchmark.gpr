@@ -1,4 +1,3 @@
-with "simd_unicode.gpr";
 with "../../libs/fast_strings/fast_strings.gpr";
 project Benchmark is
    for Source_Dirs use ("bench");

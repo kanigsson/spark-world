@@ -4,6 +4,10 @@ GNATPROVE ?= $(FSF_PROVE)
 # when proving the paths and streaming units together.
 PROOF_FLAGS = -P fast_strings.gpr -j$(JOBS) --checks-as-errors=on --timeout=12
 
+# JOBS=0 lets the build tool select parallelism. Always run at least one
+# Unicode test process, even then.
+UNICODE_WORKERS ?= $(if $(filter 0,$(JOBS)),4,$(JOBS))
+
 .PHONY: build test test-contracts test-native prove flow bench
 build:
 	$(GPRBUILD) -p -P fast_strings.gpr -j$(JOBS)
@@ -12,16 +16,35 @@ test:
 	./obj/tests-normal/string_tests
 	./obj/tests-normal/byte_tests
 	./obj/tests-normal/transform_tests
+	@if test -x ./obj/tests-normal/simd_tests; then ./obj/tests-normal/simd_tests; fi
+	./obj/tests-normal/unicode_tests
 test-contracts:
 	$(GPRBUILD) -p -P tests.gpr -j$(JOBS) -XMODE=contracts
 	./obj/tests-contracts/string_tests
 	./obj/tests-contracts/byte_tests
 	./obj/tests-contracts/transform_tests
+	@if test -x ./obj/tests-contracts/simd_tests; then ./obj/tests-contracts/simd_tests; fi
+	./obj/tests-contracts/round_trip_tests
+	seq 1 $(UNICODE_WORKERS) | xargs -n 1 -P $(UNICODE_WORKERS) ./obj/tests-contracts/unicode_tests $(UNICODE_WORKERS)
 test-native:
 	$(GPRBUILD) -p -P tests.gpr -j$(JOBS) -XMODE=native
 	./obj/tests-native/string_tests
 	./obj/tests-native/byte_tests
 	./obj/tests-native/transform_tests
+	@if test -x ./obj/tests-native/simd_tests; then ./obj/tests-native/simd_tests; fi
+	./obj/tests-native/unicode_tests
+# Use separate build directories when checking the architecture-independent
+# implementation on an x86 machine, including the same conversion tests.
+.PHONY: test-portable prove-portable
+test-portable:
+	$(GPRBUILD) -p -P tests.gpr -j$(JOBS) --subdirs=portable -XFAST_STRINGS_BACKEND=portable
+	./obj/tests-normal/portable/string_tests
+	./obj/tests-normal/portable/byte_tests
+	./obj/tests-normal/portable/transform_tests
+	./obj/tests-normal/portable/unicode_tests
+prove-portable:
+	$(GNATPROVE) $(PROOF_FLAGS) -XFAST_STRINGS_BACKEND=portable --level=2
+
 prove:
 	$(GNATPROVE) $(PROOF_FLAGS) --level=2 --report=statistics
 flow:

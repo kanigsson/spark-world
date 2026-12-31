@@ -12,7 +12,7 @@
 extern "C" {
 int spark_valid(const char *, int);
 int spark_sse_valid(const char *, int);
-int fast_valid(const char *, int);
+int portable_valid(const char *, int);
 int spark_decode(const char *, int, char16_t *);
 int spark_encode(const char16_t *, int, char *);
 }
@@ -76,11 +76,12 @@ static void run(const char *label, const char *phrase) {
     measure(label, "encode", name, 2 * m, f);
   };
 
-  validate("SPARK", [&] { return spark_valid(src, n); });
-  validate("SPARK-SSE", [&] { return spark_sse_valid(src, n); });
-  validate("fast_strings", [&] { return fast_valid(src, n); });
-  decode("SPARK", [&] { return spark_decode(src, n, dst); });
-  encode("SPARK", [&] { return spark_encode(utf16, m, out); });
+  validate("fast_strings", [&] { return spark_valid(src, n); });
+  if (__builtin_cpu_supports("sse4.1") && __builtin_cpu_supports("ssse3"))
+    validate("SSE", [&] { return spark_sse_valid(src, n); });
+  validate("portable", [&] { return portable_valid(src, n); });
+  decode("fast_strings", [&] { return spark_decode(src, n, dst); });
+  encode("fast_strings", [&] { return spark_encode(utf16, m, out); });
   for (auto impl : simdutf::get_available_implementations()) {
     if (!impl->supported_by_runtime_system())
       continue;

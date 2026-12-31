@@ -1,22 +1,9 @@
 include ../../tools/project.mk
-GNATPROVE ?= $(FSF_PROVE)
-PROOF_FLAGS = -P simd_unicode.gpr -j$(JOBS) --checks-as-errors=on
 
+# The library owns the tests and proofs for both implementations.
 .PHONY: build test test-contracts prove flow
-build:
-	$(GPRBUILD) -p -P simd_unicode.gpr -j$(JOBS)
-test:
-	$(GPRBUILD) -p -P tests.gpr -j$(JOBS)
-	./obj/tests-native/unicode_tests
-test-contracts:
-	$(GPRBUILD) -p -P tests.gpr -j$(JOBS) -XMODE=contracts
-	./obj/tests-contracts/round_trip_tests
-	./obj/tests-contracts/unicode_tests
-# The prover checks the SPARK code with its native vector bindings.
-prove:
-	$(GNATPROVE) $(PROOF_FLAGS) --level=2 --report=fail
-flow:
-	$(GNATPROVE) $(PROOF_FLAGS) --mode=flow
+build test test-contracts prove flow:
+	$(MAKE) -C ../../libs/fast_strings $@
 
 # Use a simdutf source release for both the library and the paper's
 # u8u16 competitor. The latter contains C++ despite the .c suffix.
