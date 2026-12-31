@@ -41,7 +41,12 @@ is
    with
      Inline_Always,
      Pre  => S'Length - F >= 64 and then State (S, Position (F), Last, Bad),
-     Post => State (S, Position (F) + 64, Last, Bad);
+     Post =>
+       State (S, Position (F) + 64, Last, Bad)
+       and (if Plain
+            then
+              (for all I in Offset range Position (F) .. Position (F) + 63 =>
+                 At_Byte (S, I) = 0));
 
    procedure Skip_ASCII (S : String; F, After : Offset)
    with

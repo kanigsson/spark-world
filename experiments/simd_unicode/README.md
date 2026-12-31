@@ -36,7 +36,7 @@ only on success. See [the API](src/simd_unicode.ads).
 
 ## Algorithm and proof boundary
 
-* `Is_UTF8` is proved equivalent to a [scalar parser](src/utf8_model.adb)
+* `Is_UTF8` is proved equivalent to a [scalar parser](src/utf8_model.ads)
   for every Ada string, including empty strings and slices. It uses three
   nibble lookups and checks the required continuation positions in parallel.
   The validation constants follow the lookup4
@@ -61,18 +61,17 @@ only on success. See [the API](src/simd_unicode.ads).
   and 16-bit words. The 64-bit register view preserves all 16 bytes.
   The bytewise Boolean operations, zero test, one- to three-byte
   lookback across registers and the eight-byte widening shuffle in
-  [the decoder](src/simd_unicode.adb) have functional proofs.
+  [the decoder](src/utf8_decode.adb) have functional proofs.
 * The proof assumes the [instruction contracts](src/vectors.ads).
   The trusted bodies call GNAT intrinsics, adapt the signed register
   types and select the immediate operand for PALIGNR. GNATprove checks
   the signed register conversions for round-trip preservation. It
   ignores the compiler's `vector_type` attribute. The contracts build
   checks the instruction results at run time.
-* The two transcoders have proofs of safety, termination, progress and
-  length bounds. Their success flags and output contents still need
-  functional proofs. In particular, `To_UTF16` uses the block inspector
-  directly and chooses where to restart validation. No CPU dispatch or
-  portable fallback is supplied.
+* `To_UTF16` has a functional proof of acceptance and output contents.
+  `To_UTF8` has proofs of safety, termination, progress and length bounds.
+  Its success flag and output contents still rely on differential tests.
+  No CPU dispatch or portable fallback is supplied.
 
 ### UTF-8 validation proof
 
@@ -94,6 +93,33 @@ A lead at the end of the input can still be waiting for a continuation.
 The validator therefore always checks a padded register, even when the
 input ends on a register boundary. The first NUL detects truncation.
 The proof shows that further padding cannot change the result.
+
+### UTF-8 to UTF-16 proof
+
+`To_UTF16` succeeds exactly when `UTF8_Model.Valid (Source)` holds.
+On success, [UTF16_Model.Decoded](src/utf16_model.adb) relates all source
+bytes to the first `Written` target words. It walks backwards by one
+scalar, checks its UTF-8 width, reconstructs the scalar from payload bits
+and checks one BMP word or both surrogates. The empty source matches
+only an empty output. The ghost lemmas `Append` and `Last_Scalar` let
+clients construct and decompose this relation.
+
+* [Layouts](src/layouts.adb) tries the six-, four- and three-character
+  layouts in order for each key. The pattern number encodes widths minus
+  one in base 2, 3 or 4. The proof connects those digits to the byte
+  count and every used shuffle lane, including zero fill.
+* [UTF8_Groups](src/utf8_groups.adb) proves the relation between mask
+  bits and continuation bytes. The last byte has no end bit, so the
+  eight-pair path checks the last lead separately. [UTF8_Decode](src/utf8_decode.adb)
+  proves the word values for all three uniform paths and all table paths.
+* [UTF8_Transfer](src/utf8_transfer.adb) uses validation to identify each
+  segment as a complete scalar. It connects the packed bits to the scalar
+  arithmetic and proves that each consumed padding byte contributes one
+  removable NUL. A real NUL inside the input stays in the result.
+* [To_UTF16](src/simd_unicode.adb) restarts validation at a proved scalar
+  boundary, so the omitted history cannot change any local check. The
+  loop maintains the decoded prefix across overlapping validation windows
+  and stores that may overwrite unused capacity.
 
 ## Checking it
 

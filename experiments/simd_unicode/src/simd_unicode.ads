@@ -1,3 +1,4 @@
+with UTF16_Model;
 with UTF8_Model;
 
 package SIMD_Unicode
@@ -17,9 +18,14 @@ is
    with
      Pre  => Target'Length >= Source'Length,
      Post =>
-       (if Success
-        then Written <= Source'Length and (Written = 0) = (Source'Length = 0)
-        else Written = 0);
+       Success = UTF8_Model.Valid (Source)
+       and then (if Success
+                 then
+                   Written <= Source'Length
+                   and then (Written = 0) = (Source'Length = 0)
+                   and then UTF16_Model.Decoded
+                              (Source, Target, Source'Length, Written)
+                 else Written = 0);
 
    procedure To_UTF8
      (Source  : Wide_String;

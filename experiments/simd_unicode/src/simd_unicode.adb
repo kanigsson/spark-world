@@ -1,3 +1,6 @@
+with UTF8_Decode;
+with UTF16_Model; use UTF16_Model;
+with UTF8_Model;  use UTF8_Model;
 with UTF8_Blocks; use UTF8_Blocks;
 with ASCII_Runs;
 with Layouts;     use Layouts;
@@ -10,25 +13,6 @@ is
 
    package Prefix is new ASCII_Runs (256);
    package Window is new ASCII_Runs (64);
-
-   function Widen (X : Bytes) return Units
-   is (Store
-         (Shuffle
-            (X,
-             (0      => 0,
-              2      => 1,
-              4      => 2,
-              6      => 3,
-              8      => 4,
-              10     => 5,
-              12     => 6,
-              14     => 7,
-              others => 16#FF#))))
-   with
-     Inline_Always,
-     Post =>
-       (for all I in Words'Range =>
-          Wide_Character'Pos (Widen'Result (I + 1)) = Integer (X (I)));
 
    use type UTF8_Model.Position;
 
@@ -148,114 +132,98 @@ is
       return All_Zero (Bad);
    end Is_UTF8;
 
-   Decode : constant Decoder := Build;
-   Two    : constant Encoder := Build (True);
-   Three  : constant Encoder := Build (False);
+   Two   : constant Encoder := Build (True);
+   Three : constant Encoder := Build (False);
 
-   --  Gather reverses each character, padding with zeros. The low byte
-   --  holds ASCII or a final continuation. Bit 6 is zero on continuations.
-   function Combine (X : Bytes) return Bytes with Inline_Always, Global => null
-   is
-      Low  : constant Bytes := B (Words'(others => 127));
-      High : constant Bytes := B (Words'(others => 16#3F00#));
-   begin
-      return (X and Low) or B (Right (W (X and High), 2));
-   end Combine;
-
-   procedure Decode_Group
-     (X : Bytes; Result : out Units; Taken, Made : out Positive)
+   --  Restart the validator at a scalar boundary. Omitted bytes before
+   --  the slice cannot require continuations inside it.
+   procedure Restart (S : String; I : Natural; Part : String; N : Offset)
    with
-     Global => null,
-     Inline_Always,
-     Post   => Taken in 3 .. 16 and Made in 1 .. 8
+     Ghost,
+     Pre  =>
+       I < S'Length
+       and then Boundary (S, Position (I))
+       and then Checked (S, Position (I))
+       and then Part'Length <= S'Length - I
+       and then Part = S (S'First + I .. S'First + I + (Part'Length - 1))
+       and then (N = Position (Part'Length)
+                 or (Part'Length = S'Length - I
+                     and N = Position (Part'Length) + 1)),
+     Post => Checked (Part, N) = Checked (S, Position (I) + N)
    is
-      --  In signed order, 80..BF precede C0. Shift to mark ends.
-      Ends           : constant Natural :=
-        Natural
-          (Shift_Right
-             (not Unsigned_16 (Mask (Greater ((others => 16#C0#), X))), 1));
-      Three_Leads    : constant Bytes :=
-        (0 => 0, 2 => 3, 4 => 6, 6 => 9, 8 => 12, others => 16#FF#);
-      Gathered_Leads : constant Bytes :=
-        (0 => 2, 2 => 6, 4 => 10, 6 => 14, others => 16#FF#);
-      S              : Step;
-      Y, Z           : Bytes;
+      F : constant Offset := Position (I);
    begin
-      if Ends mod 256 = 255 then
-         Result := Widen (X);
-         Taken := 8;
-         Made := 8;
-      elsif Ends = 16#2AAA# and then X (14) in 16#80# .. 16#DF# then
-         --  Bit 15 is outside this window. Check the last lead too.
-         --  Seven pairs followed by a triple have the same end mask.
-         Result :=
-           Store
-             (Combine
-                (Shuffle
-                   (X,
-                    (1, 0, 3, 2, 5, 4, 7, 6, 9, 8, 11, 10, 13, 12, 15, 14))));
-         Taken := 16;
-         Made := 8;
-      elsif Ends = 16#4924# then
-         Result :=
-           Store
-             (Combine
-                (Shuffle
-                   (X, (2, 1, 5, 4, 8, 7, 11, 10, 14, 13, others => 16#FF#)))
-              or B (Left (W (Shuffle (X, Three_Leads)), 12)));
-         Taken := 15;
-         Made := 5;
-      else
-         S := Decode.Lookup (Ends mod 4096);
-         Taken := S.Count;
-         Y := Shuffle (X, Decode.Gather (S.Id));
-         Z := Combine (Y);
-         if S.Id < 64 then
-            Result := Store (Z);
-            Made := 6;
-         elsif S.Id < 145 then
-            --  Each lane holds twelve low bits and a third byte.
-            Result :=
-              Store
-                (Shuffle (Z, (0, 1, 4, 5, 8, 9, 12, 13, others => 16#FF#))
-                 or B (Left (W (Shuffle (Y, Gathered_Leads)), 12)));
-            Made := 4;
-         else
-            --  Three characters, each potentially supplementary.
-            declare
-               P : constant Units := Store (Z);
-               N : Natural := 0;
-            begin
-               Result := (others => Wide_Character'First);
-               for J in 0 .. 2 loop
-                  pragma Loop_Invariant (N in J .. 2 * J);
-                  declare
-                     Lo : constant Natural :=
-                       Wide_Character'Pos (P (2 * J + 1)) mod 4096;
-                     Hi : constant Natural :=
-                       Wide_Character'Pos (P (2 * J + 2));
-                  begin
-                     if Y (4 * J + 3) = 0 then
-                        Result (N + 1) :=
-                          Wide_Character'Val ((Hi mod 16) * 4096 + Lo);
-                        N := N + 1;
-                     else
-                        --  Remove the two header bits still present in
-                        --  the high half, then subtract the UTF-16 bias.
-                        Result (N + 1) :=
-                          Wide_Character'Val
-                            (16#D7C0# + (Hi mod 512) * 4 + Lo / 1024);
-                        Result (N + 2) :=
-                          Wide_Character'Val (16#DC00# + Lo mod 1024);
-                        N := N + 2;
-                     end if;
-                  end;
-               end loop;
-               Made := N;
-            end;
-         end if;
-      end if;
-   end Decode_Group;
+      for J in Position range 0 .. N - 1 loop
+         pragma Assert (At_Byte (Part, J) = At_Byte (S, F + J));
+         pragma
+           Assert
+             (if J >= 1 then At_Byte (Part, J - 1) = At_Byte (S, F + J - 1));
+         pragma
+           Assert
+             (if J >= 2 then At_Byte (Part, J - 2) = At_Byte (S, F + J - 2));
+         pragma
+           Assert
+             (if J >= 3 then At_Byte (Part, J - 3) = At_Byte (S, F + J - 3));
+         pragma Assert (Valid_At (Part, J) = Valid_At (S, F + J));
+         pragma
+           Loop_Invariant (Checked (Part, J + 1) = Checked (S, F + J + 1));
+      end loop;
+   end Restart;
+
+   procedure Plain_Bytes (S : String)
+   with
+     Ghost,
+     Pre  =>
+       S'Length = 64
+       and then (for all J in Offset range 0 .. 63 => At_Byte (S, J) = 0),
+     Post =>
+       (for all H in Window.Narrow'Range => S (S'First + (H - 1)) <= ASCII.DEL)
+   is
+   begin
+      for H in Window.Narrow'Range loop
+         pragma Assert (At_Byte (S, Position (H - 1)) = 0);
+         pragma
+           Loop_Invariant
+             (for all K in 1 .. H => S (S'First + (K - 1)) <= ASCII.DEL);
+      end loop;
+   end Plain_Bytes;
+
+   procedure Plain_Run
+     (S : String; I : Natural; T : Wide_String; O : Natural; N : Positive)
+   with
+     Ghost,
+     Pre  =>
+       N <= S'Length - I
+       and then N <= T'Length - O
+       and then Boundary (S, Position (I))
+       and then Checked (S, Position (I))
+       and then Decoded (S, T, I, O)
+       and then (for all H in 1 .. N => S (S'First + I + (H - 1)) <= ASCII.DEL)
+       and then (for all H in 1 .. N =>
+                   Wide_Character'Pos (T (T'First + O + (H - 1)))
+                   = Character'Pos (S (S'First + I + (H - 1)))),
+     Post =>
+       Decoded (S, T, I + N, O + N)
+       and then Boundary (S, Position (I + N))
+       and then Checked (S, Position (I + N))
+   is
+   begin
+      for J in 0 .. N - 1 loop
+         pragma Assert (S (S'First + I + J) <= ASCII.DEL);
+         pragma
+           Assert
+             (Wide_Character'Pos (T (T'First + O + J))
+                = Character'Pos (S (S'First + I + J)));
+         pragma Assert (At_Byte (S, Position (I + J)) = 0);
+         pragma Assert (Valid_At (S, Position (I + J)));
+         Append (S, T, I + J, O + J, 1);
+         pragma
+           Loop_Invariant
+             (Decoded (S, T, I + J + 1, O + J + 1)
+                and Boundary (S, Position (I + J + 1))
+                and Checked (S, Position (I + J + 1)));
+      end loop;
+   end Plain_Run;
 
    procedure To_UTF16
      (Source  : String;
@@ -266,26 +234,40 @@ is
       I           : Natural := 0;
       O           : Natural;
       Taken, Made : Positive;
-      Data        : Units;
       X           : Bytes;
       Tail        : Octets := (others => ASCII.NUL);
       Limit       : Natural := 0;
       Last, Bad   : Bytes;
       Plain       : Boolean;
+      End_Pos     : constant Offset := Position (Source'Length) + 1
+      with Ghost;
    begin
       Written := 0;
       Success := False;
       while Source'Length - I >= Prefix.Size loop
          pragma Loop_Invariant (I <= Source'Length);
+         pragma
+           Loop_Invariant
+             (Decoded (Source, Target, I, I)
+                and Boundary (Source, Position (I))
+                and Checked (Source, Position (I)));
          pragma Loop_Variant (Increases => I);
          declare
-            J : constant Positive := Source'First + I;
-            K : constant Positive := Target'First + I;
+            J      : constant Positive := Source'First + I;
+            K      : constant Positive := Target'First + I;
+            Before : constant Wide_String := Target
+            with Ghost;
          begin
             exit when not Prefix.Plain (Source (J .. J + (Prefix.Size - 1)));
+            pragma
+              Assert
+                (for all H in Prefix.Narrow'Range =>
+                   Source (J + (H - 1)) <= ASCII.DEL);
             Prefix.Expand
               (Source (J .. J + (Prefix.Size - 1)),
                Target (K .. K + (Prefix.Size - 1)));
+            Preserve (Source, Before, Target, I, I);
+            Plain_Run (Source, I, Target, I, Prefix.Size);
             I := I + Prefix.Size;
          end;
       end loop;
@@ -293,37 +275,69 @@ is
       while I < Source'Length loop
          pragma
            Loop_Invariant (I <= Source'Length and O <= I and (I = 0 or O > 0));
+         pragma
+           Loop_Invariant
+             (Decoded (Source, Target, I, O)
+                and Boundary (Source, Position (I))
+                and Checked (Source, Position (I)));
          pragma Loop_Invariant (Limit <= Source'Length);
+         pragma
+           Loop_Invariant
+             (if I < Limit
+                then
+                  Checked
+                    (Source, Position'Min (End_Pos, Position (Limit) + 15)));
          pragma Loop_Variant (Increases => I);
          declare
             J         : constant Positive := Source'First + I;
             K         : constant Positive := Target'First + O;
             Remaining : constant Positive := Source'Length - I;
          begin
-            --  Start validation at a character boundary. Only start a
-            --  group with 16 checked bytes available, then recheck the
-            --  unused suffix with the next block. The final short block
-            --  gets an explicit end-of-input check.
             if I >= Limit then
                if Remaining >= 64 then
                   Last := Zero;
                   Bad := Zero;
                   Inspect (Source (J .. J + 63), 0, Last, Bad, Plain);
+                  Restart (Source, I, Source (J .. J + 63), 64);
                   if not All_Zero (Bad) then
+                     pragma Assert (not Checked (Source, Position (I) + 64));
+                     pragma Assert (not Valid (Source));
                      return;
                   end if;
                   if Plain then
-                     Window.Expand
-                       (Source (J .. J + 63), Target (K .. K + 63));
+                     declare
+                        Before : constant Wide_String := Target
+                        with Ghost;
+                     begin
+                        Window.Expand
+                          (Source (J .. J + 63), Target (K .. K + 63));
+                        Preserve (Source, Before, Target, I, O);
+                        Plain_Bytes (Source (J .. J + 63));
+                        pragma
+                          Assert
+                            (for all H in Window.Narrow'Range =>
+                               Source (J + (H - 1)) <= ASCII.DEL);
+                        Plain_Run (Source, I, Target, O, 64);
+                     end;
                      I := I + 64;
                      O := O + 64;
                   else
+                     --  Every group starts with 16 validated bytes.
+                     --  Recheck the unused suffix at a scalar boundary.
                      Limit := I + 49;
                   end if;
-               elsif Is_UTF8 (Source (J .. Source'Last)) then
-                  Limit := Source'Length;
                else
-                  return;
+                  Restart
+                    (Source,
+                     I,
+                     Source (J .. Source'Last),
+                     Position (Remaining) + 1);
+                  if not Is_UTF8 (Source (J .. Source'Last)) then
+                     pragma Assert (not Checked (Source, End_Pos));
+                     pragma Assert (not Valid (Source));
+                     return;
+                  end if;
+                  Limit := Source'Length;
                end if;
             end if;
             if I < Limit then
@@ -334,26 +348,14 @@ is
                   Tail (Remaining + 1 .. 16) := (others => ASCII.NUL);
                   X := Load (Tail);
                end if;
-               Decode_Group (X, Data, Taken, Made);
-               --  Each consumed padding byte contributes one NUL word.
-               --  Check the table's progress independently of SIMD semantics.
-               if Made > Taken or else Taken - Made >= Remaining then
-                  return;
-               end if;
-               if Remaining < Taken then
-                  Made := Made - (Taken - Remaining);
-                  Taken := Remaining;
-               end if;
-               if Remaining >= 8 then
-                  Target (K .. K + 7) := Data;
-               else
-                  Target (K .. K + (Made - 1)) := Data (1 .. Made);
-               end if;
+               UTF8_Decode.Convert (Source, I, Target, O, X, Taken, Made);
                I := I + Taken;
                O := O + Made;
             end if;
          end;
       end loop;
+      pragma Assert (Valid_At (Source, Position (I)));
+      pragma Assert (Valid (Source));
       Written := O;
       Success := True;
    end To_UTF16;
